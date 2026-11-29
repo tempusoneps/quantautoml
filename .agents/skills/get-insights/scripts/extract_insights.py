@@ -312,7 +312,9 @@ def render_single_report(d: dict[str, Any], out_file: Path) -> str:
         f"| **Backtest (Tier 1)** | `execution_price={bt_cfg.get('execution_price', '—')}`, "
         f"`fee+slip={bt_cfg.get('fee_bps', '—')}+{bt_cfg.get('slippage_bps', '—')} bps`, "
         f"`top/exit={bt_cfg.get('top_pct', '—')}/{bt_cfg.get('exit_pct', '—')}`, "
-        f"`ema={bt_cfg.get('signal_ema_span', '—')}`, `min_hold={bt_cfg.get('min_hold_bars', '—')}` |",
+        f"`ema={bt_cfg.get('signal_ema_span', '—')}`, `min_hold={bt_cfg.get('min_hold_bars', '—')}`"
+        + (f", `eod_flat={bt_cfg['eod_flat_time']}`" if bt_cfg.get("eod_flat_time") else "")
+        + " |",
         f"| **Thực chiến (Tier 2)** | `enabled={rw_cfg.get('enabled', d['realworld'] is not None)}`, "
         f"`cash={rw_cfg.get('cash', '—')}`, `commission={rw_cfg.get('commission', '—')}`, "
         f"`margin={rw_cfg.get('margin', '—')}`, `size={rw_cfg.get('size', '—')}`, "
@@ -386,10 +388,12 @@ def render_single_report(d: dict[str, Any], out_file: Path) -> str:
     if dec:
         corrs = dec.get("pairwise_correlations") or {}
         corr_str = ", ".join(f"`{ck}={cv:.3f}`" for ck, cv in corrs.items()) if corrs else "—"
+        pruned = dec.get("pruned_models") or []
+        pruned_str = f" | **Đã cắt tỉa (Pruned):** `{pruned}`" if pruned else ""
         lines += [
             "### Bộ Quyết Định (Decision Engine)",
             "",
-            f"- **Quyết định:** `{dec.get('decision')}` → `{dec.get('selected_models')}`",
+            f"- **Quyết định:** `{dec.get('decision')}` → `{dec.get('selected_models')}`{pruned_str}",
             f"- **Điểm đa dạng (Diversity Score):** `{_fmt(dec.get('diversity_score'))}` | **Lợi ích biên (Marginal Gain):** `{_fmt(dec.get('marginal_gain'))}` | "
             f"**Độ nhất quán WF:** `{_pct(dec.get('wf_consistency'), 1)}`",
             f"- **Tương quan theo cặp:** {corr_str}",

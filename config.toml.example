@@ -18,7 +18,7 @@ min_match_ratio = 0.95
 
 # Optional inclusive date range slice applied at the start of ingestion
 date_from = "2020-01-01 00:00:00"
-date_to = "2026-03-31 15:00:00"
+# date_to = "2026-09-31 15:00:00"
 
 [labels]
 # Target label column name used for task inference and training
@@ -34,7 +34,7 @@ ignore_other_columns = true
 # Maximum forward-looking horizon (bars) across all labels and ic_horizons
 # Used for Purging & Embargo between Train, Cal-A, Cal-B, Val, and OOS segments.
 # Must be >= 1 and >= max(ic_horizons) / trailing NaN count.
-horizon_h = 21
+horizon_h = 52
 
 [features]
 # Leakage-free feature funnel (F1 -> F8); missing fwd_ret_* are derived from price_col
@@ -66,7 +66,7 @@ n_wf_folds = 5
 diversity_threshold = 0.88
 marginal_gain_threshold = 0.015
 wf_consistency_threshold = 0.60
-complexity_penalty = 0.15
+complexity_penalty = 0.25
 random_state = 42
 device = "auto"  # "auto" (CUDA for XGBoost/CatBoost if available), "cpu", or "cuda"
 enabled_models = ["lightgbm", "xgboost", "catboost"]
@@ -97,6 +97,7 @@ fee_bps = 1.5
 slippage_bps = 1.0
 top_pct = 0.15
 exit_pct = 0.30
+eod_flat_time = "14:25"
 rank_window = 2000
 ic_window = 500
 min_rank_ic = 0.035
@@ -109,7 +110,7 @@ min_downside_ic = 0.0
 [realworld]
 # Tier 2 realistic execution via backtesting.py (set enabled = true to run)
 enabled = true
-cash = 1500.0
+cash = 10000.0
 commission = 0.00025
 margin = 1.0
 size = "auto"

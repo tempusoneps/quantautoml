@@ -80,6 +80,7 @@ def evaluate_bundle_segments(
         cfg.rank_window,
         signal_ema_span=cfg.signal_ema_span,
         min_hold_bars=cfg.min_hold_bars,
+        eod_flat_time=cfg.eod_flat_time,
     )
 
     results: dict[str, SegmentDiagnostic] = {}
@@ -108,7 +109,7 @@ def evaluate_bundle_segments(
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             scores = np.asarray(predictor.predict(seg.X), dtype=np.float32)
-        positions = buf.positions(scores)
+        positions = buf.positions(scores, timestamps=seg.timestamps)
 
         close_diag = _eval_mode(
             scores=scores,

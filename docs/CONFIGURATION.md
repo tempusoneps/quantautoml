@@ -134,7 +134,7 @@ n_wf_folds               = 5
 diversity_threshold      = 0.88
 marginal_gain_threshold  = 0.015
 wf_consistency_threshold = 0.60
-complexity_penalty       = 0.05
+complexity_penalty       = 0.25
 # ic_window              = 500             # tùy chọn (mặc định None = thích ứng tối đa 500 nến)
 random_state             = 42
 device                   = "auto"        # "auto" (GPU cho XGBoost/CatBoost nếu có CUDA), "cpu", hoặc "cuda"
@@ -150,7 +150,7 @@ enabled_models           = ["lightgbm", "xgboost", "catboost"]
 | `models.diversity_threshold` | `0.88` | `(0.0, 1.0]` | Ngưỡng tương quan dự đoán tối đa cho phép giữa các mô hình trong Ensemble. Nếu $\max \text{corr} \ge 0.88$ $\to$ tự động fallback về Single Best Model. |
 | `models.marginal_gain_threshold` | `0.015` | `>= 0.0` | Mức cải thiện Rank IC tối thiểu ($+1.5\%$) của tổ hợp so với mô hình đơn tốt nhất để chấp nhận Ensemble. |
 | `models.wf_consistency_threshold` | `0.60` | `(0.0, 1.0]` | Tỷ lệ số fold Walk-Forward tối thiểu ($\ge 60\%$, tức $\ge 3/5$ folds) mà tổ hợp phải thắng mô hình đơn tốt nhất. |
-| `models.complexity_penalty` | `0.05` | `>= 0.0` | Hệ số phạt độ phức tạp cây trong hàm mục tiêu Optuna: $\text{Score} = \text{IC Sharpe}_{\text{WF}} - 0.05 \times \text{Complexity}$. |
+| `models.complexity_penalty` | `0.25` | `>= 0.0` | Hệ số phạt độ phức tạp cây trong hàm mục tiêu Optuna: $\text{Score} = \text{IC Sharpe}_{\text{WF}} - 0.25 \times \text{Complexity}$. |
 | `models.ic_window` | `None` | `>= 20` hoặc `None` | Cửa sổ rolling IC không chồng lấn trong từng fold Walk-Forward (`fold_subwindow_ics`). Khi `None`, tự động thích ứng theo cỡ fold `max(20, min(500, n // 4))`; khi chỉ định tường minh, clamp theo `n // 4` trên fold nhỏ. |
 | `models.random_state` | `42` | `int` | Hạt giống ngẫu nhiên đảm bảo tính tái lập 100%. |
 | `models.device` | `"auto"` | `"auto"` \| `"cpu"` \| `"cuda"` | Thiết bị huấn luyện GBDT: `"auto"` tự động bật GPU CUDA cho XGBoost & CatBoost nếu có GPU NVIDIA (giữ LightGBM trên CPU); `"cpu"` ép chạy 100% CPU. |
@@ -210,6 +210,7 @@ top_pct           = 0.20
 exit_pct          = 0.30
 signal_ema_span   = 1                    # EMA nhân quả làm mượt score (1 = tắt; >= 1)
 min_hold_bars     = 0                    # Số nến nắm giữ vị thế tối thiểu (0 = tắt; >= 0)
+# eod_flat_time   = "14:25"              # tùy chọn (mặc định None): ép đóng lệnh (pos=0) từ HH:MM trở đi
 rank_window       = 2000
 ic_window         = 500
 min_rank_ic       = 0.035

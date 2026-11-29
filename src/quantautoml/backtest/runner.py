@@ -78,7 +78,8 @@ class OOSBacktestRunner:
             cfg.rank_window,
             signal_ema_span=cfg.signal_ema_span,
             min_hold_bars=cfg.min_hold_bars,
-        ).positions(scores)
+            eod_flat_time=cfg.eod_flat_time,
+        ).positions(scores, timestamps=oos.timestamps)
         metrics, periods_per_year, n_gaps = evaluate_segment_execution(
             scores=scores,
             positions=positions,
