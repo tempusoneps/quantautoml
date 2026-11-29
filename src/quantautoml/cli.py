@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from quantautoml.backtest.diagnostics import diagnose_run_dir
 from quantautoml.common.exceptions import QuantAutoMLError
+from quantautoml.execution.runner import run_execution_on_run_dir
 from quantautoml.pipeline import run_pipeline
 
 
@@ -56,7 +57,29 @@ def _build_parser() -> argparse.ArgumentParser:
         "--out",
         type=Path,
         default=None,
-        help="optional output JSON path (default: <run-dir>/06_backtest/03_regime_diagnostics.json)",
+        help="optional output JSON path (default: <run-dir>/07_backtest/03_regime_diagnostics.json)",
+    )
+    exe = sub.add_parser(
+        "execution",
+        help="run independent Predict-to-Order policy selection & export on a completed run",
+    )
+    exe.add_argument(
+        "--run-dir",
+        type=Path,
+        default=Path("runs/default"),
+        help="path to a completed run directory containing 01_data/ and 05_packaging/bundle/",
+    )
+    exe.add_argument(
+        "--config",
+        type=Path,
+        default=None,
+        help="optional TOML file with [execution] overrides",
+    )
+    exe.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="optional output directory (default: <run-dir>/06_execution)",
     )
     return parser
 
@@ -65,6 +88,32 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     start_dt = datetime.now()
     t0 = time.perf_counter()
+    if args.command == "execution":
+        try:
+            res = run_execution_on_run_dir(
+                args.run_dir,
+                config_path=args.config,
+                out_dir=args.out,
+            )
+        except (QuantAutoMLError, ValidationError, OSError) as exc:
+            elapsed = time.perf_counter() - t0
+            end_dt = datetime.now()
+            print(
+                f"error: {exc} (end={end_dt.strftime('%Y-%m-%d %H:%M:%S')} duration={_format_duration(elapsed)})",
+                file=sys.stderr,
+            )
+            return 1
+        art = res.selection.artifact
+        oos = res.oos_summary
+        val = res.selection.selected_candidate.val_metrics
+        print(
+            f"policy={art.policy_name} exec={art.execution_price} "
+            f"val_net_sharpe={val.net_sharpe:.3f} val_net_ret={val.net_return_pct:+.2f}% | "
+            f"oos_gross_sharpe={oos.gross_sharpe:.3f} oos_net_sharpe={oos.net_sharpe:.3f} "
+            f"oos_net_ret={oos.net_return_pct:+.2f}% mdd={oos.max_drawdown*100:.2f}% "
+            f"trades={oos.n_trades} avg_hold={oos.avg_hold_bars:.1f} -> {res.out_dir}"
+        )
+        return 0
     if args.command == "diagnose":
         try:
             diagnostics = diagnose_run_dir(args.run_dir, out_path=args.out)

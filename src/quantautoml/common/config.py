@@ -248,6 +248,84 @@ class RealWorldConfig(_Strict):
         return v
 
 
+_ALLOWED_EXECUTION_POLICIES = {
+    "cost_aware_deadzone",
+    "neutral_cross",
+    "continuous_vol_target",
+}
+
+
+class ExecutionConfig(_Strict):
+    enabled: bool = True
+    mode: Literal["select", "fixed"] = "select"
+    candidates: list[str] = Field(
+        default_factory=lambda: [
+            "cost_aware_deadzone",
+            "neutral_cross",
+            "continuous_vol_target",
+        ]
+    )
+    edge_horizon: int = Field(default=21, ge=1)
+    execution_price: Literal["close", "next_open"] = "next_open"
+    cost_multiplier_grid: list[float] = Field(default_factory=lambda: [1.5, 2.5, 3.5])
+    rebalance_delta_grid: list[float] = Field(default_factory=lambda: [0.20, 0.35, 0.50])
+    enter_pct_grid: list[float] = Field(default_factory=lambda: [0.10, 0.15, 0.20])
+    exit_pct_grid: list[float] = Field(default_factory=lambda: [0.30, 0.40, 0.50, 0.55])
+    rank_window: int = Field(default=500, ge=20)
+    vol_target_annual: float | None = Field(default=0.15, gt=0.0)
+    vol_lookback: int = Field(default=42, ge=5)
+    min_confidence: float = Field(default=0.0, ge=0.0, lt=1.0)
+    min_trades_per_segment: int = Field(default=20, ge=1)
+    max_mdd_penalty_threshold: float = Field(default=0.18, gt=0.0)
+    mdd_penalty_weight: float = Field(default=5.0, ge=0.0)
+    complexity_penalty: float = Field(default=0.05, ge=0.0)
+    hurdle_ratio: float = Field(default=0.05, ge=0.0)
+
+    @field_validator("candidates")
+    @classmethod
+    def _validate_candidates(cls, v: list[str]) -> list[str]:
+        if not v:
+            raise ValueError("execution.candidates cannot be empty")
+        for name in v:
+            if name not in _ALLOWED_EXECUTION_POLICIES:
+                raise ValueError(
+                    f"Unknown execution policy '{name}', must be one of {_ALLOWED_EXECUTION_POLICIES}"
+                )
+        return v
+
+    @field_validator("cost_multiplier_grid")
+    @classmethod
+    def _validate_positive_grid(cls, v: list[float]) -> list[float]:
+        if not v:
+            raise ValueError("grid must not be empty")
+        if any(not math.isfinite(x) or x <= 0.0 for x in v):
+            raise ValueError("grid values must be finite and > 0")
+        return v
+
+    @field_validator("rebalance_delta_grid")
+    @classmethod
+    def _validate_rebalance_grid(cls, v: list[float]) -> list[float]:
+        if not v:
+            raise ValueError("rebalance_delta_grid must not be empty")
+        if any(not math.isfinite(x) or x < 0.0 or x > 2.0 for x in v):
+            raise ValueError("rebalance_delta_grid values must be in [0, 2]")
+        return v
+
+    @field_validator("enter_pct_grid")
+    @classmethod
+    def _validate_enter_pct_grid(cls, v: list[float]) -> list[float]:
+        if not v or any(not (0.0 < x < 0.5) for x in v):
+            raise ValueError("enter_pct_grid values must be in (0, 0.5)")
+        return v
+
+    @field_validator("exit_pct_grid")
+    @classmethod
+    def _validate_exit_pct_grid(cls, v: list[float]) -> list[float]:
+        if not v or any(not (0.0 < x <= 0.85) for x in v):
+            raise ValueError("exit_pct_grid values must be in (0, 0.85]")
+        return v
+
+
 class PipelineConfig(_Strict):
     data: DataConfig
     labels: LabelsConfig = LabelsConfig()
@@ -256,6 +334,7 @@ class PipelineConfig(_Strict):
     models: ModelsConfig | None = None
     ensemble: EnsembleConfig | None = None
     packaging: PackagingConfig | None = None
+    execution: ExecutionConfig | None = None
     backtest: BacktestConfig | None = None
     realworld: RealWorldConfig | None = None
 

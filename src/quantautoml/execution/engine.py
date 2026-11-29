@@ -1,0 +1,160 @@
+"""Composed 4-stage Predict-to-Order engine with guaranteed Batch == Streaming parity."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from copy import deepcopy
+
+import numpy as np
+from numpy.typing import NDArray
+
+from quantautoml.execution.contracts import ExecutionContext, OrderPlan
+from quantautoml.execution.edge import ExpectedReturnEdge, entropy_confidence
+from quantautoml.execution.policies import BaseOrderPolicy
+from quantautoml.execution.risk import BaseRiskOverlay
+from quantautoml.execution.turnover import NoTradeBandController
+
+
+def _parse_hhmm(hhmm: str | None) -> int | None:
+    if hhmm is None:
+        return None
+    s = hhmm.strip()
+    if len(s) != 5 or s[2] != ":" or not (s[:2].isdigit() and s[3:].isdigit()):
+        raise ValueError("session_flat_time must be in 'HH:MM' format")
+    return int(s[:2]) * 60 + int(s[3:])
+
+
+class StreamingOrderEngine:
+    """Stateful bar-by-bar execution engine (guaranteed identical to batch)."""
+
+    def __init__(
+        self,
+        *,
+        edge_estimator: ExpectedReturnEdge,
+        policy: BaseOrderPolicy,
+        turnover_controller: NoTradeBandController,
+        risk_overlays: Sequence[BaseRiskOverlay] = (),
+        session_flat_time: str | None = None,
+    ) -> None:
+        self._edge = edge_estimator
+        self._policy = deepcopy(policy)
+        self._turnover = deepcopy(turnover_controller)
+        self._overlays = [deepcopy(ov) for ov in risk_overlays]
+        self._flat_minutes = _parse_hhmm(session_flat_time)
+        self._prev_weight: float = 0.0
+        self.reset()
+
+    def reset(self) -> None:
+        self._policy.reset()
+        self._turnover.reset()
+        for ov in self._overlays:
+            ov.reset()
+        self._prev_weight = 0.0
+
+    def step_precomputed(
+        self,
+        *,
+        edge_t: float,
+        conf_t: float,
+        score_t: float,
+        close_t: float,
+        cost_bps: float,
+        minute_of_day: int | None = None,
+    ) -> float:
+        raw_w = self._policy.step(score_t=score_t, edge_bps_t=edge_t, cost_bps=cost_bps)
+        adj_w = raw_w
+        for ov in self._overlays:
+            adj_w = ov.step(
+                weight=adj_w,
+                prev_weight=self._prev_weight,
+                close_t=close_t,
+                confidence_t=conf_t,
+            )
+        if (
+            self._flat_minutes is not None
+            and minute_of_day is not None
+            and minute_of_day >= self._flat_minutes
+        ):
+            self._turnover.reset()
+            self._prev_weight = 0.0
+            return 0.0
+        final_w = self._turnover.step(adj_w)
+        self._prev_weight = final_w
+        return final_w
+
+    def step(
+        self,
+        *,
+        proba_t: NDArray[np.float32] | NDArray[np.float64],
+        score_t: float,
+        close_t: float,
+        cost_bps: float,
+        timestamp_t: np.datetime64 | None = None,
+    ) -> float:
+        edge_t = self._edge.step(proba_t)
+        conf_t = float(entropy_confidence(proba_t)[0])
+        mod: int | None = None
+        if timestamp_t is not None and self._flat_minutes is not None:
+            mod = int(timestamp_t.astype("datetime64[m]").astype(np.int64) % 1440)
+        return self.step_precomputed(
+            edge_t=edge_t,
+            conf_t=conf_t,
+            score_t=score_t,
+            close_t=close_t,
+            cost_bps=cost_bps,
+            minute_of_day=mod,
+        )
+
+
+class ComposedOrderEngine:
+    """High-level 4-stage Predict-to-Order engine supporting batch & streaming execution."""
+
+    def __init__(
+        self,
+        *,
+        edge_estimator: ExpectedReturnEdge,
+        policy: BaseOrderPolicy,
+        turnover_controller: NoTradeBandController | None = None,
+        risk_overlays: Sequence[BaseRiskOverlay] = (),
+        session_flat_time: str | None = None,
+    ) -> None:
+        self.edge_estimator = edge_estimator
+        self.policy = policy
+        self.turnover_controller = turnover_controller or NoTradeBandController(delta=0.0)
+        self.risk_overlays = tuple(risk_overlays)
+        self.session_flat_time = session_flat_time
+
+    def create_stream(self) -> StreamingOrderEngine:
+        return StreamingOrderEngine(
+            edge_estimator=self.edge_estimator,
+            policy=self.policy,
+            turnover_controller=self.turnover_controller,
+            risk_overlays=self.risk_overlays,
+            session_flat_time=self.session_flat_time,
+        )
+
+    def generate_batch(self, ctx: ExecutionContext) -> OrderPlan:
+        edge_bps = self.edge_estimator.transform(ctx.proba)
+        conf = entropy_confidence(ctx.proba)
+        stream = self.create_stream()
+        n = len(ctx.close_px)
+        mods = (
+            (ctx.timestamps.astype("datetime64[m]").astype(np.int64) % 1440)
+            if self.session_flat_time is not None
+            else None
+        )
+        weights = np.empty(n, dtype=np.float64)
+        for t in range(n):
+            weights[t] = stream.step_precomputed(
+                edge_t=float(edge_bps[t]),
+                conf_t=float(conf[t]),
+                score_t=float(ctx.scores[t]),
+                close_t=float(ctx.close_px[t]),
+                cost_bps=ctx.cost_bps,
+                minute_of_day=None if mods is None else int(mods[t]),
+            )
+        return OrderPlan(
+            target_weights=weights,
+            edge_bps=edge_bps,
+            confidence=conf,
+        )

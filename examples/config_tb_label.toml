@@ -17,7 +17,7 @@ timestamp_col = "Date"
 min_match_ratio = 0.95
 
 # Optional inclusive date range slice applied at the start of ingestion
-date_from = "2020-01-01 00:00:00"
+#date_from = "2020-01-01 00:00:00"
 # date_to = "2026-09-31 15:00:00"
 
 [labels]
@@ -89,6 +89,24 @@ drift_z_threshold = 3.0
 latency_budget_ms = 5.0
 std_floor = 1e-8
 latency_repeats = 200
+
+[execution]
+# Independent Predict-to-Order policy selection (Fit: Train/Cal -> Select: Val -> Blind OOS)
+enabled = true
+mode = "select"
+candidates = ["cost_aware_deadzone", "neutral_cross", "continuous_vol_target"]
+edge_horizon = 21
+execution_price = "next_open"
+cost_multiplier_grid = [1.5, 2.5, 3.5]
+rebalance_delta_grid = [0.20, 0.35, 0.50]
+enter_pct_grid = [0.10, 0.15, 0.20]
+exit_pct_grid = [0.30, 0.40, 0.50, 0.55]
+rank_window = 500
+vol_target_annual = 0.15
+vol_lookback = 42
+min_confidence = 0.0
+min_trades_per_segment = 20
+hurdle_ratio = 0.05
 
 [backtest]
 # Friction-aware blind OOS acceptance with Hysteresis Buffer Bands

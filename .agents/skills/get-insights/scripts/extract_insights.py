@@ -162,12 +162,12 @@ def load_run_data(run_dir: Path) -> dict[str, Any]:
         "ensemble": _load_json(run_dir / "04_ensemble" / "01_ensemble_report.json"),
         "calibration": _load_json(run_dir / "04_ensemble" / "02_calibration_report.json"),
         "bundle": _load_json(run_dir / "05_packaging" / "bundle" / "bundle_manifest.json"),
-        "backtest": _load_json(run_dir / "06_backtest" / "01_backtest_report.json"),
-        "realworld": _load_json(run_dir / "06_backtest" / "02_realworld_report.json"),
-        "diagnostics": _load_json(run_dir / "06_backtest" / "03_regime_diagnostics.json"),
-        "trades": _parse_trades_csv(run_dir / "06_backtest" / "trades.csv"),
-        "returns_curve": (run_dir / "06_backtest" / "returns_curve.png")
-        if (run_dir / "06_backtest" / "returns_curve.png").is_file()
+        "backtest": _load_json(run_dir / "07_backtest" / "01_backtest_report.json"),
+        "realworld": _load_json(run_dir / "07_backtest" / "02_realworld_report.json"),
+        "diagnostics": _load_json(run_dir / "07_backtest" / "03_regime_diagnostics.json"),
+        "trades": _parse_trades_csv(run_dir / "07_backtest" / "trades.csv"),
+        "returns_curve": (run_dir / "07_backtest" / "returns_curve.png")
+        if (run_dir / "07_backtest" / "returns_curve.png").is_file()
         else None,
     }
 

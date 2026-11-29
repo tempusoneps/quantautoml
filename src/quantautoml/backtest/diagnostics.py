@@ -240,7 +240,7 @@ def diagnose_run_dir(
     }
     diagnostics = evaluate_bundle_segments(bundle_dir, segments, feature_names, bt_cfg)
 
-    dest = Path(out_path) if out_path is not None else (root / "06_backtest" / "03_regime_diagnostics.json")
+    dest = Path(out_path) if out_path is not None else (root / "07_backtest" / "03_regime_diagnostics.json")
     dest.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "run_dir": str(root),
