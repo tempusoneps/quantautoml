@@ -25,8 +25,8 @@
     "semantic_hash": ""
   },
   "src/quantautoml/common/config.py": {
-    "mtime": 1795650572.8995612,
-    "ast_hash": "45a7b7cf4d943be002088d346249de80",
+    "mtime": 1795793666.7446415,
+    "ast_hash": "4ee9efe50000f7970863072bc916d4f4",
     "semantic_hash": ""
   },
   "src/quantautoml/common/exceptions.py": {
@@ -60,8 +60,8 @@
     "semantic_hash": ""
   },
   "scripts/generate_config.py": {
-    "mtime": 1795525622.838501,
-    "ast_hash": "689510d6403861464715dd3c419be433",
+    "mtime": 1795793673.4947927,
+    "ast_hash": "587c443e24ddfa9e866f886944206f60",
     "semantic_hash": ""
   },
   "tests/conftest.py": {
@@ -135,8 +135,8 @@
     "semantic_hash": ""
   },
   "docs/CONFIGURATION.md": {
-    "mtime": 1795650581.1870923,
-    "ast_hash": "3b5ae7ddbb90c6471e8170fd5c467dca",
+    "mtime": 1795793675.6819856,
+    "ast_hash": "53e78eccde6eae9095d9130f1cfa2b3d",
     "semantic_hash": ""
   },
   "docs/STRUCTURE.md": {
@@ -395,8 +395,8 @@
     "semantic_hash": ""
   },
   "src/quantautoml/models/decision_engine.py": {
-    "mtime": 1795477650.9122894,
-    "ast_hash": "24483020e32e5623e08f4c67fb3e679c",
+    "mtime": 1795793580.814948,
+    "ast_hash": "04de3379e6fa7a1a27a99606bc1d6f39",
     "semantic_hash": ""
   },
   "src/quantautoml/models/tournament.py": {
@@ -455,8 +455,8 @@
     "semantic_hash": ""
   },
   "tests/unit/test_decision_engine.py": {
-    "mtime": 1795477650.919063,
-    "ast_hash": "2ac7c5d8653c97f772fbf89ff753c29d",
+    "mtime": 1795793532.3543675,
+    "ast_hash": "b553905d8b23a7cf95f04359368801fe",
     "semantic_hash": ""
   },
   "tests/unit/test_ensemble_config.py": {
@@ -510,8 +510,8 @@
     "semantic_hash": ""
   },
   "tests/unit/test_models_config.py": {
-    "mtime": 1795521022.913738,
-    "ast_hash": "8de56c77040d432d115454a07d57b6b3",
+    "mtime": 1795793533.6854565,
+    "ast_hash": "0d86c9351a6d34bf448e6d15a7852462",
     "semantic_hash": ""
   },
   "tests/unit/test_regime_synergy.py": {
@@ -685,8 +685,8 @@
     "semantic_hash": ""
   },
   "src/quantautoml/backtest/buffer.py": {
-    "mtime": 1795520045.655841,
-    "ast_hash": "d1387105e905138e88657a2094e72849",
+    "mtime": 1795793669.0385244,
+    "ast_hash": "203cdac0c086aa9600772cbf6f54bc97",
     "semantic_hash": ""
   },
   "src/quantautoml/backtest/evaluator.py": {
@@ -705,8 +705,8 @@
     "semantic_hash": ""
   },
   "src/quantautoml/backtest/runner.py": {
-    "mtime": 1795735592.2768068,
-    "ast_hash": "1f7f526c643dc87119862f816ca9afc5",
+    "mtime": 1795793669.9644756,
+    "ast_hash": "56b0d42be405acb7b235e6d2669f9617",
     "semantic_hash": ""
   },
   "src/quantautoml/backtest/strategy.py": {
@@ -785,8 +785,8 @@
     "semantic_hash": ""
   },
   "tests/unit/test_buffer.py": {
-    "mtime": 1795519981.64061,
-    "ast_hash": "b0999648a9f7e2638796e1e5bbb3eb25",
+    "mtime": 1795793612.0885546,
+    "ast_hash": "8fed82be3740ac55fc588cf42b888573",
     "semantic_hash": ""
   },
   "tests/unit/test_evaluator.py": {
@@ -2580,8 +2580,8 @@
     "semantic_hash": ""
   },
   "src/quantautoml/backtest/diagnostics.py": {
-    "mtime": 1795520238.0402482,
-    "ast_hash": "8d5dc860c80c0fb32ef10019bf106f0a",
+    "mtime": 1795793672.4821925,
+    "ast_hash": "d1b9f0fdca344ad1e5e234ab65d37a71",
     "semantic_hash": ""
   },
   "tests/unit/test_backtest_diagnostics.py": {
@@ -2640,8 +2640,8 @@
     "semantic_hash": ""
   },
   ".agents/skills/get-insights/scripts/extract_insights.py": {
-    "mtime": 1795735617.0170834,
-    "ast_hash": "84b63ffd4c8799e6c2b5608864bb99a7",
+    "mtime": 1795793711.2582524,
+    "ast_hash": "d23356bc795eb66691e4e01988d96fb0",
     "semantic_hash": ""
   },
   "src/quantautoml/metrics/classification.py": {
@@ -2662,6 +2662,51 @@
   "examples/README.md": {
     "mtime": 1795733944.892142,
     "ast_hash": "a72406bd44287dc614e536e487a00f16",
+    "semantic_hash": ""
+  },
+  "docs/diagrams/predict-to-order.html": {
+    "mtime": 1795781274.5007372,
+    "ast_hash": "48206dafc0c88217440a3cf535e7abd0",
+    "semantic_hash": ""
+  },
+  "docs/plan/v1.1-fix4/ARCHITECTURE.md": {
+    "mtime": 1795793299.071087,
+    "ast_hash": "6c7cac30e1dfafa743b64f0b4bfc4f92",
+    "semantic_hash": ""
+  },
+  "docs/plan/v1.1-fix4/PHASES.md": {
+    "mtime": 1795793296.3500638,
+    "ast_hash": "566ba20e246614ddc664310aed92b1b9",
+    "semantic_hash": ""
+  },
+  "docs/plan/v1.1-fix4/PLAN.md": {
+    "mtime": 1795793301.8178139,
+    "ast_hash": "277be30d42e73841e8856435647486ee",
+    "semantic_hash": ""
+  },
+  "docs/plan/v1.1-fix4/SCOPE.md": {
+    "mtime": 1795793295.2413354,
+    "ast_hash": "6344357eb50ed1844810b4003b4de341",
+    "semantic_hash": ""
+  },
+  "docs/plan/v1.1-fix4/STRUCTURE.md": {
+    "mtime": 1795793297.8614097,
+    "ast_hash": "e1fa7db590a8f23f11d810b3485715ec",
+    "semantic_hash": ""
+  },
+  "docs/plan/v1.1-fix4/TRADE-OFF.md": {
+    "mtime": 1795793300.411659,
+    "ast_hash": "9ab4b03d2c46bb9ebbe1a29c76e6d002",
+    "semantic_hash": ""
+  },
+  "docs/research/predict_to_signal_5class.md": {
+    "mtime": 1795780862.6407793,
+    "ast_hash": "a941c160c460eb7ec328844de2411ec0",
+    "semantic_hash": ""
+  },
+  "docs/diagrams/predict-to-order.svg": {
+    "mtime": 1795781282.5870266,
+    "ast_hash": "1227379d3462ce77a812a44b7e8c775c",
     "semantic_hash": ""
   }
 }
