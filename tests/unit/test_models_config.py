@@ -34,7 +34,7 @@ def test_models_section_parses_defaults(write_toml, valid_toml: str) -> None:
     assert cfg.models.diversity_threshold == 0.88
     assert cfg.models.marginal_gain_threshold == 0.015
     assert cfg.models.wf_consistency_threshold == 0.60
-    assert cfg.models.complexity_penalty == 0.05
+    assert cfg.models.complexity_penalty == 0.25
     assert cfg.models.random_state == 42
     assert cfg.models.enabled_models == ["lightgbm", "xgboost", "catboost"]
 

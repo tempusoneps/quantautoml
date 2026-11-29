@@ -195,3 +195,124 @@ def test_diversity_is_computed_per_fold() -> None:
     report = engine.evaluate(t_res, y_true)
     assert report.pairwise_correlations["lightgbm_vs_xgboost"] > 0.95
     assert "Diversity too low" in report.rationale
+
+
+def test_decision_engine_prunes_weaker_correlated_model_and_selects_2model_ensemble() -> None:
+    """When 2 of 3 models are highly correlated (xgb vs lgb), prune the weaker one (lgb)
+    and re-evaluate the remaining diverse pair (xgb + cat) before falling back."""
+    cfg = ModelsConfig(
+        diversity_threshold=0.88,
+        marginal_gain_threshold=0.01,
+        wf_consistency_threshold=0.60,
+    )
+    engine = ModelDecisionEngine(cfg=cfg)
+    n = 500
+    rng = np.random.default_rng(42)
+    sig_a = rng.normal(size=n)
+    sig_b = rng.normal(size=n)
+    y_true = (sig_a + sig_b + rng.normal(size=n) * 0.5).astype(np.float32)
+
+    # xgboost (#1) and lightgbm (#3) are nearly identical (corr > 0.95); catboost (#2) is diverse
+    p_xgb = sig_a + rng.normal(size=n) * 0.5
+    p_lgb = p_xgb + rng.normal(size=n) * 0.05
+    p_cat = sig_b + rng.normal(size=n) * 0.5
+
+    t_res = create_mock_tournament_result(
+        oof_preds={"xgboost": p_xgb.tolist(), "catboost": p_cat.tolist(), "lightgbm": p_lgb.tolist()},
+        test_indices=list(range(n)),
+        fold_test_lens=[100, 100, 100, 100, 100],
+        best_sharpes={"xgboost": 1.4, "catboost": 1.3, "lightgbm": 1.1},
+    )
+    report = engine.evaluate(t_res, y_true)
+    assert report.decision == DecisionType.ENSEMBLE
+    assert report.selected_models == ["xgboost", "catboost"]
+    assert report.pruned_models == ["lightgbm"]
+    # Full initial pairwise correlations are preserved for auditability
+    assert len(report.pairwise_correlations) == 3
+    assert report.pairwise_correlations["xgboost_vs_lightgbm"] > 0.90
+    assert report.diversity_score > 0.12
+    assert report.marginal_gain >= 0.01
+    assert report.wf_consistency >= 0.60
+
+
+def test_decision_engine_prunes_but_still_falls_back_on_low_marginal_gain() -> None:
+    """Pruning a redundant model does not bypass RULE-05 marginal gain / WF consistency gates."""
+    cfg = ModelsConfig(
+        diversity_threshold=0.88,
+        marginal_gain_threshold=0.10,
+        wf_consistency_threshold=0.60,
+    )
+    engine = ModelDecisionEngine(cfg=cfg)
+    n = 300
+    rng = np.random.default_rng(7)
+    y_true = rng.normal(size=n).astype(np.float32)
+    p_xgb = y_true * 0.6 + rng.normal(size=n) * 0.5
+    p_lgb = p_xgb + rng.normal(size=n) * 0.03  # correlated with xgb
+    p_cat = rng.normal(size=n)  # diverse but pure noise
+
+    t_res = create_mock_tournament_result(
+        oof_preds={"xgboost": p_xgb.tolist(), "catboost": p_cat.tolist(), "lightgbm": p_lgb.tolist()},
+        test_indices=list(range(n)),
+        fold_test_lens=[100, 100, 100],
+        best_sharpes={"xgboost": 1.5, "catboost": 0.4, "lightgbm": 1.2},
+    )
+    report = engine.evaluate(t_res, y_true)
+    assert report.decision == DecisionType.SINGLE_MODEL
+    assert report.selected_models == ["xgboost"]
+    assert report.pruned_models == ["lightgbm"]
+    assert "Marginal gain" in report.rationale
+
+
+def test_decision_engine_all_three_correlated_falls_back_to_single() -> None:
+    """When all 3 models are mutually correlated >= threshold, prune 2 weaker ones and fallback."""
+    cfg = ModelsConfig(diversity_threshold=0.88)
+    engine = ModelDecisionEngine(cfg=cfg)
+    n = 200
+    rng = np.random.default_rng(3)
+    y_true = rng.normal(size=n).astype(np.float32)
+    base = rng.normal(size=n)
+    p_xgb = base + rng.normal(size=n) * 0.01
+    p_cat = base + rng.normal(size=n) * 0.02
+    p_lgb = base + rng.normal(size=n) * 0.03
+
+    t_res = create_mock_tournament_result(
+        oof_preds={"xgboost": p_xgb.tolist(), "catboost": p_cat.tolist(), "lightgbm": p_lgb.tolist()},
+        test_indices=list(range(n)),
+        fold_test_lens=[100, 100],
+        best_sharpes={"xgboost": 1.6, "catboost": 1.4, "lightgbm": 1.2},
+    )
+    report = engine.evaluate(t_res, y_true)
+    assert report.decision == DecisionType.SINGLE_MODEL
+    assert report.selected_models == ["xgboost"]
+    assert set(report.pruned_models) == {"catboost", "lightgbm"}
+    assert "Diversity too low" in report.rationale
+
+
+def test_decision_engine_pruning_keeps_higher_ranked_model_when_first_and_second_correlate() -> None:
+    """When #1 and #2 correlate >= threshold while #3 is diverse, prune #2 and keep (#1, #3)."""
+    cfg = ModelsConfig(
+        diversity_threshold=0.88,
+        marginal_gain_threshold=0.01,
+        wf_consistency_threshold=0.60,
+    )
+    engine = ModelDecisionEngine(cfg=cfg)
+    n = 500
+    rng = np.random.default_rng(99)
+    sig_a = rng.normal(size=n)
+    sig_b = rng.normal(size=n)
+    y_true = (sig_a + sig_b + rng.normal(size=n) * 0.5).astype(np.float32)
+
+    p_xgb = sig_a + rng.normal(size=n) * 0.5
+    p_lgb = p_xgb + rng.normal(size=n) * 0.04  # #2 correlated with #1
+    p_cat = sig_b + rng.normal(size=n) * 0.5   # #3 diverse
+
+    t_res = create_mock_tournament_result(
+        oof_preds={"xgboost": p_xgb.tolist(), "lightgbm": p_lgb.tolist(), "catboost": p_cat.tolist()},
+        test_indices=list(range(n)),
+        fold_test_lens=[100, 100, 100, 100, 100],
+        best_sharpes={"xgboost": 1.5, "lightgbm": 1.4, "catboost": 1.2},
+    )
+    report = engine.evaluate(t_res, y_true)
+    assert report.decision == DecisionType.ENSEMBLE
+    assert report.selected_models == ["xgboost", "catboost"]
+    assert report.pruned_models == ["lightgbm"]
