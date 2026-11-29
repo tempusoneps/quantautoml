@@ -113,6 +113,7 @@ def build_config_content(
     date_to: str | None = None,
     price_col: str = "Close",
     target_horizon: int = 5,
+    static_ratios: tuple[int, int, int, int, int] = (75, 5, 5, 5, 10),
     tournament_trials: int = 30,
     tuning_trials: int = 50,
     realworld_size: str | int | float = "auto",
@@ -182,6 +183,7 @@ def build_config_content(
                 val_str = str(int(v)) if float(v).is_integer() else str(v)
                 lines.append(f'"{k}" = {val_str}')
 
+    ratios_str = ", ".join(str(r) for r in static_ratios)
     lines.extend(
         [
             "",
@@ -190,6 +192,8 @@ def build_config_content(
             "# Used for Purging & Embargo between Train, Cal-A, Cal-B, Val, and OOS segments.",
             "# Must be >= 1 and >= max(ic_horizons) / trailing NaN count.",
             f"horizon_h = {horizon_h}",
+            "# Static 5-way split ratios [train, cal_a, cal_b, val, oos] when N >= 10,000 (sum = 100)",
+            f"static_ratios = [{ratios_str}]",
         ]
     )
 
@@ -354,6 +358,11 @@ def main() -> None:
         help="Purging & Embargo horizon in bars (default: 52, covers 1 full 5m VN session)",
     )
     parser.add_argument(
+        "--static-ratios",
+        default="75,5,5,5,10",
+        help="Comma-separated 5-way static split ratios train,cal_a,cal_b,val,oos summing to 100 (default: 75,5,5,5,10)",
+    )
+    parser.add_argument(
         "--target-horizon",
         type=int,
         default=5,
@@ -422,6 +431,19 @@ def main() -> None:
         except ValueError:
             parsed_size = raw_size
 
+    raw_ratios = [int(x.strip()) for x in str(args.static_ratios).split(",") if x.strip()]
+    if len(raw_ratios) != 5 or any(r <= 0 for r in raw_ratios) or sum(raw_ratios) != 100:
+        parser.error(
+            f"--static-ratios must be 5 positive integers summing to 100, got: {args.static_ratios!r}"
+        )
+    parsed_ratios: tuple[int, int, int, int, int] = (
+        raw_ratios[0],
+        raw_ratios[1],
+        raw_ratios[2],
+        raw_ratios[3],
+        raw_ratios[4],
+    )
+
     content = build_config_content(
         features_path=args.features_path,
         labels_path=lbl_path_str,
@@ -429,6 +451,7 @@ def main() -> None:
         min_match_ratio=args.min_match_ratio,
         selected_label=selected_label,
         horizon_h=args.horizon_h,
+        static_ratios=parsed_ratios,
         ignore_other_columns=not args.keep_all_labels,
         label_mapping=label_mapping,
         date_from=args.date_from,

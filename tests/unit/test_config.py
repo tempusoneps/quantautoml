@@ -21,6 +21,30 @@ def test_defaults_are_applied(write_toml, valid_toml: str) -> None:
     assert cfg.data.min_match_ratio == 0.95
     assert cfg.data.date_from is None
     assert cfg.data.date_to is None
+    assert cfg.split.static_ratios == (60, 10, 10, 10, 10)
+
+
+def test_split_static_ratios_custom_valid(write_toml, valid_toml: str) -> None:
+    toml = valid_toml + "static_ratios = [75, 5, 5, 5, 10]\n"
+    cfg = load_config(write_toml(toml))
+    assert cfg.split.static_ratios == (75, 5, 5, 5, 10)
+
+
+@pytest.mark.parametrize(
+    "bad_ratios",
+    [
+        "[70, 5, 5, 5, 10]",       # sum = 95 != 100
+        "[75, 5, 5, 10]",          # wrong length (4)
+        "[80, 0, 5, 5, 10]",       # non-positive entry
+        "[80, -5, 10, 5, 10]",     # negative entry
+    ],
+)
+def test_split_static_ratios_invalid_rejected(
+    write_toml, valid_toml: str, bad_ratios: str
+) -> None:
+    toml = valid_toml + f"static_ratios = {bad_ratios}\n"
+    with pytest.raises(pydantic.ValidationError):
+        load_config(write_toml(toml))
 
 
 @pytest.mark.parametrize(

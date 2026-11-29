@@ -36,6 +36,7 @@ ignore_other_columns = true              # true: bỏ qua các cột nhãn phụ
 
 [split]
 horizon_h = 21                           # số nến Purging & Embargo ở mọi ranh giới tập dữ liệu; >= 1
+static_ratios = [75, 5, 5, 5, 10]        # tùy chọn: tỷ lệ [Train, Cal-A, Cal-B, Val, OOS] khi N >= 10,000 (mặc định [60, 10, 10, 10, 10])
 ```
 
 | Khóa | Mặc định | Bắt buộc | Mô tả chi tiết |
@@ -50,6 +51,7 @@ horizon_h = 21                           # số nến Purging & Embargo ở mọ
 | `labels.ignore_other_columns` | `false` | Không | Khi đặt `true`, bộ nạp dữ liệu chỉ giữ lại đúng cột `labels.selected` và bỏ qua mọi cột khác trong file nhãn (rất hữu ích khi file `label.csv` chứa nhiều cột chữ/boolean khác không dùng tới). Các cột `fwd_ret_*` cho Phase 2 sẽ được tự động tính từ cột giá `Close`. |
 | `labels.mapping` | `None` | Không | Bảng `[labels.mapping]` ánh xạ nhãn dạng **chuỗi văn bản** sang **số có hướng** trước khi suy luận bài toán (xem mục `[labels.mapping]` bên dưới). |
 | `split.horizon_h` | — | Có | Số cây nến Purging & Embargo bị loại bỏ tại mỗi ranh giới giữa các tập `Train`, `Cal-A`, `Cal-B`, `Val`, `OOS` ($\ge 1$). |
+| `split.static_ratios` | `[60, 10, 10, 10, 10]` | Không | Tỷ lệ 5 phần nguyên dương `[Train, Cal-A, Cal-B, Val, OOS]` có tổng bằng `100` khi chạy chế độ `STATIC_5WAY` ($N \ge 10{,}000$). Script `scripts/generate_config.py` sinh mặc định `[75, 5, 5, 5, 10]`. |
 
 ### Nhãn có hướng (`[labels.mapping]`)
 

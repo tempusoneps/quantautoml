@@ -70,7 +70,9 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
     data_dir = out / "01_data"
     segments_dir = data_dir / "segments"
     dataset = DataIngestion(cfg).load()
-    split = AdaptiveTimeSeriesSplitter().split(dataset, cfg.split.horizon_h)
+    split = AdaptiveTimeSeriesSplitter(
+        static_ratios=cfg.split.static_ratios
+    ).split(dataset, cfg.split.horizon_h)
 
     ingestion_path = data_dir / "01_ingestion_report.json"
     task_path = data_dir / "02_task.json"

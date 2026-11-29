@@ -19,6 +19,9 @@ STATIC_MIN_ROWS = 10_000
 MIN_ROWS = 500
 OOF_N_FOLDS = 5
 
+DEFAULT_STATIC_RATIOS: tuple[int, int, int, int, int] = (60, 10, 10, 10, 10)
+_STATIC_NAMES: tuple[str, ...] = ("train", "cal_a", "cal_b", "val", "oos")
+
 # (segment name, cumulative percentage of N)
 _STATIC_PLAN = (("train", 60), ("cal_a", 70), ("cal_b", 80), ("val", 90), ("oos", 100))
 _OOF_PLAN = (("train", 80), ("val", 90), ("oos", 100))
@@ -26,10 +29,34 @@ _OOF_PLAN = (("train", 80), ("val", 90), ("oos", 100))
 IndexArray = NDArray[np.int64]
 
 
+def _build_static_plan(
+    ratios: tuple[int, int, int, int, int],
+) -> tuple[tuple[str, int], ...]:
+    if len(ratios) != len(_STATIC_NAMES):
+        raise InvalidDataError(
+            f"static_ratios must have {len(_STATIC_NAMES)} entries, got {len(ratios)}"
+        )
+    if any(r <= 0 for r in ratios):
+        raise InvalidDataError(f"static_ratios entries must all be > 0, got {ratios}")
+    if sum(ratios) != 100:
+        raise InvalidDataError(f"static_ratios must sum to 100, got {sum(ratios)}")
+    cum = 0
+    plan: list[tuple[str, int]] = []
+    for name, r in zip(_STATIC_NAMES, ratios, strict=True):
+        cum += r
+        plan.append((name, cum))
+    return tuple(plan)
+
+
 class AdaptiveTimeSeriesSplitter:
     """Chronological splitter. Rows are never shuffled; ``horizon_h`` rows are purged
     at the start of every segment after the first so forward-looking labels of the
     previous segment cannot reach into the next one."""
+
+    def __init__(
+        self, static_ratios: tuple[int, int, int, int, int] = DEFAULT_STATIC_RATIOS
+    ) -> None:
+        self._static_plan = _build_static_plan(static_ratios)
 
     def split(self, dataset: Dataset, horizon_h: int) -> SplitResult:
         if horizon_h < 1:
@@ -39,7 +66,7 @@ class AdaptiveTimeSeriesSplitter:
             raise InvalidDataError(f"{n} rows < minimum of {MIN_ROWS} required to split")
 
         mode = SplitMode.STATIC_5WAY if n >= STATIC_MIN_ROWS else SplitMode.OOF_ASSISTED
-        plan = _STATIC_PLAN if mode is SplitMode.STATIC_5WAY else _OOF_PLAN
+        plan = self._static_plan if mode is SplitMode.STATIC_5WAY else _OOF_PLAN
 
         segments: dict[str, Segment] = {}
         bounds: dict[str, tuple[int, int]] = {}
