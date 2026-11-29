@@ -67,7 +67,7 @@ def test_pipeline_writes_bundle_when_packaging_configured(run) -> None:
             "predictor.py", "bundle_manifest.json"} <= names
     assert result.bundle_manifest is not None
     assert result.backtest_metrics is None  # no [backtest] section -> no backtest stage
-    assert not (out / "06_backtest").exists()
+    assert not (out / "07_backtest").exists()
 
 
 def test_pipeline_bundle_precision_ok(run) -> None:

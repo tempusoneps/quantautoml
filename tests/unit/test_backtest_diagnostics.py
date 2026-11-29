@@ -122,7 +122,7 @@ def test_diagnose_run_dir_writes_json_and_falls_back_to_default_backtest_config(
         index=seg_oos.index,
     )
 
-    out_file = run_dir / "06_backtest" / "03_regime_diagnostics.json"
+    out_file = run_dir / "07_backtest" / "03_regime_diagnostics.json"
     res = diagnose_run_dir(run_dir)
     assert out_file.is_file()
     payload = json.loads(out_file.read_text(encoding="utf-8"))

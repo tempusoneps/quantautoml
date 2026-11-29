@@ -80,7 +80,7 @@ def run_a(tmp_path_factory):
 def test_end_to_end_raw_data_to_bundle_and_report(run_a) -> None:
     result, out = run_a
     assert (out / "05_packaging" / "bundle" / "predictor.py").exists()
-    rep = json.loads((out / "06_backtest" / "01_backtest_report.json").read_text())
+    rep = json.loads((out / "07_backtest" / "01_backtest_report.json").read_text())
     assert result.backtest_metrics is not None
     assert rep["accepted"] == result.backtest_metrics.accepted
     assert {"rank_ic", "net_sharpe", "max_drawdown", "downside_ic", "gates"} <= set(rep)

@@ -46,6 +46,7 @@ class OOSBacktestRunner:
         latency_budget_ms: float = 5.0,
         ohlcv_df: pd.DataFrame | None = None,
         realworld_cfg: RealWorldConfig | None = None,
+        positions_override: NDArray[np.float64] | None = None,
     ) -> tuple[OOSMetrics, RealWorldMetrics | None]:
         cfg = self.cfg
         for seg in other_segments:
@@ -72,14 +73,21 @@ class OOSBacktestRunner:
         latency_ms = _latency_ms(predictor, oos.X[:1], latency_repeats)
         cls_metrics = _compute_classification_metrics(predictor, Path(bundle_dir), oos.X, oos.y)
 
-        positions = HysteresisBuffer(
-            cfg.top_pct,
-            cfg.exit_pct,
-            cfg.rank_window,
-            signal_ema_span=cfg.signal_ema_span,
-            min_hold_bars=cfg.min_hold_bars,
-            eod_flat_time=cfg.eod_flat_time,
-        ).positions(scores, timestamps=oos.timestamps)
+        if positions_override is not None:
+            positions = np.asarray(positions_override, dtype=np.float64)
+            if positions.shape != (n,):
+                raise BacktestError(
+                    f"positions_override length ({positions.size}) != OOS length ({n})"
+                )
+        else:
+            positions = HysteresisBuffer(
+                cfg.top_pct,
+                cfg.exit_pct,
+                cfg.rank_window,
+                signal_ema_span=cfg.signal_ema_span,
+                min_hold_bars=cfg.min_hold_bars,
+                eod_flat_time=cfg.eod_flat_time,
+            ).positions(scores, timestamps=oos.timestamps)
         metrics, periods_per_year, n_gaps = evaluate_segment_execution(
             scores=scores,
             positions=positions,

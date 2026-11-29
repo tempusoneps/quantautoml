@@ -1,0 +1,217 @@
+"""Standalone runner for Step 06 (Predict-to-Order) on any completed run directory."""
+
+from __future__ import annotations
+
+import json
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from quantautoml.common.config import BacktestConfig, ExecutionConfig
+from quantautoml.common.exceptions import ExecutionError
+from quantautoml.execution.contracts import (
+    ExecutionContext,
+    ExecutionMetricsSummary,
+    PolicyArtifact,
+)
+from quantautoml.execution.exporter import build_engine_from_artifact, export_order_engine
+from quantautoml.execution.selector import (
+    PolicySelectionResult,
+    PolicySelector,
+    evaluate_weights_summary,
+)
+from quantautoml.packaging.predictor_loader import load_predictor
+
+
+@dataclass(frozen=True)
+class ExecutionRunResult:
+    out_dir: Path
+    selection: PolicySelectionResult
+    oos_summary: ExecutionMetricsSummary
+    artifact_path: Path
+    engine_path: Path
+
+
+def _load_execution_config(run_dir: Path, config_path: Path | None) -> tuple[ExecutionConfig, BacktestConfig]:
+    run_cfg_path = run_dir / "config.toml"
+    raw_run = tomllib.loads(run_cfg_path.read_text(encoding="utf-8")) if run_cfg_path.is_file() else {}
+    bt_cfg = BacktestConfig.model_validate(raw_run["backtest"]) if "backtest" in raw_run else BacktestConfig()
+
+    if config_path is not None:
+        raw_exec = tomllib.loads(config_path.read_text(encoding="utf-8"))
+        exec_section = raw_exec.get("execution", raw_exec)
+        exec_cfg = ExecutionConfig.model_validate(exec_section)
+    elif "execution" in raw_run:
+        exec_cfg = ExecutionConfig.model_validate(raw_run["execution"])
+    else:
+        exec_cfg = ExecutionConfig()
+    return exec_cfg, bt_cfg
+
+
+def _build_context(
+    *,
+    seg_path: Path,
+    predictor: object,
+    feature_names: list[str],
+    classes: tuple[float, ...],
+    bt_cfg: BacktestConfig,
+) -> tuple[ExecutionContext, np.ndarray, np.ndarray]:
+    data = np.load(seg_path)
+    X = data["X"]
+    y = data["y"]
+    ts = data["timestamps"]
+    idx = data["index"]
+    close_px = _col(X, feature_names, bt_cfg.price_col)
+    open_px = _col(X, feature_names, bt_cfg.open_col) if bt_cfg.open_col in feature_names else close_px
+    high_px = _col(X, feature_names, "High") if "High" in feature_names else np.maximum(open_px, close_px)
+    low_px = _col(X, feature_names, "Low") if "Low" in feature_names else np.minimum(open_px, close_px)
+
+    proba = np.asarray(predictor.predict_proba(X), dtype=np.float32)  # type: ignore[attr-defined]
+    scores = np.asarray(predictor.predict(X), dtype=np.float32)  # type: ignore[attr-defined]
+    ctx = ExecutionContext(
+        proba=proba,
+        scores=scores,
+        classes=classes,
+        open_px=open_px,
+        high_px=high_px,
+        low_px=low_px,
+        close_px=close_px,
+        timestamps=ts,
+        cost_bps=float(bt_cfg.fee_bps + bt_cfg.slippage_bps),
+    )
+    return ctx, y, idx
+
+
+def _col(X: np.ndarray, names: list[str], col: str) -> np.ndarray:
+    if col not in names:
+        raise ExecutionError(f"Required price column {col!r} not found in features_schema.json")
+    return X[:, names.index(col)].astype(np.float64)
+
+
+def run_execution_on_run_dir(
+    run_dir: str | Path,
+    *,
+    config_path: str | Path | None = None,
+    out_dir: str | Path | None = None,
+) -> ExecutionRunResult:
+    """Run independent Predict-to-Order Step 06 on a completed QuantAutoML run directory.
+
+    Fits edge means on Train (or Cal-A fallback), searches policies on Cal-A/Cal-B,
+    selects with RULE-05 hurdle on Val, exports standalone pure-numpy ``order_engine.py``
+    (RULE-07), and evaluates once blind on OOS (RULE-01).
+    """
+    rdir = Path(run_dir)
+    bundle_dir = rdir / "05_packaging" / "bundle"
+    seg_dir = rdir / "01_data" / "segments"
+    if not (bundle_dir / "predictor.py").is_file():
+        raise ExecutionError(f"Model bundle not found at {bundle_dir}")
+    if not (seg_dir / "oos.npz").is_file() or not (seg_dir / "val.npz").is_file():
+        raise ExecutionError(f"Required segments (val.npz, oos.npz) not found in {seg_dir}")
+
+    exec_cfg, bt_cfg = _load_execution_config(rdir, Path(config_path) if config_path else None)
+    schema = json.loads((bundle_dir / "features_schema.json").read_text(encoding="utf-8"))
+    meta = json.loads((bundle_dir / "ensemble_meta.json").read_text(encoding="utf-8"))
+    feature_names = list(schema["input_features"])
+    classes = tuple(float(c) for c in meta["classes"])
+    predictor = load_predictor(bundle_dir / "predictor.py").Predictor(bundle_dir)
+
+    cal_contexts: list[tuple[str, ExecutionContext, np.ndarray]] = []
+    for name in ("cal_a", "cal_b"):
+        p = seg_dir / f"{name}.npz"
+        if p.is_file():
+            ctx, _, idx = _build_context(
+                seg_path=p,
+                predictor=predictor,
+                feature_names=feature_names,
+                classes=classes,
+                bt_cfg=bt_cfg,
+            )
+            cal_contexts.append((name, ctx, idx))
+    if not cal_contexts:
+        raise ExecutionError(f"No calibration segments (cal_a.npz / cal_b.npz) found in {seg_dir}")
+
+    val_ctx, _, val_idx = _build_context(
+        seg_path=seg_dir / "val.npz",
+        predictor=predictor,
+        feature_names=feature_names,
+        classes=classes,
+        bt_cfg=bt_cfg,
+    )
+    oos_ctx, _, oos_idx = _build_context(
+        seg_path=seg_dir / "oos.npz",
+        predictor=predictor,
+        feature_names=feature_names,
+        classes=classes,
+        bt_cfg=bt_cfg,
+    )
+
+    # Fit class expected returns strictly on Train (or Cal-A if train.npz absent)
+    train_path = seg_dir / "train.npz"
+    if train_path.is_file():
+        tr = np.load(train_path)
+        fit_y = tr["y"]
+        fit_close = _col(tr["X"], feature_names, bt_cfg.price_col)
+    else:
+        ca = np.load(seg_dir / "cal_a.npz")
+        fit_y = ca["y"]
+        fit_close = _col(ca["X"], feature_names, bt_cfg.price_col)
+
+    selector = PolicySelector(exec_cfg, session_flat_time=bt_cfg.eod_flat_time)
+    selection = selector.select(
+        fit_y=fit_y,
+        fit_close=fit_close,
+        cal_contexts=cal_contexts,
+        val_context=("val", val_ctx, val_idx),
+        oos_index=oos_idx,
+    )
+
+    dest = Path(out_dir) if out_dir is not None else (rdir / "06_execution")
+    dest.mkdir(parents=True, exist_ok=True)
+    artifact_path, engine_path = export_order_engine(selection.artifact, dest)
+
+    # Generate blind OOS order plan once using frozen artifact
+    engine = build_engine_from_artifact(selection.artifact)
+    oos_plan = engine.generate_batch(oos_ctx)
+    oos_summary = evaluate_weights_summary(
+        weights=oos_plan.target_weights,
+        ctx=oos_ctx,
+        execution_price=selection.artifact.execution_price,
+    )
+
+    # Persist tournament, OOS order plan, and OOS summary report
+    tournament_payload = {
+        "selected": selection.selected_candidate.model_dump(),
+        "baseline_val_net_sharpe": selection.baseline_val_net_sharpe,
+        "hurdle_applied": selection.hurdle_applied,
+        "n_candidates": len(selection.candidates),
+        "top_candidates": [c.model_dump() for c in selection.candidates[:10]],
+    }
+    (dest / "01_policy_tournament.json").write_text(
+        json.dumps(tournament_payload, indent=2), encoding="utf-8"
+    )
+    np.savez(
+        dest / "03_oos_order_plan.npz",
+        target_weights=oos_plan.target_weights,
+        edge_bps=oos_plan.edge_bps,
+        confidence=oos_plan.confidence,
+        timestamps=oos_ctx.timestamps,
+    )
+    oos_report: dict[str, object] = {
+        "policy_name": selection.artifact.policy_name,
+        "execution_price": selection.artifact.execution_price,
+        "oos_metrics": oos_summary.model_dump(),
+        "val_metrics": selection.selected_candidate.val_metrics.model_dump(),
+    }
+    (dest / "04_oos_execution_report.json").write_text(
+        json.dumps(oos_report, indent=2), encoding="utf-8"
+    )
+
+    return ExecutionRunResult(
+        out_dir=dest,
+        selection=selection,
+        oos_summary=oos_summary,
+        artifact_path=artifact_path,
+        engine_path=engine_path,
+    )

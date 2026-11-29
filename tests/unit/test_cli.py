@@ -113,7 +113,7 @@ def test_diagnose_command_writes_report_and_returns_zero(tmp_path: Path, capsys)
 
     code = main(["diagnose", "--run-dir", str(run_dir)])
     assert code == 0
-    out_file = run_dir / "06_backtest" / "03_regime_diagnostics.json"
+    out_file = run_dir / "07_backtest" / "03_regime_diagnostics.json"
     assert out_file.is_file()
     stdout = capsys.readouterr().out
     assert "oos" in stdout

@@ -35,7 +35,7 @@ python3 .agents/skills/get-insights/scripts/extract_insights.py runs/<run_name> 
 ```
 
 The script automatically:
-- Parses Phases `01_data` through `06_backtest` (gracefully skipping missing optional artifacts/fields like `config.toml`, `02_realworld_report.json`, `trades.csv`, `03_regime_diagnostics.json`, `returns_curve.png`, or `classification_metrics` in older `01_backtest_report.json`).
+- Parses Phases `01_data` through `07_backtest` (gracefully skipping missing optional artifacts/fields like `config.toml`, `02_realworld_report.json`, `trades.csv`, `03_regime_diagnostics.json`, `returns_curve.png`, or `classification_metrics` in older `01_backtest_report.json`).
 - Renders OOS label-prediction metrics (Accuracy, Balanced Accuracy, Macro/Weighted F1, Log Loss, ROC-AUC, OOS ECE, per-class Precision/Recall/F1, and Confusion Matrix) when `classification_metrics` is present in `01_backtest_report.json`.
 - Aggregates `01_tournament_report.json` (which can exceed 100k lines) into a compact best-per-family table.
 - Computes Long vs Short trade breakdowns from `trades.csv` and friction drag (`gross_sharpe - net_sharpe`).

@@ -8,7 +8,8 @@ Output layout under ``out_dir``::
     03_models/     (01_tournament_report.json, 02_decision_report.json, 03_tuning_report.json)
     04_ensemble/   (01_ensemble_report.json, 02_calibration_report.json)
     05_packaging/  (bundle/)
-    06_backtest/   (01_backtest_report.json, 02_realworld_report.json, backtest_report.html, trades.csv, returns_curve.png)
+    06_execution/  (01_policy_tournament.json, 02_policy_artifact.json, 03_oos_order_plan.npz, 04_oos_execution_report.json, order_engine.py)
+    07_backtest/   (01_backtest_report.json, 02_realworld_report.json, backtest_report.html, trades.csv, returns_curve.png)
 
 Skipped phase directories are not created. Segment ``.npz`` files keep the unfiltered X.
 """
@@ -374,12 +375,34 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
     else:
         phases.append({"phase": "05_packaging", "status": "skipped", "artifacts": {}})
 
-    # --- Phase 06: Friction-Aware Blind OOS Backtesting ---
+    # --- Phase 06a (Optional): Independent Predict-to-Order Execution Policy ---
+    execution_positions: np.ndarray | None = None
+    if cfg.execution is not None and cfg.execution.enabled and cfg.packaging is not None and bundle_manifest is not None:
+        from quantautoml.execution.runner import run_execution_on_run_dir
+
+        exec_dir = out / "06_execution"
+        exec_res = run_execution_on_run_dir(out, out_dir=exec_dir)
+        execution_positions = np.load(exec_dir / "03_oos_order_plan.npz")["target_weights"]
+        phases.append(
+            {
+                "phase": "06_execution",
+                "status": "completed",
+                "artifacts": {
+                    "policy_tournament": _rel(exec_dir / "01_policy_tournament.json", out),
+                    "policy_artifact": _rel(exec_res.artifact_path, out),
+                    "oos_order_plan": _rel(exec_dir / "03_oos_order_plan.npz", out),
+                    "oos_execution_report": _rel(exec_dir / "04_oos_execution_report.json", out),
+                    "order_engine": _rel(exec_res.engine_path, out),
+                },
+            }
+        )
+
+    # --- Phase 07: Friction-Aware Blind OOS Backtesting ---
     backtest_metrics: OOSMetrics | None = None
     realworld_metrics: RealWorldMetrics | None = None
     if cfg.backtest is not None and cfg.packaging is not None and bundle_manifest is not None:
         # Blind OOS acceptance: the only stage allowed to read split.oos for evaluation.
-        backtest_dir = out / "06_backtest"
+        backtest_dir = out / "07_backtest"
         backtest_dir.mkdir(parents=True, exist_ok=True)
         backtest_path = backtest_dir / "01_backtest_report.json"
         others = [split.train, split.val] + [s for s in (split.cal_a, split.cal_b) if s is not None]
@@ -406,6 +429,7 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
             latency_budget_ms=cfg.packaging.latency_budget_ms,
             ohlcv_df=ohlcv_df,
             realworld_cfg=rw_cfg,
+            positions_override=execution_positions,
         )
         bt_artifacts: dict[str, str] = {"backtest_report": _rel(backtest_path, out)}
         if realworld_metrics is not None:
@@ -416,9 +440,9 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
                 curve_path = Path(rw_cfg.out_returns_curve)
                 if curve_path.is_file() and curve_path.is_relative_to(out):
                     bt_artifacts["returns_curve"] = _rel(curve_path, out)
-        phases.append({"phase": "06_backtest", "status": "completed", "artifacts": bt_artifacts})
+        phases.append({"phase": "07_backtest", "status": "completed", "artifacts": bt_artifacts})
     else:
-        phases.append({"phase": "06_backtest", "status": "skipped", "artifacts": {}})
+        phases.append({"phase": "07_backtest", "status": "skipped", "artifacts": {}})
 
     _dump_json(
         out / "00_run_manifest.json",

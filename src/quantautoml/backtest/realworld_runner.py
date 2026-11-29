@@ -104,8 +104,8 @@ class RealWorldBacktestRunner:
         pos = np.asarray(positions, dtype=np.float64)
         if pos.shape != (len(ohlcv_df),):
             raise ValueError(f"positions length {pos.size} != ohlcv_df length {len(ohlcv_df)}")
-        if not np.isin(pos, (-1.0, 0.0, 1.0)).all():
-            raise BacktestError("positions must be in {-1, 0, +1}")
+        if not (np.isfinite(pos).all() and np.all((pos >= -1.0) & (pos <= 1.0))):
+            raise BacktestError("positions must be finite and in [-1.0, +1.0]")
         src = (cfg.ohlcv_open_col, cfg.ohlcv_high_col, cfg.ohlcv_low_col,
                cfg.ohlcv_close_col, cfg.ohlcv_volume_col)
         missing = [c for c in src if c not in ohlcv_df.columns]
