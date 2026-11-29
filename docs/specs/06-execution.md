@@ -1,0 +1,244 @@
+# Đặc tả Kỹ thuật: Tầng Predict-to-Order Execution Engine (Phase 06)
+
+Tài liệu này mô tả đặc tả kỹ thuật chi tiết, bám sát 100% mã nguồn hiện tại cho package `src/quantautoml/execution/` (Phase `06_execution` trong `pipeline.py` và runner độc lập `run_execution_on_run_dir`).
+
+> Đối với tầng nghiệm thu OOS (Tier 1 & Tier 2 Backtest tiêu thụ `target_weights` từ tầng này), xem [`07-backtest.md`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/specs/07-backtest.md).
+
+---
+
+## 1. Tổng quan & Phạm vi (Overview & Scope)
+
+Tầng **Predict-to-Order Execution (`src/quantautoml/execution/`)** chịu trách nhiệm chuyển đổi xác suất đã hiệu chuẩn (`proba [N, C]`) và điểm xếp hạng liên tục (`scores [N]`) từ frozen ONNX bundle thành kế hoạch vị thế mục tiêu (`target_weights [N] ∈ [-1.0, +1.0]`) có nhận thức chi phí ma sát và rủi ro biến động:
+
+1. **Độc lập hoàn toàn với huấn luyện mô hình**: Có thể chạy tự động trong `run_pipeline()` (Phase `06_execution`, khi `cfg.execution.enabled == True`) hoặc chạy độc lập trên bất kỳ thư mục run nào đã hoàn thành bằng `run_execution_on_run_dir()`.
+2. **Kiến trúc 4 tầng nhân quả với Batch == Streaming Parity**: `ComposedOrderEngine` và `StreamingOrderEngine` sử dụng chung chính xác một máy trạng thái từng nến (`step_precomputed`), đảm bảo kết quả backtest batch trùng khớp tuyệt đối với triển khai streaming thời gian thực.
+3. **Chống rò rỉ OOS (`RULE-01`) & Kiểm soát độ phức tạp (`RULE-05`)**:
+   - Ước lượng lợi nhuận kỳ vọng theo lớp (`ExpectedReturnEdge`) trên `train.npz` (fallback `cal_a.npz`).
+   - Tìm kiếm lưới siêu tham số ứng viên trên `cal_a`/`cal_b`, chọn ứng viên tổng quát tốt nhất trên `val.npz` có áp dụng cổng `RULE-05` (*Earn Its Place*).
+   - Tập `oos.npz` bị cấm tuyệt đối trong giai đoạn fit/chọn, chỉ được chạy suy luận đúng một lần duy nhất sau khi `PolicyArtifact` đã đóng băng.
+4. **Xuất engine suy luận độc lập (`RULE-07`)**: Đóng gói `02_policy_artifact.json` cùng script `order_engine.py` (chỉ dùng Python stdlib + `numpy`, không import `quantautoml`).
+
+---
+
+## 2. Luồng dữ liệu (Data Flow)
+
+```mermaid
+flowchart TD
+    Bundle["05_packaging/bundle/\n(predictor.py, features_schema.json, ensemble_meta.json)"]
+    Segs["01_data/segments/\n(train, cal_a, cal_b, val, oos .npz)"]
+
+    subgraph FitSelect["Huấn luyện & Đấu loại Policy (Zero-OOS-Leakage)"]
+        S1["ExpectedReturnEdge.fit()\ntrên train.npz (fallback cal_a.npz)"]
+        S2["PolicySelector._build_candidates()\ncost_aware_deadzone / neutral_cross / continuous_vol_target"]
+        S3["Đánh giá trên cal_a, cal_b\nTính cal_score (NetSharpe - MDD/Trade/Complexity Penalty)"]
+        S4["Chọn top-5 theo cal_score -> Đánh giá trên val\nÁp dụng RULE-05 Hurdle vs baseline đơn giản nhất"]
+        S1 --> S2 --> S3 --> S4
+    end
+
+    subgraph Engine4["ComposedOrderEngine / StreamingOrderEngine (4 tầng nhân quả)"]
+        E1["Stage 1: ExpectedReturnEdge + entropy_confidence\n-> edge_bps_t, conf_t"]
+        E2["Stage 2: BaseOrderPolicy.step()\n-> raw_w"]
+        E3["Stage 4: Risk Overlays\nVolatilityTargetOverlay -> EntropyGateOverlay"]
+        E4["Session Flat Guard (session_flat_time)\n& Stage 3: NoTradeBandController (delta)"]
+        E1 --> E2 --> E3 --> E4
+    end
+
+    subgraph ExportOOS["Đóng gói & Suy luận mù OOS"]
+        X1["export_order_engine()\n02_policy_artifact.json + order_engine.py (RULE-07)"]
+        X2["build_engine_from_artifact().generate_batch(oos_ctx)\n-> 03_oos_order_plan.npz"]
+        X3["01_policy_tournament.json\n04_oos_execution_report.json"]
+        X1 --> X2 --> X3
+    end
+
+    Bundle --> S3
+    Segs --> S1
+    Segs --> S3
+    S4 --> X1
+    S2 -.->|"dùng"| Engine4
+    X2 -.->|"target_weights -> positions_override"| BT["Phase 07 Backtest\n(xem 07-backtest.md)"]
+```
+
+---
+
+## 3. Cấu hình (Configuration Contract)
+
+Cấu hình `[execution]` được định nghĩa bởi `ExecutionConfig` (`frozen=True, extra="forbid"`) trong `src/quantautoml/common/config.py`. Ngoài ra, `run_execution_on_run_dir()` cũng đọc `fee_bps`, `slippage_bps`, `price_col`, `open_col` và `eod_flat_time` (truyền làm `session_flat_time`) từ mục `[backtest]` của `run_dir/config.toml`.
+
+### Bảng cấu hình `[execution]` (`ExecutionConfig`)
+
+| Tham số | Kiểu dữ liệu | Mặc định | Ràng buộc / Validation | Ý nghĩa |
+| :--- | :--- | :--- | :--- | :--- |
+| `enabled` | `bool` | `True` | — | Bật/tắt Phase `06_execution` trong `run_pipeline()`. |
+| `mode` | `Literal["select", "fixed"]` | `"select"` | `"select"` hoặc `"fixed"` | Chế độ vận hành tầng execution. |
+| `candidates` | `list[str]` | `["cost_aware_deadzone", "neutral_cross", "continuous_vol_target"]` | Không rỗng; chỉ cho phép 3 tên policy hợp lệ | Danh sách họ policy tham gia đấu loại trong `PolicySelector`. |
+| `edge_horizon` | `int` | `21` | `>= 1` | Kỳ hạn $h$ nến dùng trong `ExpectedReturnEdge.fit()`. |
+| `execution_price` | `Literal["close", "next_open"]` | `"next_open"` | `"close"` hoặc `"next_open"` | Giả định giá khớp lệnh khi đánh giá ứng viên và báo cáo OOS execution. |
+| `cost_multiplier_grid` | `list[float]` | `[1.5, 2.5, 3.5]` | Không rỗng, hữu hạn, `> 0.0` | Lưới `cost_multiplier` cho `cost_aware_deadzone` và hệ số quy đổi `edge_scale_bps` cho `continuous_vol_target`. |
+| `rebalance_delta_grid` | `list[float]` | `[0.20, 0.35, 0.50]` | Không rỗng, hữu hạn, trong `[0.0, 2.0]` | Lưới `delta` của `NoTradeBandController` cho `continuous_vol_target`. |
+| `enter_pct_grid` | `list[float]` | `[0.10, 0.15, 0.20]` | Không rỗng, từng phần tử trong `(0.0, 0.5)` | Lưới ngưỡng phân vị vào lệnh cho `neutral_cross`. |
+| `exit_pct_grid` | `list[float]` | `[0.30, 0.40, 0.50, 0.55]` | Không rỗng, từng phần tử trong `(0.0, 0.85]` | Lưới ngưỡng phân vị thoát lệnh cho `neutral_cross` (chỉ sinh cặp `exit_pct >= enter_pct`). |
+| `rank_window` | `int` | `500` | `>= 20` | Độ dài cửa sổ trượt phân vị nhân quả cho `NeutralCrossHysteresisPolicy`. |
+| `vol_target_annual` | `float \| None` | `0.15` | `> 0.0` hoặc `None` | Mục tiêu biến động năm hóa cho `VolatilityTargetOverlay` (`None` = tắt overlay). |
+| `vol_lookback` | `int` | `42` | `>= 5` | Số nến tính độ lệch chuẩn trượt nhân quả của lợi nhuận close-to-close. |
+| `min_confidence` | `float` | `0.0` | `[0.0, 1.0)` | Ngưỡng độ tin cậy tối thiểu cho `EntropyGateOverlay` (`0.0` = tắt overlay). |
+| `min_trades_per_segment` | `int` | `20` | `>= 1` | Số giao dịch tối thiểu trên mỗi segment Cal và Val; dưới ngưỡng bị phạt `-2.0`. |
+| `max_mdd_penalty_threshold` | `float` | `0.18` | `> 0.0` | Ngưỡng MDD trên Cal bắt đầu áp dụng phạt tuyến tính. |
+| `mdd_penalty_weight` | `float` | `5.0` | `>= 0.0` | Trọng số phạt cho phần MDD vượt ngưỡng trên Cal. |
+| `complexity_penalty` | `float` | `0.05` | `>= 0.0` | Trọng số phạt độ phức tạp `policy.complexity` trong `cal_score`. |
+| `hurdle_ratio` | `float` | `0.05` | `>= 0.0` | Ngưỡng cải thiện tối thiểu trên Val (`RULE-05`) để policy phức tạp hơn vượt qua baseline. |
+
+---
+
+## 4. Chi tiết thuật toán & Xử lý (Algorithm & Implementation Details)
+
+### 4.1. Stage 1 — Edge & Confidence (`src/quantautoml/execution/edge.py`)
+
+- **`ExpectedReturnEdge`**:
+  - `fit(y, close_px, classes)`: Tính lợi nhuận kỳ hạn $h$ (`edge_horizon`) bằng bps:
+    $$r^{(h)}_{\text{bps}, t} = \left(\frac{\text{Close}_{t+h}}{\text{Close}_t} - 1\right) \times 10^4$$
+  - Hỗ trợ tự động cả nhãn gốc (ví dụ `{-2, -1, 0, 1, 2}`) và chỉ số lớp đã mã hóa (`0..C-1`). Với mỗi lớp $c$, ước lượng trung bình điều kiện $\mu_c$ (fallback về trung bình toàn cục `global_mean` nếu lớp vắng mặt), sau đó tâm hóa quanh 0 để triệt tiêu xu hướng trôi thị trường (market drift) của tập Train/Cal:
+    $$\tilde{\mu}_c = \mu_c - \frac{1}{C}\sum_{k=1}^{C}\mu_k$$
+  - `transform(proba)` / `step(proba_t)`: Tính kỳ vọng lợi nhuận tại nến $t$:
+    $$\text{edge\_bps}_t = \sum_{c=1}^{C} p_{t,c}\,\tilde{\mu}_c$$
+- **`entropy_confidence(proba)`**:
+  - Chuẩn hóa lại hàng xác suất sau khi clip vào $[10^{-12}, 1.0]$, rồi tính độ chắc chắn chuẩn hóa theo entropy Shannon:
+    $$\text{conf}_t = \text{clip}\!\left(1 - \frac{-\sum_{c=1}^{C} \tilde{p}_{t,c}\ln\tilde{p}_{t,c}}{\ln C},\; 0,\; 1\right)$$
+  - Nếu $C \le 1$, trả về `1.0`.
+
+### 4.2. Stage 2 — Pluggable Order Policies (`src/quantautoml/execution/policies.py`)
+
+Mọi policy kế thừa `BaseOrderPolicy` với giao diện `reset()`, `step(score_t, edge_bps_t, cost_bps) -> float`, `params_dict()` và `generate()` (gọi tuần tự `step()`):
+
+1. **`CostAwareDeadzonePolicy`** (`name="cost_aware_deadzone"`, `complexity=1.0`):
+   - Không cần warm-up. Nếu `edge_bps_t` non-finite $\Rightarrow$ ép về `0.0`.
+   - Ngưỡng hiệu dụng: `enter_thr = cost_multiplier * max(cost_bps, 0.5)`, `exit_thr = exit_multiplier * max(cost_bps, 0.5)` (mặc định `cost_multiplier=2.5`, `exit_multiplier=0.0`).
+   - Máy trạng thái: thoát `+1` nếu `edge_bps_t <= exit_thr`; thoát `-1` nếu `edge_bps_t >= -exit_thr`; khi phẳng (`0.0`), vào `+1` nếu `edge_bps_t >= enter_thr` hoặc vào `-1` nếu `edge_bps_t <= -enter_thr`.
+2. **`NeutralCrossHysteresisPolicy`** (`name="neutral_cross"`, `complexity=1.5`):
+   - Duy trì cửa sổ trượt nhân quả kích thước `rank_window` bằng `deque` + danh sách đã sắp xếp (`bisect_left`, `bisect_right`, `insort`).
+   - Trả về `0.0` trong thời gian warm-up (`len(_buf) < rank_window`) hoặc khi `score_t` non-finite / `n_fin < 2`.
+   - Tính mid-rank percentile $\text{pct}_t = \frac{\text{less} + 0.5\cdot(\text{equal} - 1)}{n_{\text{fin}} - 1}$.
+   - Cho phép `exit_pct ∈ [enter_pct, 0.85]` (kể cả `exit_pct >= 0.5` để cắt qua mức trung tính hoặc đảo chiều), khắc phục giới hạn `exit_pct < 0.5` của `HysteresisBuffer`.
+3. **`ContinuousConvictionPolicy`** (`name="continuous_vol_target"`, `complexity=2.0`):
+   - Không trạng thái (`reset()` là no-op).
+   - Nếu `edge_bps_t` non-finite hoặc $|\text{edge\_bps}_t| \le \text{deadzone\_bps}$ $\Rightarrow$ `0.0`; ngược lại trả về trọng số liên tục:
+     $$w_t = \text{clip}\!\left(\frac{\text{edge\_bps}_t}{\text{edge\_scale\_bps}},\; -1.0,\; 1.0\right)$$
+   - Trong `PolicySelector._build_candidates()`, `edge_scale_bps = max(5.0, mult * 6.0)` với `deadzone_bps = 0.0`.
+
+### 4.3. Stage 4 — Causal Risk Overlays (`src/quantautoml/execution/risk.py`)
+
+Áp dụng tuần tự lên `raw_w` ngay sau Stage 2 (trước Session Flat Guard và No-Trade Band):
+
+1. **`VolatilityTargetOverlay`**:
+   - Tính lợi nhuận close-to-close từng nến $r_t = \frac{\text{Close}_t}{\text{Close}_{t-1}} - 1$, duy trì cửa sổ trượt kích thước `lookback` bằng tổng chạy `_sum` và `_sum_sq`.
+   - Khi đủ `lookback` lợi nhuận, tính phương sai mẫu (`ddof=1`) và biến động năm hóa $\sigma_{\text{ann}} = \sqrt{\text{var}} \cdot \sqrt{\text{periods\_per\_year}}$.
+   - Nếu $\sigma_{\text{ann}} > 10^{-12}$ hữu hạn, co tỷ trọng với hệ số `scale = min(1.0, vol_target_annual / ann_vol)` (chỉ giảm đòn bẩy khi biến động vượt mục tiêu, không khuếch đại $> 1$).
+2. **`EntropyGateOverlay`**:
+   - Nếu `min_confidence > 0.0`, chặn mở vị thế mới (`prev_weight == 0.0 and weight != 0.0`) về `0.0` khi `confidence_t < min_confidence`. Không tác động đến vị thế đang nắm giữ.
+
+### 4.4. Session Flat Guard & Stage 3 — `NoTradeBandController` (`engine.py`, `turnover.py`)
+
+Trong `StreamingOrderEngine.step_precomputed()`:
+1. **Session Flat Guard**: Nếu `session_flat_time` được cấu hình (định dạng `"HH:MM"`) và `minute_of_day >= _flat_minutes`: gọi `self._turnover.reset()`, đặt `_prev_weight = 0.0` và trả về `0.0`.
+2. **`NoTradeBandController`**: Giữ nguyên trọng số trước `_prev` trừ khi `delta == 0.0` hoặc $|w_{\text{target}} - \text{\_prev}| \ge \text{delta}$, sau đó clip vào $[-1.0, +1.0]$. Giá trị non-finite ép về `0.0`.
+
+### 4.5. `PolicySelector` (`src/quantautoml/execution/selector.py`)
+
+1. **Khởi tạo & Kiểm tra `RULE-01`**:
+   - Yêu cầu `cal_contexts` không rỗng. Nếu truyền `oos_index`, kiểm tra `np.intersect1d(oos_index, seg_idx).size == 0` với mọi segment trong `cal_contexts` và `val_context`; vi phạm ném `DataLeakageError`.
+   - Fit `ExpectedReturnEdge(horizon=cfg.edge_horizon)` trên `(fit_y, fit_close, val_ctx.classes)`.
+   - Tính `periods_per_year` từ `val_ctx.timestamps` (fallback `12000.0` nếu `span <= 0`).
+2. **Đánh giá ứng viên (`evaluate_weights_summary`)**:
+   - Căn chỉnh lợi nhuận giống hệt Tier 1 (`close`: `close_px[1:]/close_px[:-1] - 1` với `weights[:-1]`; `next_open`: `open_px[2:]/open_px[1:-1] - 1` với `weights[:-2]`).
+   - Tính `turnover = 0.5 * |pos - prev|`, `net = gross - turnover * (cost_bps / 1e4)`, Sharpe năm hóa, MDD, `n_trades` (số lần `sign(pos) != 0` và `sign(pos) != sign(prev)`), `avg_hold_bars`, `active_ratio`, `cost_drag_pct`.
+3. **Chấm điểm trên Cal & Chọn trên Val**:
+   - Trên tất cả segment trong `cal_contexts` (`cal_a`, `cal_b`):
+     $$\text{cal\_score} = \overline{\text{NetSharpe}}_{\text{cal}} - w_{\text{mdd}}\cdot\max\!\left(0,\; \text{MDD}_{\max,\text{cal}} - \text{MDD}_{\text{thr}}\right) - \mathbb{I}(\text{min\_cal\_trades} < N_{\min})\cdot 2.0 - \lambda_{\text{comp}}\cdot\text{complexity}$$
+   - Sắp xếp giảm dần theo `cal_score`, lấy top $K = \min(5, N_{\text{cand}})$, rồi chọn `best_val` tối đa hóa:
+     $$\text{val\_net\_sharpe} - \mathbb{I}(\text{val\_n\_trades} < N_{\min})\cdot 2.0$$
+4. **Cổng `RULE-05` (*Earn Its Place*)**:
+   - Tìm `baseline`: ứng viên có `_policy_complexity` nhỏ nhất (`cost_aware_deadzone`: 1.0, `neutral_cross`: 1.5, `continuous_vol_target`: 2.0; hòa thì ưu tiên `cal_score` cao hơn).
+   - Nếu `complexity(best_val) > complexity(baseline)` và `baseline.val_net_sharpe > 0` và `best_val.val_net_sharpe < baseline.val_net_sharpe * (1.0 + cfg.hurdle_ratio)`: chọn `baseline` và đặt `hurdle_applied = True`.
+
+### 4.6. Exporter & Standalone `order_engine.py` (`exporter.py`, `templates/order_engine_template.py`, `runner.py`)
+
+- `build_engine_from_artifact(artifact)` tái dựng chính xác `ComposedOrderEngine` từ `PolicyArtifact`.
+- `export_order_engine(artifact, out_dir)` ghi `02_policy_artifact.json` và sao chép `templates/order_engine_template.py` thành `order_engine.py`.
+- Class `OrderEngine` trong `order_engine.py` chỉ sử dụng Python stdlib (`json`, `bisect`, `collections.deque`, `pathlib`) và `numpy` (`RULE-07`), cung cấp cả `step(proba_t, score_t, close_t, cost_bps, minute_of_day)` và `generate_batch(proba, scores, close_px, cost_bps, timestamps)` tương đương 1-1 với `ComposedOrderEngine`.
+- `run_execution_on_run_dir(run_dir, config_path=None, out_dir=None)` tự nạp bundle & segments (`train`/`cal_a`/`cal_b`/`val`/`oos`), chạy `PolicySelector`, xuất artifact & `order_engine.py`, sinh `oos_plan` một lần duy nhất và ghi đầy đủ 5 artifact vào `06_execution/`.
+
+---
+
+## 5. Data Contracts & Artifacts
+
+### 5.1. Data Contracts
+
+| Schema / Class | Module | Các trường chính |
+| :--- | :--- | :--- |
+| `ExecutionContext` | `execution/contracts.py` | Dataclass frozen: `proba [N,C]` (`float32`), `scores [N]` (`float32`), `classes`, `open_px`/`high_px`/`low_px`/`close_px [N]` (`float64`), `timestamps [N]`, `cost_bps` (`>= 0`). |
+| `OrderPlan` | `execution/contracts.py` | Dataclass frozen: `target_weights [N]` (`[-1, 1]`), `edge_bps [N]`, `confidence [N]` (`[0, 1]`), `stop_loss`, `take_profit`. |
+| `ExecutionMetricsSummary` | `execution/contracts.py` | Pydantic frozen: `gross_sharpe`, `net_sharpe`, `gross_return_pct`, `net_return_pct`, `cost_drag_pct`, `max_drawdown`, `mean_turnover`, `n_trades`, `avg_hold_bars`, `active_ratio`. |
+| `PolicyArtifact` | `execution/contracts.py` | Pydantic frozen (`extra="forbid"`): `policy_name`, `version` (`"1.0"`), `classes`, `class_means_bps`, `edge_horizon`, `policy_params`, `rebalance_delta`, `vol_target_annual`, `vol_lookback`, `periods_per_year`, `min_confidence`, `execution_price`, `session_flat_time`, `fitted_on_segments`, `selected_on_segment`. |
+| `PolicyCandidateResult` | `execution/selector.py` | Pydantic frozen: `policy_name`, `policy_params`, `rebalance_delta`, `cal_score`, `cal_net_sharpe`, `val_net_sharpe`, `val_net_return_pct`, `val_mdd`, `val_n_trades`, `cal_metrics`, `val_metrics`. |
+| `PolicySelectionResult` | `execution/selector.py` | Dataclass frozen: `artifact`, `selected_candidate`, `candidates`, `baseline_val_net_sharpe`, `hurdle_applied`. |
+| `ExecutionRunResult` | `execution/runner.py` | Dataclass frozen: `out_dir`, `selection`, `oos_summary`, `artifact_path`, `engine_path`. |
+
+### 5.2. Artifacts dưới `runs/<run>/06_execution/`
+
+| Đường dẫn Artifact | Nguồn sinh | Nội dung chính |
+| :--- | :--- | :--- |
+| `06_execution/01_policy_tournament.json` | `runner.py` | `selected`, `baseline_val_net_sharpe`, `hurdle_applied`, `n_candidates`, `top_candidates` (tối đa 10 ứng viên đứng đầu theo `cal_score`). |
+| `06_execution/02_policy_artifact.json` | `exporter.py` | JSON hóa của `PolicyArtifact` đã đóng băng. |
+| `06_execution/03_oos_order_plan.npz` | `runner.py` | Các mảng NumPy trên tập OOS: `target_weights`, `edge_bps`, `confidence`, `timestamps`. |
+| `06_execution/04_oos_execution_report.json` | `runner.py` | `policy_name`, `execution_price`, `oos_metrics` và `val_metrics` (`ExecutionMetricsSummary`). |
+| `06_execution/order_engine.py` | `exporter.py` | Mã nguồn suy luận vị thế độc lập (`OrderEngine`, pure stdlib + `numpy`). |
+
+---
+
+## 6. Invariants, Hard Gates & Exceptions
+
+### 6.1. Các Quy tắc Bất biến (Hard Gates)
+
+| Quy tắc | Cách thực thi trong mã nguồn |
+| :--- | :--- |
+| **RULE-01 (Zero Look-Ahead Leakage)** | - `ExpectedReturnEdge.fit()` chỉ dùng `train.npz` (hoặc `cal_a.npz` fallback).<br>- `PolicySelector.select()` ném `DataLeakageError` nếu `oos_index` giao với `cal_contexts` hoặc `val_context`.<br>- Mọi tầng xử lý (`ExpectedReturnEdge`, 3 policy, `VolatilityTargetOverlay`, `EntropyGateOverlay`, `NoTradeBandController`) đều nhân quả tuyệt đối ($\le t$) và đảm bảo Batch == Streaming parity. |
+| **RULE-05 (Earn Its Place)** | `PolicySelector.select()` chỉ chấp nhận policy có độ phức tạp cao hơn baseline nếu `val_net_sharpe >= baseline.val_net_sharpe * (1 + hurdle_ratio)` khi `baseline.val_net_sharpe > 0`; ngược lại tự động fallback về baseline. |
+| **RULE-07 (Decoupled Inference Engine)** | `06_execution/order_engine.py` sinh từ `order_engine_template.py` chỉ phụ thuộc Python stdlib + `numpy`, hoàn toàn không import `quantautoml` hay framework huấn luyện. |
+| **RULE-09 (Friction-Aware Evaluation)** | `evaluate_weights_summary()` trừ chi phí `0.5 * |w_t - w_{t-1}| * cost_bps / 1e4` với `cost_bps = fee_bps + slippage_bps` trong cả vòng chọn Cal/Val lẫn báo cáo OOS. |
+
+### 6.2. Các Ngoại lệ chuyên biệt (`src/quantautoml/common/exceptions.py`)
+
+| Ngoại lệ | Điều kiện phát sinh |
+| :--- | :--- |
+| `DataLeakageError` | `oos_index` giao với bất kỳ phân đoạn nào trong `cal_contexts` hoặc `val_context` khi chạy `PolicySelector.select()`. |
+| `ExecutionError` | Thiếu `05_packaging/bundle/predictor.py`, `val.npz`, `oos.npz`, hoặc không có `cal_a.npz`/`cal_b.npz`; thiếu cột giá trong `features_schema.json`; `ExpectedReturnEdge` chưa fit, lệch độ dài `y`/`close_px`, không đủ `> horizon` nến, hoặc sai số cột `proba`; `cal_contexts` rỗng; không sinh được ứng viên nào; `policy_name` không hợp lệ trong `PolicyArtifact`. |
+| `ValueError` | Sai hình dạng/độ dài mảng trong `ExecutionContext`, `cost_bps < 0`, hoặc tham số khởi tạo policy/overlay/controller nằm ngoài miền hợp lệ. |
+
+---
+
+## 7. Bản đồ mã nguồn & Kiểm thử (Source & Test Map)
+
+### 7.1. Mã nguồn (Source Files)
+
+| File | Vai trò chính |
+| :--- | :--- |
+| `src/quantautoml/common/config.py` | Định nghĩa `ExecutionConfig` và validator cho các lưới tham số. |
+| `src/quantautoml/common/exceptions.py` | Định nghĩa `ExecutionError`, `DataLeakageError`. |
+| `src/quantautoml/pipeline.py` | Điều phối Phase `06_execution` và truyền `target_weights` sang Phase `07_backtest` (`positions_override`). |
+| `src/quantautoml/execution/contracts.py` | `ExecutionContext`, `OrderPlan`, `ExecutionMetricsSummary`, `PolicyArtifact`. |
+| `src/quantautoml/execution/edge.py` | `ExpectedReturnEdge` và `entropy_confidence()`. |
+| `src/quantautoml/execution/policies.py` | `BaseOrderPolicy`, `CostAwareDeadzonePolicy`, `NeutralCrossHysteresisPolicy`, `ContinuousConvictionPolicy`. |
+| `src/quantautoml/execution/risk.py` | `BaseRiskOverlay`, `VolatilityTargetOverlay`, `EntropyGateOverlay`. |
+| `src/quantautoml/execution/turnover.py` | `NoTradeBandController`. |
+| `src/quantautoml/execution/engine.py` | `StreamingOrderEngine`, `ComposedOrderEngine` (Batch == Streaming parity). |
+| `src/quantautoml/execution/selector.py` | `PolicyCandidateResult`, `PolicySelectionResult`, `evaluate_weights_summary()`, `PolicySelector`. |
+| `src/quantautoml/execution/exporter.py` | `build_engine_from_artifact()`, `export_order_engine()`. |
+| `src/quantautoml/execution/runner.py` | `ExecutionRunResult`, `run_execution_on_run_dir()`. |
+| `src/quantautoml/execution/templates/order_engine_template.py` | Template độc lập cho `order_engine.py` (`OrderEngine`, pure stdlib + `numpy`). |
+
+### 7.2. Bộ kiểm thử (Test Suite)
+
+| Loại | File kiểm thử | Phạm vi kiểm chứng |
+| :--- | :--- | :--- |
+| Unit | `tests/unit/test_execution_config.py` | Xác thực `ExecutionConfig` và các validator lưới tham số. |
+| Unit | `tests/unit/test_execution_engine.py` | `ExpectedReturnEdge`, `entropy_confidence`, 3 policy, `NoTradeBandController`, Risk Overlays, Session Flat Guard, và Batch == Streaming parity. |
+| Unit | `tests/unit/test_execution_selector_exporter.py` | `PolicySelector` (`RULE-01`, `RULE-05`), `build_engine_from_artifact()`, `export_order_engine()` (`RULE-07`), `OrderEngine` parity, và `run_execution_on_run_dir()`. |
