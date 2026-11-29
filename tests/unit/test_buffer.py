@@ -169,3 +169,72 @@ def test_ema_and_min_hold_reduce_turnover_and_preserve_causality() -> None:
     s2[900:] = rng.normal(size=600).astype(np.float32) * 50.0
     p_smooth2 = smooth_buf.positions(s2)
     np.testing.assert_array_equal(p_smooth[:900], p_smooth2[:900])
+
+
+def test_hysteresis_eod_flat_time_closes_position_at_and_after_cutoff() -> None:
+    pct = np.array([0.85, 0.85, 0.85, 0.85, 0.85, 0.85, 0.85, 0.85])
+    ts = np.array(
+        [
+            "2026-01-05T14:10:00",
+            "2026-01-05T14:15:00",
+            "2026-01-05T14:20:00",
+            "2026-01-05T14:25:00",
+            "2026-01-05T14:30:00",
+            "2026-01-05T14:45:00",
+            "2026-01-06T09:00:00",
+            "2026-01-06T09:05:00",
+        ],
+        dtype="datetime64[s]",
+    )
+    b = HysteresisBuffer(0.2, 0.3, rank_window=10, eod_flat_time="14:25")
+    pos = b.positions_from_percentile(pct, timestamps=ts)
+    np.testing.assert_array_equal(pos, [1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0])
+
+
+def test_hysteresis_eod_flat_time_overrides_min_hold_bars() -> None:
+    pct = np.array([0.50, 0.85, 0.85, 0.85, 0.85])
+    ts = np.array(
+        [
+            "2026-01-05T14:15:00",
+            "2026-01-05T14:20:00",
+            "2026-01-05T14:25:00",
+            "2026-01-05T14:30:00",
+            "2026-01-06T09:00:00",
+        ],
+        dtype="datetime64[s]",
+    )
+    # Enter Long at 14:20 with min_hold_bars=5: 14:25 MUST still force flat (never hold overnight).
+    b = HysteresisBuffer(0.2, 0.3, rank_window=10, min_hold_bars=5, eod_flat_time="14:25")
+    pos = b.positions_from_percentile(pct, timestamps=ts)
+    np.testing.assert_array_equal(pos, [0.0, 1.0, 0.0, 0.0, 1.0])
+
+
+def test_hysteresis_eod_flat_time_validation_and_none_noop() -> None:
+    from pydantic import ValidationError
+    from quantautoml.common.config import BacktestConfig
+
+    for bad in ("25:00", "14:60", "1425", "14:5", "", "abc"):
+        with pytest.raises(ValueError):
+            HysteresisBuffer(0.2, 0.3, rank_window=10, eod_flat_time=bad)
+        with pytest.raises(ValidationError):
+            BacktestConfig(eod_flat_time=bad)
+
+    assert BacktestConfig().eod_flat_time is None
+    assert BacktestConfig(eod_flat_time="14:25").eod_flat_time == "14:25"
+
+    pct = np.array([0.85, 0.85])
+    ts = np.array(["2026-01-05T14:25:00", "2026-01-05T14:30:00"], dtype="datetime64[s]")
+    # eod_flat_time=None leaves positions unchanged
+    np.testing.assert_array_equal(
+        HysteresisBuffer(0.2, 0.3, rank_window=10, eod_flat_time=None).positions_from_percentile(
+            pct, timestamps=ts
+        ),
+        [1.0, 1.0],
+    )
+    # timestamps=None also preserves backward-compatible behavior
+    np.testing.assert_array_equal(
+        HysteresisBuffer(0.2, 0.3, rank_window=10, eod_flat_time="14:25").positions_from_percentile(
+            pct
+        ),
+        [1.0, 1.0],
+    )

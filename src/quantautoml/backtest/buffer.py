@@ -13,6 +13,18 @@ from numpy.typing import NDArray
 _CHUNK = 1024
 
 
+def _parse_eod_minutes(eod_flat_time: str | None) -> int | None:
+    if eod_flat_time is None:
+        return None
+    s = eod_flat_time.strip()
+    if len(s) != 5 or s[2] != ":" or not (s[:2].isdigit() and s[3:].isdigit()):
+        raise ValueError("eod_flat_time must be in 'HH:MM' format (e.g. '14:25')")
+    hh, mm = int(s[:2]), int(s[3:])
+    if not (0 <= hh <= 23 and 0 <= mm <= 59):
+        raise ValueError("eod_flat_time must be a valid 24h time in 00:00..23:59")
+    return hh * 60 + mm
+
+
 class HysteresisBuffer:
     def __init__(
         self,
@@ -22,6 +34,7 @@ class HysteresisBuffer:
         *,
         signal_ema_span: int = 1,
         min_hold_bars: int = 0,
+        eod_flat_time: str | None = None,
     ) -> None:
         if not 0.0 < top_pct <= exit_pct < 0.5:
             raise ValueError("require 0 < top_pct <= exit_pct < 0.5")
@@ -36,6 +49,8 @@ class HysteresisBuffer:
         self.rank_window = rank_window
         self.signal_ema_span = int(signal_ema_span)
         self.min_hold_bars = int(min_hold_bars)
+        self._eod_minutes = _parse_eod_minutes(eod_flat_time)
+        self.eod_flat_time = eod_flat_time.strip() if eod_flat_time is not None else None
 
     def smooth_scores(self, scores: NDArray[np.float32]) -> NDArray[np.float32]:
         """Apply causal EMA smoothing (span=1 returns input unchanged; NaN/Inf-safe)."""
@@ -81,18 +96,39 @@ class HysteresisBuffer:
                 out[sl] = chunk_out
         return out
 
-    def positions(self, scores: NDArray[np.float32]) -> NDArray[np.float64]:
-        return self.positions_from_percentile(self.rolling_percentile(self.smooth_scores(scores)))
+    def positions(
+        self,
+        scores: NDArray[np.float32],
+        timestamps: NDArray[np.datetime64] | None = None,
+    ) -> NDArray[np.float64]:
+        return self.positions_from_percentile(
+            self.rolling_percentile(self.smooth_scores(scores)),
+            timestamps=timestamps,
+        )
 
-    def positions_from_percentile(self, pct: NDArray[np.float64]) -> NDArray[np.float64]:
-        """State machine over percentiles: +1 long, -1 short, 0 flat (also while pct is NaN)."""
+    def positions_from_percentile(
+        self,
+        pct: NDArray[np.float64],
+        timestamps: NDArray[np.datetime64] | None = None,
+    ) -> NDArray[np.float64]:
+        """State machine over percentiles: +1 long, -1 short, 0 flat (also while pct is NaN or EOD)."""
+        is_eod: NDArray[np.bool_] | None = None
+        if self._eod_minutes is not None and timestamps is not None:
+            ts = np.asarray(timestamps)
+            if len(ts) != len(pct):
+                raise ValueError(
+                    f"timestamps length ({len(ts)}) != pct length ({len(pct)})"
+                )
+            minute_of_day = ts.astype("datetime64[m]").astype(np.int64) % 1440
+            is_eod = minute_of_day >= self._eod_minutes
+
         enter_long, hold_long = 1.0 - self.top_pct, 1.0 - self.exit_pct
         enter_short, hold_short = self.top_pct, self.exit_pct
         pos = np.zeros(len(pct))
         state = 0.0
         held = 0
         for t, p in enumerate(pct):
-            if np.isnan(p):
+            if np.isnan(p) or (is_eod is not None and bool(is_eod[t])):
                 state = 0.0
                 held = 0
             elif state != 0.0 and held < self.min_hold_bars:

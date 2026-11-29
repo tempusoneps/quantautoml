@@ -228,7 +228,7 @@ def build_config_content(
                 "diversity_threshold = 0.88",
                 "marginal_gain_threshold = 0.015",
                 "wf_consistency_threshold = 0.60",
-                "complexity_penalty = 0.15",
+                "complexity_penalty = 0.25",
                 "# ic_window = 500  # optional; None = adaptive rolling IC window (<= 500)",
                 "random_state = 42",
                 'device = "auto"  # "auto" (CUDA for XGBoost/CatBoost if available), "cpu", or "cuda"',
@@ -267,6 +267,7 @@ def build_config_content(
                 "exit_pct = 0.30",
                 "signal_ema_span = 1",
                 "min_hold_bars = 0",
+                'eod_flat_time = "14:25"  # force-flat at/after HH:MM (omit or null to hold overnight)',
                 "rank_window = 2000",
                 "ic_window = 500",
                 "min_rank_ic = 0.035",
@@ -349,8 +350,8 @@ def main() -> None:
     parser.add_argument(
         "--horizon-h",
         type=int,
-        default=21,
-        help="Purging & Embargo horizon in bars (default: 21, must be >= max ic_horizon)",
+        default=52,
+        help="Purging & Embargo horizon in bars (default: 52, covers 1 full 5m VN session)",
     )
     parser.add_argument(
         "--target-horizon",

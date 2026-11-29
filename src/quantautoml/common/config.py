@@ -116,7 +116,7 @@ class ModelsConfig(_Strict):
     diversity_threshold: float = Field(default=0.88, gt=0.0, le=1.0)
     marginal_gain_threshold: float = Field(default=0.015, ge=0.0)
     wf_consistency_threshold: float = Field(default=0.60, gt=0.0, le=1.0)
-    complexity_penalty: float = Field(default=0.05, ge=0.0)
+    complexity_penalty: float = Field(default=0.25, ge=0.0)
     ic_window: int | None = Field(default=None, ge=20)
     random_state: int = Field(default=42)
     device: Literal["auto", "cpu", "cuda"] = "auto"
@@ -171,6 +171,7 @@ class BacktestConfig(_Strict):
     exit_pct: float = Field(default=0.30, gt=0.0, lt=0.5)
     signal_ema_span: int = Field(default=1, ge=1)
     min_hold_bars: int = Field(default=0, ge=0)
+    eod_flat_time: str | None = None
     rank_window: int = Field(default=2000, ge=20)
     ic_window: int = Field(default=500, ge=20)
     min_rank_ic: float = 0.035
@@ -179,6 +180,19 @@ class BacktestConfig(_Strict):
     max_mdd: float = Field(default=0.18, gt=0.0)
     downside_quantile: float = Field(default=0.20, gt=0.0, lt=0.5)
     min_downside_ic: float = 0.0
+
+    @field_validator("eod_flat_time")
+    @classmethod
+    def _validate_eod_flat_time(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip()
+        if len(s) != 5 or s[2] != ":" or not (s[:2].isdigit() and s[3:].isdigit()):
+            raise ValueError("backtest.eod_flat_time must be in 'HH:MM' format (e.g. '14:25')")
+        hh, mm = int(s[:2]), int(s[3:])
+        if not (0 <= hh <= 23 and 0 <= mm <= 59):
+            raise ValueError("backtest.eod_flat_time must be a valid 24h time in 00:00..23:59")
+        return s
 
     @model_validator(mode="after")
     def _exit_not_tighter_than_entry(self) -> Self:
