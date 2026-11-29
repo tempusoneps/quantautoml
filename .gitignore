@@ -25,3 +25,18 @@ insights/
 # Graphify backups & AST cache
 graphify-out/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/
 graphify-out/cache/
+
+# Plan
+docs/plan/01-ingestion-split
+docs/plan/02-feature-selection
+docs/plan/03-model-selection
+docs/plan/04-tuning
+docs/plan/05-ensemble-calibration
+docs/plan/06-packaging
+docs/plan/07-backtest
+docs/plan/08-fix1
+docs/plan/overview
+docs/plan/v1.1-fix1
+docs/plan/v1.1-fix2
+docs/plan/v1.1-optimize3
+docs/plan/v1.1-fix4
