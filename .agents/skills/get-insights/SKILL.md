@@ -53,7 +53,7 @@ The script automatically:
      - **Side asymmetry:** Long vs Short PnL / win-rate imbalance in `trades.csv`.
      - **Regime / Fold variance:** Wide `Fold IC Min` vs `Fold IC Max`, or segment drop in `03_regime_diagnostics.json`.
      - **Generalization:** Cal-A / Train IC Sharpe vs OOS Rank IC / ICIR.
-   - **Thử nghiệm tiếp theo (2–3 concrete actions):** Specific config parameter changes (e.g., `signal_ema_span`, `min_hold_bars`, `execution_price = "next_open"`, `complexity_penalty`, `refit_on_train_cal`) with expected effect.
+   - **Thử nghiệm tiếp theo (2–3 concrete actions):** Focus on labels, features, model/training behavior, or allowed config parameters (e.g., `execution_price = "next_open"`, `complexity_penalty`, `refit_on_train_cal`) with expected effect. **NEVER** suggest changing `eod_flat_time`, `signal_ema_span`, or `min_hold_bars`.
 
 ### Step 3: Reply to the User
 
@@ -80,3 +80,4 @@ Every single-run report in `insights/<run_name>.md` MUST be written in **Vietnam
 | Leaving `_TBD_` placeholders or writing Section 8 in English | Always edit the generated `.md` to fill Section 8 with real quant diagnosis **in Vietnamese**. |
 | Changing table columns or section order between runs | Keep the script's fixed 8-section schema so runs stay visually comparable. |
 | Ignoring Tier 1 vs Tier 2 execution mismatch | Check `execution_price` (`close` vs `next_open`) against `trade_on_close` (`false` = next open). |
+| Suggesting changes to `eod_flat_time`, `signal_ema_span`, or `min_hold_bars` | Treat these 3 backtest parameters as fixed trading constraints; never recommend modifying them. |
