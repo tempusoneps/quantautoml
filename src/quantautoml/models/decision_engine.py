@@ -8,7 +8,7 @@ from typing import Sequence
 
 import numpy as np
 from numpy.typing import NDArray
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from scipy.stats import rankdata
 
 from quantautoml.common.config import ModelsConfig
@@ -31,11 +31,49 @@ class DecisionReport(BaseModel):
 
     decision: DecisionType
     selected_models: list[str]
+    pruned_models: list[str] = Field(default_factory=list)
     pairwise_correlations: dict[str, float]
     diversity_score: float
     marginal_gain: float
     wf_consistency: float
     rationale: str
+
+
+def _pair_corr(pairwise_corrs: dict[str, float], m1: str, m2: str) -> float:
+    key = f"{m1}_vs_{m2}"
+    if key in pairwise_corrs:
+        return pairwise_corrs[key]
+    return pairwise_corrs[f"{m2}_vs_{m1}"]
+
+
+def _prune_correlated_candidates(
+    candidate_models: list[str],
+    pairwise_corrs: dict[str, float],
+    threshold: float,
+) -> tuple[list[str], list[str]]:
+    """Greedily prune the weaker model from any pair with correlation >= threshold.
+
+    ``candidate_models`` must be sorted from strongest to weakest by ``(ic_sharpe, mean_ic)``.
+    Among violating pairs, the pair with the highest correlation is resolved first (tie-broken
+    deterministically by the weaker model's index) by dropping the lower-ranked model.
+    """
+    active = list(candidate_models)
+    pruned: list[str] = []
+    while len(active) >= 2:
+        violating: list[tuple[float, int, str]] = []
+        for i, m1 in enumerate(active):
+            for j in range(i + 1, len(active)):
+                m2 = active[j]
+                rho = _pair_corr(pairwise_corrs, m1, m2)
+                if rho >= threshold:
+                    violating.append((rho, j, m2))
+        if not violating:
+            break
+        # Highest correlation first; deterministic tie-break drops the lowest-ranked model.
+        _, drop_idx, drop_name = max(violating, key=lambda item: (item[0], item[1]))
+        active.pop(drop_idx)
+        pruned.append(drop_name)
+    return active, pruned
 
 
 class ModelDecisionEngine:
@@ -109,22 +147,46 @@ class ModelDecisionEngine:
             fold_slices.append(slice(offset, offset + flen))
             offset += flen
 
-        # 1. Diversity Condition: pairwise per-fold Spearman correlation
+        # 1. Diversity Condition: pairwise per-fold Spearman correlation on full candidate pool
         pairwise_corrs: dict[str, float] = {}
         for m1, m2 in combinations(candidate_models, 2):
             # Mean of per-fold Spearman correlations: fold-level scale shifts cannot distort it.
             fold_rhos = [calc_rank_ic(preds[m1][sl], preds[m2][sl])[0] for sl in fold_slices]
             pairwise_corrs[f"{m1}_vs_{m2}"] = float(np.mean(fold_rhos))
 
-        max_corr = max(pairwise_corrs.values()) if pairwise_corrs else 0.0
+        active_models, pruned_models = _prune_correlated_candidates(
+            candidate_models, pairwise_corrs, self.cfg.diversity_threshold
+        )
+
+        # If pruning leaves fewer than 2 diverse models, fallback directly to single best.
+        if len(active_models) < 2:
+            max_corr = max(pairwise_corrs.values()) if pairwise_corrs else 0.0
+            diversity_score = float(1.0 - max_corr)
+            return DecisionReport(
+                decision=DecisionType.SINGLE_MODEL,
+                selected_models=[best_single_name],
+                pruned_models=pruned_models,
+                pairwise_correlations=pairwise_corrs,
+                diversity_score=diversity_score,
+                marginal_gain=0.0,
+                wf_consistency=0.0,
+                rationale=(
+                    f"Fallback to single best model: Diversity too low "
+                    f"(max correlation {max_corr:.3f} >= {self.cfg.diversity_threshold})"
+                ),
+            )
+
+        active_corrs = [
+            _pair_corr(pairwise_corrs, m1, m2) for m1, m2 in combinations(active_models, 2)
+        ]
+        max_corr = max(active_corrs) if active_corrs else 0.0
         diversity_score = float(1.0 - max_corr)
-        cond_diversity = max_corr < self.cfg.diversity_threshold
 
         ens_pred = np.empty(n_test, dtype=np.float64)
         for sl in fold_slices:
             fold_len = sl.stop - sl.start
             ens_pred[sl] = np.mean(
-                [rankdata(preds[m][sl]) / fold_len for m in candidate_models], axis=0
+                [rankdata(preds[m][sl]) / fold_len for m in active_models], axis=0
             )
         single_best_pred = preds[best_single_name]
 
@@ -147,10 +209,6 @@ class ModelDecisionEngine:
         cond_consistency = wf_consistency >= self.cfg.wf_consistency_threshold
 
         reasons: list[str] = []
-        if not cond_diversity:
-            reasons.append(
-                f"Diversity too low (max correlation {max_corr:.3f} >= {self.cfg.diversity_threshold})"
-            )
         if not cond_gain:
             reasons.append(
                 f"Marginal gain insufficient ({marginal_gain:+.4f} < {self.cfg.marginal_gain_threshold:+.4f})"
@@ -160,18 +218,25 @@ class ModelDecisionEngine:
                 f"Walk-Forward consistency too low ({wf_consistency:.1%} < {self.cfg.wf_consistency_threshold:.1%})"
             )
 
+        pruned_note = (
+            f" after pruning redundant model(s) {pruned_models}" if pruned_models else ""
+        )
         if not reasons:
             decision = DecisionType.ENSEMBLE
-            selected_models = candidate_models
-            rationale = "All 3 hurdle conditions passed: Diversity, Marginal Gain, and WF Consistency verified."
+            selected_models = active_models
+            rationale = (
+                f"All 3 hurdle conditions passed{pruned_note}: "
+                "Diversity, Marginal Gain, and WF Consistency verified."
+            )
         else:
             decision = DecisionType.SINGLE_MODEL
             selected_models = [best_single_name]
-            rationale = "Fallback to single best model: " + "; ".join(reasons)
+            rationale = f"Fallback to single best model{pruned_note}: " + "; ".join(reasons)
 
         return DecisionReport(
             decision=decision,
             selected_models=selected_models,
+            pruned_models=pruned_models,
             pairwise_correlations=pairwise_corrs,
             diversity_score=diversity_score,
             marginal_gain=marginal_gain,
