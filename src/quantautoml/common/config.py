@@ -73,6 +73,18 @@ class LabelsConfig(_Strict):
 
 class SplitConfig(_Strict):
     horizon_h: int = Field(ge=1)
+    static_ratios: tuple[int, int, int, int, int] = (60, 10, 10, 10, 10)
+
+    @field_validator("static_ratios")
+    @classmethod
+    def _static_ratios_valid(
+        cls, v: tuple[int, int, int, int, int]
+    ) -> tuple[int, int, int, int, int]:
+        if any(r <= 0 for r in v):
+            raise ValueError("split.static_ratios entries must all be > 0")
+        if sum(v) != 100:
+            raise ValueError(f"split.static_ratios must sum to 100, got {sum(v)}")
+        return v
 
 
 class FeaturesConfig(_Strict):

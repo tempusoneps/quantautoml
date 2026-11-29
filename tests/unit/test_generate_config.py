@@ -42,6 +42,7 @@ def test_default_generated_config_loads_full_pipeline_sections(tmp_path: Path) -
     assert cfg.labels.selected == "is_peak_10"
     assert cfg.labels.ignore_other_columns is True
     assert cfg.split.horizon_h == 21
+    assert cfg.split.static_ratios == (75, 5, 5, 5, 10)
     assert cfg.features is not None
     assert cfg.features.ic_horizons == {
         1: "fwd_ret_1",
@@ -83,6 +84,28 @@ def test_generated_config_with_date_range_args(tmp_path: Path, monkeypatch: pyte
     cfg = load_config(out_file)
     assert cfg.data.date_from == "2020-01-01 00:00:00"
     assert cfg.data.date_to == "2026-12-31 15:00:00"
+    assert cfg.split.static_ratios == (75, 5, 5, 5, 10)
+
+
+def test_generated_config_with_custom_static_ratios_arg(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gen = _load_generate_config()
+    out_file = tmp_path / "custom_ratios.toml"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "generate_config.py",
+            "--output",
+            str(out_file),
+            "--static-ratios",
+            "60,10,10,10,10",
+            "--force",
+        ],
+    )
+    gen.main()
+    cfg = load_config(out_file)
+    assert cfg.split.static_ratios == (60, 10, 10, 10, 10)
 
 
 def test_generated_config_ingests_labels_with_non_numeric_sibling_columns(
