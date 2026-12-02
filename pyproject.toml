@@ -34,6 +34,8 @@ quantautoml = "quantautoml.cli:main"
 [dependency-groups]
 dev = [
     "pytest>=8.0.0",
+    "matplotlib>=3.8.0",
+    "ipykernel>=6.29.0",
     "tempusonebt",
 ]
 
