@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import ClassVar, Self
 
 import numpy as np
@@ -19,6 +19,9 @@ class FitContext:
     labels_aux: dict[str, NDArray[np.float32]]
     task_type: TaskType
     discrete_features: tuple[str, ...] = ()
+    n_classes: int | None = None
+    regime_only_features: tuple[str, ...] = ()
+    regime_mi_scores: dict[str, float] = field(default_factory=dict)
 
 
 class BaseFeatureFilter(ABC):

@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from quantautoml.common.config import FeaturesConfig
-from quantautoml.common.types import FilterReport
+from quantautoml.common.types import FilterReport, TaskType
 from quantautoml.features._binning import contingency_mi, quantile_bin_codes
 from quantautoml.features.base import BaseFeatureFilter, FitContext
 
@@ -53,22 +53,45 @@ class JMIFeatureSelector(BaseFeatureFilter):
         nc: int,
         marginal: NDArray[np.float64],
         k: int,
+        *,
+        regime_only_mask: NDArray[np.bool_] | None = None,
+        regime_budget: int | None = None,
     ) -> list[int]:
-        """Greedy JMI order of ``k`` column indices (cached bin codes, incremental J)."""
+        """Greedy JMI order of up to ``k`` column indices with optional regime_only quota."""
         p = marginal.size
-        if k == 0:
+        if k == 0 or p == 0:
             return []
-        order = [min(range(p), key=lambda j: (-marginal[j], j))]
-        remaining = set(range(p)) - set(order)
+
+        def _eligible(pool: set[int], n_reg: int) -> list[int]:
+            if regime_only_mask is None or regime_budget is None:
+                return list(pool)
+            return [j for j in pool if (not bool(regime_only_mask[j])) or n_reg < regime_budget]
+
+        remaining = set(range(p))
+        n_reg = 0
+        first_pool = _eligible(remaining, n_reg)
+        if not first_pool:
+            return []
+        first = min(first_pool, key=lambda j: (-marginal[j], j))
+        order = [first]
+        remaining.discard(first)
+        if regime_only_mask is not None and bool(regime_only_mask[first]):
+            n_reg += 1
+
         score = np.zeros(p, dtype=np.float64)
-        while len(order) < k:
+        while len(order) < k and remaining:
             s = order[-1]
             for f in remaining:
                 joint = codes[:, f] * n_bins[s] + codes[:, s]
                 score[f] += contingency_mi(joint, int(n_bins[f] * n_bins[s]), yc, nc)
-            best = min(remaining, key=lambda j: (-score[j], -marginal[j], j))
+            elig = _eligible(remaining, n_reg)
+            if not elig:
+                break
+            best = min(elig, key=lambda j: (-score[j], -marginal[j], j))
             order.append(best)
             remaining.discard(best)
+            if regime_only_mask is not None and bool(regime_only_mask[best]):
+                n_reg += 1
         return order
 
     def _fit(self, X: NDArray[np.float32], y: NDArray[np.int32], ctx: FitContext) -> None:
@@ -84,14 +107,43 @@ class JMIFeatureSelector(BaseFeatureFilter):
             [contingency_mi(codes[:, j], int(n_bins[j]), yc, nc) for j in range(p)],
             dtype=np.float64,
         )
-        order = self._greedy(codes, n_bins, yc, nc, marginal, k)
+
+        regime_set = set(ctx.regime_only_features)
+        use_quota = (
+            ctx.task_type == TaskType.MULTICLASS_CLASSIFICATION and bool(regime_set)
+        )
+        regime_mask = (
+            np.asarray([nm in regime_set for nm in names], dtype=np.bool_)
+            if use_quota
+            else None
+        )
+        regime_budget = (
+            min(self.cfg.regime_max_features, max(0, self.cfg.max_features - 1))
+            if use_quota
+            else None
+        )
+        order = self._greedy(
+            codes,
+            n_bins,
+            yc,
+            nc,
+            marginal,
+            k,
+            regime_only_mask=regime_mask,
+            regime_budget=regime_budget,
+        )
 
         chosen = set(order)
-        dropped = {
-            nm: f"not selected by JMI (rank > max_features={self.cfg.max_features})"
-            for j, nm in enumerate(names)
-            if j not in chosen
-        }
+        dropped: dict[str, str] = {}
+        for j, nm in enumerate(names):
+            if j not in chosen:
+                if use_quota and nm in regime_set and len(order) < k:
+                    dropped[nm] = (
+                        f"not selected by JMI (regime_max_features={self.cfg.regime_max_features} "
+                        f"quota reached)"
+                    )
+                else:
+                    dropped[nm] = f"not selected by JMI (rank > max_features={self.cfg.max_features})"
         notes: tuple[str, ...] = ()
         if dropped:
             notes = (f"truncated {p} features to max_features={self.cfg.max_features}",)
