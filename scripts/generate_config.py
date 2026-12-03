@@ -109,8 +109,11 @@ def build_config_content(
     *,
     ignore_other_columns: bool = True,
     label_mapping: dict[str, float] | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
     price_col: str = "Close",
     target_horizon: int = 5,
+    static_ratios: tuple[int, int, int, int, int] = (75, 5, 5, 5, 10),
     tournament_trials: int = 30,
     tuning_trials: int = 50,
     realworld_size: str | int | float = "auto",
@@ -125,7 +128,7 @@ def build_config_content(
         "# Quant AutoML Pipeline Configuration",
         "# Generated automatically by scripts/generate_config.py",
         "# Reference: docs/CONFIGURATION.md",
-        "# Run: uv run quantautoml run --config config.toml --out runs/default",
+        "# Run: uv run quantautoml run",
         "",
         "[data]",
         "# Path to feature matrix file (.parquet or .csv)",
@@ -149,6 +152,10 @@ def build_config_content(
             "",
             "# Minimum required ratio of matched timestamps during inner join (0.0 to 1.0)",
             f"min_match_ratio = {min_match_ratio}",
+            "",
+            "# Optional inclusive date range slice applied at the start of ingestion (ISO-8601)",
+            f'date_from = "{date_from}"' if date_from else '# date_from = "2020-01-01 00:00:00"',
+            f'date_to = "{date_to}"' if date_to else '# date_to = "2026-12-31 15:00:00"',
         ]
     )
 
@@ -176,6 +183,7 @@ def build_config_content(
                 val_str = str(int(v)) if float(v).is_integer() else str(v)
                 lines.append(f'"{k}" = {val_str}')
 
+    ratios_str = ", ".join(str(r) for r in static_ratios)
     lines.extend(
         [
             "",
@@ -184,6 +192,8 @@ def build_config_content(
             "# Used for Purging & Embargo between Train, Cal-A, Cal-B, Val, and OOS segments.",
             "# Must be >= 1 and >= max(ic_horizons) / trailing NaN count.",
             f"horizon_h = {horizon_h}",
+            "# Static 5-way split ratios [train, cal_a, cal_b, val, oos] when N >= 10,000 (sum = 100)",
+            f"static_ratios = [{ratios_str}]",
         ]
     )
 
@@ -202,13 +212,19 @@ def build_config_content(
                 "dcor_threshold = 0.85",
                 "cluster_distance = 0.30",
                 "max_nan_ratio = 0.60",
-                "min_unique_ratio = 0.01",
+                "min_unique_ratio = 0.0",
+                "max_top_freq_ratio = 0.995",
                 "min_cv = 1e-6",
-                "max_peak_var_ratio = 50.0",
+                "# max_peak_var_ratio = 5.0  # optional (default disabled)",
+                "max_temporal_drift = 1.5",
+                "max_lag1_autocorr = 0.995",
+                "stationarity_blocks = 4",
                 "max_features = 30",
                 "monotonic_tolerance = 0.05",
                 "mi_floor = 0.0",
                 "synergy_delta = 0.01",
+                "regime_max_features = 8",
+                "regime_mi_ir_min = 0.5",
                 "",
                 "[models]",
                 "# GBDT Trio Tournament & Deep Optuna TPE Tuning",
@@ -218,20 +234,30 @@ def build_config_content(
                 "diversity_threshold = 0.88",
                 "marginal_gain_threshold = 0.015",
                 "wf_consistency_threshold = 0.60",
-                "complexity_penalty = 0.15",
+                "complexity_penalty = 0.25",
+                "# ic_window = 500  # optional; None = adaptive rolling IC window (<= 500)",
                 "random_state = 42",
+                'device = "auto"  # "auto" (CUDA for XGBoost/CatBoost if available), "cpu", or "cuda"',
+                "refit_on_train_cal = false  # true: refit final models on Train+Cal-A+Cal-B after locking weights & T",
                 'enabled_models = ["lightgbm", "xgboost", "catboost"]',
+                'multiclass_mode = "factorized"  # "factorized" (regime x direction) or "flat"',
+                "regime_balance_power = 0.5",
+                "direction_tier_power = 1.0",
                 "",
                 "[ensemble]",
-                "# Convex SLSQP (C^2 objective on Cal-B) + Bootstrap Shrinkage + Temperature Calibration (Cal-A)",
+                "# Convex SLSQP (C^2 objective on Cal-A) + Moving Block Bootstrap + Temperature Calibration (Cal-B)",
                 "min_weight = 0.05",
                 "max_weight = 0.60",
                 "n_bootstrap = 200",
                 "bootstrap_sample_ratio = 0.80",
+                "bootstrap_block_size = 20",
                 "shrinkage_factor = 0.10",
                 "hurdle_ratio = 0.05",
                 "max_ece_threshold = 0.05",
+                "# ic_window = 500  # optional; None = adaptive rolling IC window (<= 500)",
                 "random_state = 42",
+                "tune_class_multipliers = true",
+                "max_accuracy_drop = 0.02",
                 "",
                 "[packaging]",
                 "# Standalone ONNX Model Bundle (float32 contract < 1e-4, latency < 5 ms)",
@@ -244,10 +270,15 @@ def build_config_content(
                 "[backtest]",
                 "# Friction-aware blind OOS acceptance with Hysteresis Buffer Bands",
                 f'price_col = "{price_col}"',
+                'open_col = "Open"',
+                'execution_price = "close"  # "close" or "next_open" (matches Tier 2)',
                 "fee_bps = 1.5",
                 "slippage_bps = 1.0",
                 "top_pct = 0.15",
                 "exit_pct = 0.30",
+                "signal_ema_span = 1",
+                "min_hold_bars = 0",
+                'eod_flat_time = "14:25"  # force-flat at/after HH:MM (omit or null to hold overnight)',
                 "rank_window = 2000",
                 "ic_window = 500",
                 "min_rank_ic = 0.035",
@@ -258,7 +289,7 @@ def build_config_content(
                 "min_downside_ic = 0.0",
                 "",
                 "[realworld]",
-                '# Tier 2 realistic execution via backtesting.py (set enabled = true to run)',
+                '# Tier 2 realistic execution via tempusonebt (set enabled = true to run)',
                 "enabled = false",
                 "cash = 1000000.0",
                 "commission = 0.00025",
@@ -308,6 +339,16 @@ def main() -> None:
         help="Minimum timestamp match ratio (default: 0.95)",
     )
     parser.add_argument(
+        "--date-from",
+        default=None,
+        help="Optional inclusive start date/datetime (ISO-8601) applied at start of ingestion",
+    )
+    parser.add_argument(
+        "--date-to",
+        default=None,
+        help="Optional inclusive end date/datetime (ISO-8601) applied at start of ingestion",
+    )
+    parser.add_argument(
         "--selected-label",
         default=None,
         help="Target label column (e.g. is_peak_10, allow_entry, entry_filter)",
@@ -320,8 +361,13 @@ def main() -> None:
     parser.add_argument(
         "--horizon-h",
         type=int,
-        default=21,
-        help="Purging & Embargo horizon in bars (default: 21, must be >= max ic_horizon)",
+        default=52,
+        help="Purging & Embargo horizon in bars (default: 52, covers 1 full 5m VN session)",
+    )
+    parser.add_argument(
+        "--static-ratios",
+        default="75,5,5,5,10",
+        help="Comma-separated 5-way static split ratios train,cal_a,cal_b,val,oos summing to 100 (default: 75,5,5,5,10)",
     )
     parser.add_argument(
         "--target-horizon",
@@ -392,6 +438,19 @@ def main() -> None:
         except ValueError:
             parsed_size = raw_size
 
+    raw_ratios = [int(x.strip()) for x in str(args.static_ratios).split(",") if x.strip()]
+    if len(raw_ratios) != 5 or any(r <= 0 for r in raw_ratios) or sum(raw_ratios) != 100:
+        parser.error(
+            f"--static-ratios must be 5 positive integers summing to 100, got: {args.static_ratios!r}"
+        )
+    parsed_ratios: tuple[int, int, int, int, int] = (
+        raw_ratios[0],
+        raw_ratios[1],
+        raw_ratios[2],
+        raw_ratios[3],
+        raw_ratios[4],
+    )
+
     content = build_config_content(
         features_path=args.features_path,
         labels_path=lbl_path_str,
@@ -399,8 +458,11 @@ def main() -> None:
         min_match_ratio=args.min_match_ratio,
         selected_label=selected_label,
         horizon_h=args.horizon_h,
+        static_ratios=parsed_ratios,
         ignore_other_columns=not args.keep_all_labels,
         label_mapping=label_mapping,
+        date_from=args.date_from,
+        date_to=args.date_to,
         price_col=price_col,
         target_horizon=args.target_horizon,
         tournament_trials=args.tournament_trials,

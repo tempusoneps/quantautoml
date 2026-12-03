@@ -46,22 +46,24 @@ flowchart TD
 ---
 
 ### 2.2. Tầng F2: Multi-Metric Variance Check (`variance.py`)
-- **Mục tiêu:** Loại bỏ các đặc trưng hằng số, gần như không biến thiên, hoặc có biến động phương sai cục bộ bất thường.
+- **Mục tiêu:** Loại bỏ các đặc trưng hằng số, gần như hằng số (bất biến theo cỡ mẫu $N$), hoặc có biến động phương sai cục bộ bất thường.
 - **Quy tắc & Ngưỡng:**
+  - **Cột hằng số:** Nếu $n_{\text{unique}} < 2$ $\to$ Loại.
+  - **Tỷ lệ giá trị phổ biến nhất (Near-Constant, bất biến theo $N$):** Nếu $\text{top\_freq\_ratio} = \frac{\max_v \text{count}(X_j = v)}{N_{\text{valid}}} > \text{max\_top\_freq\_ratio}$ (mặc định $0.995$) $\to$ Loại. Giữ lại đầy đủ các đặc trưng rời rạc/chu kỳ/lượng tử hóa (`session_progress`, `hour`, `body`, `cluster_kmeans_*`) ngay cả khi $N$ lớn.
+  - **Tỷ lệ giá trị duy nhất (tùy chọn opt-in):** Chỉ áp dụng khi `min_unique_ratio > 0.0` (mặc định `0.0`): nếu $n_{\text{unique}} > 2$ và $\frac{n_{\text{unique}}}{N} < \text{min\_unique\_ratio}$ $\to$ Loại.
   - **Hệ số biến thiên:** $|CV| = \frac{\sigma}{\max(|\mu|, \epsilon)} < \text{min\_cv}$ ($10^{-6}$) $\to$ Loại.
-  - **Tỷ lệ giá trị duy nhất:** Nếu $n_{\text{unique}} < 2$ $\to$ Loại. Nếu $n_{\text{unique}} > 2$ và $\frac{n_{\text{unique}}}{N} < \text{min\_unique\_ratio}$ ($0.01$) $\to$ Loại. *(Lưu ý: Biến nhị phân cân bằng có $n_{\text{unique}}=2$ được miễn trừ quy tắc unique_ratio)*.
-  - **Đột biến phương sai cuộn:** $\text{peak\_var\_ratio} = \frac{\text{Percentile}_{90}(\text{Var}_{w=63})}{\text{Var}_{\text{train}}} > \text{max\_peak\_var\_ratio}$ ($50.0$) $\to$ Loại.
+  - **Đột biến phương sai cuộn (tùy chọn):** Khi `max_peak_var_ratio` được cấu hình (mặc định `None`): $\text{peak\_var\_ratio} = \frac{\text{Percentile}_{90}(\text{Var}_{w=63})}{\text{Var}_{\text{train}}} > \text{max\_peak\_var\_ratio}$ $\to$ Loại.
 
 ---
 
 ### 2.3. Tầng F3+7: IC Stability, FDR Gate & Term Structure (`ic_stability.py`)
-- **Mục tiêu:** Đảm bảo khả năng dự báo bền vững theo thời gian, kiểm soát đa giả thuyết (FDR) và kiểm tra tính đơn điệu của cấu trúc kỳ hạn.
+- **Mục tiêu:** Đảm bảo khả năng dự báo bền vững theo thời gian, kiểm soát đa giả thuyết (FDR) an toàn trước tự tương quan chuỗi, và kiểm tra tính đơn điệu suy giảm của cấu trúc kỳ hạn.
 - **Quy tắc & Ngưỡng:**
-  1. **ICIR trên Target Horizon:** $\text{ICIR}(h_{\text{target}}) = \frac{\text{Mean}(\text{Rolling\_IC})}{\text{Std}(\text{Rolling\_IC})} > \text{icir\_min}$ ($0.30$) với cửa sổ cuộn $w=63$. Dấu của IC phải đồng nhất qua các kỳ hạn.
-  2. **Kiểm soát đa giả thuyết Benjamini-Hochberg (RULE-08):**
+  1. **ICIR trên Target Horizon:** $\text{ICIR}(h_{\text{target}}) = \frac{\text{Mean}(\text{Rolling\_IC})}{\text{Std}(\text{Rolling\_IC})} > \text{icir\_min}$ ($0.30$) với cửa sổ cuộn không chồng lấn $w=63$. Dấu của IC phải đồng nhất qua các kỳ hạn.
+  2. **Kiểm soát đa giả thuyết Benjamini-Hochberg (RULE-08):** Tính $p$-value bằng kiểm định **1-sample t-test trên chuỗi `Rolling_IC` không chồng lấn** tại $h_{\text{target}}$ (tránh thổi phồng t-stat do overlapping forward returns), sau đó áp Benjamini-Hochberg:
      $$p_{(1)} \le p_{(2)} \le \dots \le p_{(M)}, \quad k = \max \left\{ i : p_{(i)} \le \frac{i}{M} \alpha \right\} \quad (\alpha = 0.05)$$
      Chỉ giữ các feature có $p \le p_{(k)}$.
-  3. **Cấu trúc kỳ hạn đơn điệu (Term Structure Monotonicity):** Trên các horizons $\{1, 5, 10, 21\}$, mức độ thông tin phải suy giảm tự nhiên:
+  3. **Cấu trúc kỳ hạn đơn điệu (Term Structure Monotonicity):** Từ `target_horizon` trở đi ($h_i \ge h_{\text{target}}$), mức độ thông tin phải suy giảm tự nhiên (không loại nhầm alpha trung hạn khi $h < h_{\text{target}}$ bị nhiễu microstructure):
      $$|\text{ICIR}(h_i)| \ge |\text{ICIR}(h_{i+1})| - \epsilon_{\text{tolerance}} \quad (\epsilon = 0.05)$$
 
 ---

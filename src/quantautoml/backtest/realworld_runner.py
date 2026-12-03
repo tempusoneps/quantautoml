@@ -1,12 +1,13 @@
-"""Tier 2 realistic execution: replays Tier 1 positions through backtesting.py.
+"""Tier 2 realistic execution: replays Tier 1 positions through tempusonebt.
 
-``backtesting`` is an optional dev dependency, so it is imported lazily inside ``run()``.
+``tempusonebt`` is an optional dev dependency, so it is imported lazily inside ``run()``.
 Nothing is fitted here (RULE-01); positions come from Tier 1 and are never recomputed.
 """
 
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -46,9 +47,11 @@ class RealWorldBacktestRunner:
     ) -> RealWorldMetrics:
         """Inject positions -> Backtest -> extract metrics -> optional HTML / CSV export."""
         try:
-            from backtesting import Backtest
+            from tempusonebt import Backtest
         except ImportError as e:
-            raise ImportError("backtesting package required: uv add --dev backtesting") from e
+            raise ImportError(
+                'tempusonebt package required: uv add --dev "tempusonebt @ git+https://github.com/tempusoneps/tempusonebt.git"'
+            ) from e
         from quantautoml.backtest.strategy import BacktestingPyStrategy
 
         cfg = self.cfg
@@ -72,7 +75,27 @@ class RealWorldBacktestRunner:
             bt.plot(filename=cfg.out_html, open_browser=False)
         if cfg.out_trades_csv is not None:
             trades.to_csv(cfg.out_trades_csv, index=False)
+        if cfg.out_returns_curve is not None:
+            self._save_returns_curve(trades, cfg.out_returns_curve)
         return self._metrics(stats, trades)
+
+    @staticmethod
+    def _save_returns_curve(trades: pd.DataFrame, out_path: str) -> None:
+        """Plot cumulative trade PnL to a PNG chart (headless Agg backend)."""
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from matplotlib.figure import Figure
+
+        cum_pnl = trades["PnL"].cumsum() if len(trades) else pd.Series(dtype=float)
+        fig = Figure(figsize=(12, 6), dpi=120)
+        FigureCanvasAgg(fig)
+        ax = fig.add_subplot(111)
+        ax.plot(np.arange(len(cum_pnl)), cum_pnl)
+        ax.set_title("QUANTAUTOML cumulative PnL")
+        ax.set_xlabel("Trades")
+        ax.set_ylabel("PnL")
+        dest = Path(out_path)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(dest, dpi=300)
 
     def _prepare(self, ohlcv_df: pd.DataFrame, positions: NDArray[np.float64]) -> pd.DataFrame:
         cfg = self.cfg
@@ -81,8 +104,8 @@ class RealWorldBacktestRunner:
         pos = np.asarray(positions, dtype=np.float64)
         if pos.shape != (len(ohlcv_df),):
             raise ValueError(f"positions length {pos.size} != ohlcv_df length {len(ohlcv_df)}")
-        if not np.isin(pos, (-1.0, 0.0, 1.0)).all():
-            raise BacktestError("positions must be in {-1, 0, +1}")
+        if not (np.isfinite(pos).all() and np.all((pos >= -1.0) & (pos <= 1.0))):
+            raise BacktestError("positions must be finite and in [-1.0, +1.0]")
         src = (cfg.ohlcv_open_col, cfg.ohlcv_high_col, cfg.ohlcv_low_col,
                cfg.ohlcv_close_col, cfg.ohlcv_volume_col)
         missing = [c for c in src if c not in ohlcv_df.columns]
@@ -124,6 +147,6 @@ class RealWorldBacktestRunner:
 
 
 def _num(value: object) -> float:
-    """backtesting.py reports undefined ratios as NaN; surface them as 0.0."""
+    """tempusonebt reports undefined ratios as NaN; surface them as 0.0."""
     x = float(value)  # type: ignore[arg-type]
     return 0.0 if math.isnan(x) else x

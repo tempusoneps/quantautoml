@@ -1,4 +1,4 @@
-"""FeatureFunnel: chain the seven leakage-free filters F1 -> F2 -> F3+7 -> F4 -> F5 -> F6 -> F8."""
+"""FeatureFunnel: chain the eight leakage-free filters F1 -> F2a -> F2b -> F3+7 -> F4 -> F5 -> F6 -> F8."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from quantautoml.features.collinearity import FastNonlinearCollinearityFilter
 from quantautoml.features.ic_stability import ICStabilityFilter
 from quantautoml.features.jmi import JMIFeatureSelector
 from quantautoml.features.regime_synergy import RegimeSynergyFilter
+from quantautoml.features.stationarity import StationarityFilter
 from quantautoml.features.triage import NaNInfTriage
 from quantautoml.features.variance import MultiMetricVarianceFilter
 
@@ -33,6 +34,7 @@ StageFactory = Callable[[FeaturesConfig], BaseFeatureFilter]
 STAGE_FACTORIES: tuple[StageFactory, ...] = (
     NaNInfTriage,
     MultiMetricVarianceFilter,
+    StationarityFilter,
     ICStabilityFilter,
     FastNonlinearCollinearityFilter,
     ICBehaviorClusterFilter,
@@ -44,7 +46,7 @@ SKIPPED_NOTE = "skipped: no features left"
 
 
 class FeatureFunnel:
-    """Fit the seven feature filters in order on Train only, then transform any segment.
+    """Fit the eight feature filters in order on Train only, then transform any segment.
 
     ``fit`` reads only ``split.train`` (X, y, labels_aux, index) plus
     ``dataset.task_type`` / ``dataset.feature_names`` / ``dataset.report`` metadata; the
@@ -97,6 +99,9 @@ class FeatureFunnel:
         labels = {k: np.asarray(v, dtype=np.float32) for k, v in train.labels_aux.items()}
         report = dataset.report
         discrete = set(report.bool_columns_cast) | set(report.string_columns_encoded)
+        n_classes = None if dataset.classes_ is None else int(len(dataset.classes_))
+        regime_only: set[str] = set()
+        regime_mi: dict[str, float] = {}
         X: NDArray[np.float32] = train.X
         fitted: list[BaseFeatureFilter] = []
         reports: list[FilterReport] = []
@@ -113,6 +118,9 @@ class FeatureFunnel:
                 labels_aux=labels,
                 task_type=dataset.task_type,
                 discrete_features=tuple(n for n in names if n in discrete),
+                n_classes=n_classes,
+                regime_only_features=tuple(n for n in names if n in regime_only),
+                regime_mi_scores={n: regime_mi[n] for n in names if n in regime_mi},
             )
             stage.fit(X, train.y, ctx)
             if stage.report_ is None:
@@ -120,6 +128,9 @@ class FeatureFunnel:
             X = stage.transform(X)
             # Columns a stage adds (only F1's is_nan_* indicators) are 0/1 flags.
             discrete |= set(stage.output_names_) - set(names)
+            if isinstance(stage, ICStabilityFilter):
+                regime_only = set(stage.regime_only_features_)
+                regime_mi = dict(stage.regime_mi_)
             names = stage.output_names_
             fitted.append(stage)
             reports.append(stage.report_)

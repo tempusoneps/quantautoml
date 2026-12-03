@@ -69,6 +69,15 @@ def test_report_written_with_gates_and_extras(bundle, tmp_path: Path) -> None:
     assert rep["accepted"] == m.accepted and set(rep["gates"]) >= {"net_sharpe", "latency"}
     assert rep["periods_per_year"] > 0 and rep["n_overnight_gaps"] == 0
     assert rep["config"]["fee_bps"] == CFG.fee_bps
+    assert m.classification_metrics is not None
+    cm = rep["classification_metrics"]
+    assert cm is not None
+    assert 0.0 <= cm["accuracy"] <= 1.0
+    assert 0.0 <= cm["balanced_accuracy"] <= 1.0
+    assert 0.0 <= cm["macro_f1"] <= 1.0
+    assert cm["log_loss"] >= 0.0
+    assert len(cm["classes"]) == len(cm["per_class"]) == len(cm["confusion_matrix"])
+    assert sum(c["support"] for c in cm["per_class"]) == len(_oos(signal=True).y)
 
 
 def test_gap_count_reported(bundle, tmp_path: Path) -> None:
@@ -145,3 +154,40 @@ def test_latency_repeats_is_configurable(bundle, monkeypatch) -> None:
     monkeypatch.setattr(r, "_latency_ms", spy)
     _run(bundle, _oos(signal=True), latency_repeats=7)
     assert calls["n"] == 7
+
+
+def test_runner_next_open_execution_uses_open_t_plus_1(bundle) -> None:
+    """Audit #8: execution_price='next_open' computes returns from Open[t+1] -> Open[t+2]."""
+    oos = _oos(signal=True)
+    # Missing Open column raises BacktestError
+    cfg_open = BacktestConfig(rank_window=100, ic_window=300, execution_price="next_open")
+    with pytest.raises(BacktestError, match="Open"):
+        _run(bundle, oos, cfg=cfg_open)
+
+    # With Open column present (reuse Close column name via open_col='Close' to stay compatible with bundle schema)
+    cfg_open_col = BacktestConfig(
+        rank_window=100, ic_window=300, execution_price="next_open", open_col="Close"
+    )
+    m = _run(bundle, oos, cfg=cfg_open_col)
+    # Decision at t enters at Open[t+1] and exits at Open[t+2] -> len(oos) - 2 return bars
+    assert m.n_bars == len(oos.X) - 2
+    assert m.daily_net_sharpe is not None
+    assert m.deflated_sharpe_ratio is not None
+
+
+def test_runner_forwards_ema_and_min_hold_while_evaluating_raw_scores(bundle) -> None:
+    oos = _oos(signal=True)
+    m_raw = _run(bundle, oos, cfg=BacktestConfig(rank_window=100, ic_window=300))
+    m_smooth = _run(
+        bundle,
+        oos,
+        cfg=BacktestConfig(
+            rank_window=100, ic_window=300, signal_ema_span=5, min_hold_bars=5
+        ),
+    )
+    # RULE-02: Rank IC / ICIR / Downside IC must still be evaluated on raw model scores
+    assert m_smooth.rank_ic == pytest.approx(m_raw.rank_ic, abs=1e-12)
+    assert m_smooth.icir == pytest.approx(m_raw.icir, abs=1e-12)
+    assert m_smooth.downside_ic == pytest.approx(m_raw.downside_ic, abs=1e-12)
+    # Smoothing + min_hold_bars must reduce turnover
+    assert m_smooth.mean_turnover < m_raw.mean_turnover

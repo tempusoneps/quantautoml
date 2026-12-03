@@ -27,6 +27,8 @@ features_path   = "datasets/feature.parquet"
 labels_path     = "datasets/label.csv"   # bỏ trống / lược bỏ -> Unsupervised
 timestamp_col   = "Date"
 min_match_ratio = 0.95
+# date_from     = "2022-01-01"           # tùy chọn: cắt dữ liệu từ mốc này (ISO-8601, inclusive)
+# date_to       = "2024-12-31"           # tùy chọn: cắt dữ liệu tới mốc này (inclusive hết ngày nếu YYYY-MM-DD)
 
 [labels]
 selected             = "is_peak_10"      # cột nhãn mục tiêu; hoặc "allow_entry", "direction_filter"
@@ -34,6 +36,7 @@ ignore_other_columns = true              # true: bỏ qua các cột nhãn phụ
 
 [split]
 horizon_h = 21                           # số nến Purging & Embargo ở mọi ranh giới tập dữ liệu; >= 1
+static_ratios = [75, 5, 5, 5, 10]        # tùy chọn: tỷ lệ [Train, Cal-A, Cal-B, Val, OOS] khi N >= 10,000 (mặc định [60, 10, 10, 10, 10])
 ```
 
 | Khóa | Mặc định | Bắt buộc | Mô tả chi tiết |
@@ -42,10 +45,13 @@ horizon_h = 21                           # số nến Purging & Embargo ở mọ
 | `data.labels_path` | `None` | Không | Đường dẫn tới file nhãn (`.parquet` hoặc `.csv`); nếu lược bỏ $\to$ chạy chế độ `UNSUPERVISED`. |
 | `data.timestamp_col` | `"timestamp"` | Không | Tên cột thời gian ở cả hai file. Được chuẩn hóa tự động về UTC `datetime64[us]` và kiểm tra tăng dần nghiêm ngặt. |
 | `data.min_match_ratio` | `0.95` | Không | Tỷ lệ khớp timestamp tối thiểu `(0.0, 1.0]` khi inner-join `features` và `labels`. Nếu thấp hơn sẽ ném `TimestampAlignmentError`. |
+| `data.date_from` | `None` | Không | Mốc thời gian bắt đầu (ISO-8601 `YYYY-MM-DD` hoặc `YYYY-MM-DDTHH:MM:SS[Z]`, inclusive). Cắt ngay đầu bước Ingestion trước mọi xử lý (encode/join/`fwd_ret_h`). |
+| `data.date_to` | `None` | Không | Mốc thời gian kết thúc (ISO-8601, inclusive; nếu dạng `YYYY-MM-DD` thì tính tới `23:59:59.999999` UTC). Đảm bảo `date_from <= date_to`. |
 | `labels.selected` | `None` | Có (nếu có `labels_path`) | Tên cột nhãn dùng để suy luận loại bài toán (`binary_classification` hoặc `multiclass_classification`) và huấn luyện mô hình. |
 | `labels.ignore_other_columns` | `false` | Không | Khi đặt `true`, bộ nạp dữ liệu chỉ giữ lại đúng cột `labels.selected` và bỏ qua mọi cột khác trong file nhãn (rất hữu ích khi file `label.csv` chứa nhiều cột chữ/boolean khác không dùng tới). Các cột `fwd_ret_*` cho Phase 2 sẽ được tự động tính từ cột giá `Close`. |
 | `labels.mapping` | `None` | Không | Bảng `[labels.mapping]` ánh xạ nhãn dạng **chuỗi văn bản** sang **số có hướng** trước khi suy luận bài toán (xem mục `[labels.mapping]` bên dưới). |
 | `split.horizon_h` | — | Có | Số cây nến Purging & Embargo bị loại bỏ tại mỗi ranh giới giữa các tập `Train`, `Cal-A`, `Cal-B`, `Val`, `OOS` ($\ge 1$). |
+| `split.static_ratios` | `[60, 10, 10, 10, 10]` | Không | Tỷ lệ 5 phần nguyên dương `[Train, Cal-A, Cal-B, Val, OOS]` có tổng bằng `100` khi chạy chế độ `STATIC_5WAY` ($N \ge 10{,}000$). Script `scripts/generate_config.py` sinh mặc định `[75, 5, 5, 5, 10]`. |
 
 ### Nhãn có hướng (`[labels.mapping]`)
 
@@ -88,9 +94,10 @@ rolling_window = 63
 dcor_threshold = 0.85
 cluster_distance = 0.30
 max_nan_ratio = 0.60
-min_unique_ratio = 0.01
+min_unique_ratio = 0.0
+max_top_freq_ratio = 0.995
 min_cv = 1e-6
-max_peak_var_ratio = 50.0
+# max_peak_var_ratio = 5.0               # tùy chọn (mặc định None = tắt)
 max_features = 30
 monotonic_tolerance = 0.05
 mi_floor = 0.0
@@ -103,9 +110,10 @@ synergy_delta = 0.01
 | `features.target_horizon` | — | Thuộc `ic_horizons` | F3–F5 | Kỳ hạn mục tiêu chính ($h_{\text{target}}$) để chấm điểm IC và ICIR. |
 | `features.price_col` | `"Close"` | Tên cột trong `X` | Ingestion | Tên cột giá đóng cửa trong file features dùng để tự suy `fwd_ret_*`. |
 | `features.max_nan_ratio` | `0.60` | `(0.0, 1.0]` | **F1 (Triage)** | Loại bỏ ngay các cột có tỷ lệ giá trị thiếu (`NaN`/`Inf`) vượt quá 60% trên tập Train. |
-| `features.min_unique_ratio` | `0.01` | `[0.0, 1.0]` | **F2 (Variance)** | Tỷ lệ giá trị duy nhất tối thiểu $n_{\text{unique}} / N_{\text{train}}$ (miễn trừ cho biến nhị phân 2 giá trị). |
+| `features.min_unique_ratio` | `0.0` | `[0.0, 1.0]` | **F2 (Variance)** | Tỷ lệ giá trị duy nhất tối thiểu $n_{\text{unique}} / N_{\text{train}}$ (tùy chọn opt-in; mặc định `0.0` để tránh loại nhầm biến rời rạc/chu kỳ khi $N$ lớn). |
+| `features.max_top_freq_ratio` | `0.995` | `(0.0, 1.0]` | **F2 (Variance)** | Tỷ lệ xuất hiện tối đa của giá trị phổ biến nhất (bất biến theo cỡ mẫu $N$); loại các cột gần như hằng số ($\ge 99.5\%$ một giá trị). |
 | `features.min_cv` | `1e-6` | `>= 0.0` | **F2 (Variance)** | Hệ số biến thiên tối thiểu $|\sigma / \mu|$; loại bỏ các cột gần như hằng số. |
-| `features.max_peak_var_ratio` | `50.0` | `> 0.0` | **F2 (Variance)** | Tỷ số tối đa giữa phân vị 90 của phương sai trượt (`rolling_window`) và phương sai toàn tập Train. |
+| `features.max_peak_var_ratio` | `None` | `> 0.0` hoặc `None` | **F2 (Variance)** | Tùy chọn: tỷ số tối đa giữa phân vị 90 của phương sai trượt (`rolling_window`) và phương sai toàn tập Train (mặc định tắt). |
 | `features.rolling_window` | `63` | `>= 2` | **F2, F3+7, F5, F6** | Kích thước cửa sổ cuộn (nến) để tính Rolling Variance, Rolling Rank IC và phân loại Regime. |
 | `features.icir_min` | `0.30` | float | **F3+7 (IC Stability)** | Ngưỡng $|\text{ICIR}(h_{\text{target}})|$ tối thiểu để đặc trưng được giữ lại. |
 | `features.fdr_alpha` | `0.05` | `(0.0, 0.05]` | **F3+7 (FDR Gate)** | Mức ý nghĩa kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (RULE-08, tối đa 5%). |
@@ -128,8 +136,11 @@ n_wf_folds               = 5
 diversity_threshold      = 0.88
 marginal_gain_threshold  = 0.015
 wf_consistency_threshold = 0.60
-complexity_penalty       = 0.05
+complexity_penalty       = 0.25
+# ic_window              = 500             # tùy chọn (mặc định None = thích ứng tối đa 500 nến)
 random_state             = 42
+device                   = "auto"        # "auto" (GPU cho XGBoost/CatBoost nếu có CUDA), "cpu", hoặc "cuda"
+refit_on_train_cal       = false         # true: refit model cuối trên Train+Cal-A+Cal-B sau khi khóa trọng số & T
 enabled_models           = ["lightgbm", "xgboost", "catboost"]
 ```
 
@@ -141,8 +152,11 @@ enabled_models           = ["lightgbm", "xgboost", "catboost"]
 | `models.diversity_threshold` | `0.88` | `(0.0, 1.0]` | Ngưỡng tương quan dự đoán tối đa cho phép giữa các mô hình trong Ensemble. Nếu $\max \text{corr} \ge 0.88$ $\to$ tự động fallback về Single Best Model. |
 | `models.marginal_gain_threshold` | `0.015` | `>= 0.0` | Mức cải thiện Rank IC tối thiểu ($+1.5\%$) của tổ hợp so với mô hình đơn tốt nhất để chấp nhận Ensemble. |
 | `models.wf_consistency_threshold` | `0.60` | `(0.0, 1.0]` | Tỷ lệ số fold Walk-Forward tối thiểu ($\ge 60\%$, tức $\ge 3/5$ folds) mà tổ hợp phải thắng mô hình đơn tốt nhất. |
-| `models.complexity_penalty` | `0.05` | `>= 0.0` | Hệ số phạt độ phức tạp cây trong hàm mục tiêu Optuna: $\text{Score} = \text{IC Sharpe}_{\text{WF}} - 0.05 \times \text{Complexity}$. |
+| `models.complexity_penalty` | `0.25` | `>= 0.0` | Hệ số phạt độ phức tạp cây trong hàm mục tiêu Optuna: $\text{Score} = \text{IC Sharpe}_{\text{WF}} - 0.25 \times \text{Complexity}$. |
+| `models.ic_window` | `None` | `>= 20` hoặc `None` | Cửa sổ rolling IC không chồng lấn trong từng fold Walk-Forward (`fold_subwindow_ics`). Khi `None`, tự động thích ứng theo cỡ fold `max(20, min(500, n // 4))`; khi chỉ định tường minh, clamp theo `n // 4` trên fold nhỏ. |
 | `models.random_state` | `42` | `int` | Hạt giống ngẫu nhiên đảm bảo tính tái lập 100%. |
+| `models.device` | `"auto"` | `"auto"` \| `"cpu"` \| `"cuda"` | Thiết bị huấn luyện GBDT: `"auto"` tự động bật GPU CUDA cho XGBoost & CatBoost nếu có GPU NVIDIA (giữ LightGBM trên CPU); `"cpu"` ép chạy 100% CPU. |
+| `models.refit_on_train_cal` | `false` | `bool` | Tùy chọn opt-in (`STATIC_5WAY`): sau khi khóa siêu tham số, trọng số SLSQP và Temperature $T$, refit lại bản sao model cuối trên `Train + Cal-A + Cal-B` (giữ nguyên `FeatureFunnel` trên `Train`, tuyệt đối không chạm `Val`/`OOS`). |
 | `models.enabled_models` | `["lightgbm", "xgboost", "catboost"]` | Tập con hợp lệ | Danh sách các họ mô hình GBDT tham gia đấu loại. |
 
 ---
@@ -155,21 +169,25 @@ min_weight             = 0.05
 max_weight             = 0.60
 n_bootstrap            = 200
 bootstrap_sample_ratio = 0.80
+bootstrap_block_size   = 20
 shrinkage_factor       = 0.10
 hurdle_ratio           = 0.05
 max_ece_threshold      = 0.05
+# ic_window            = 500               # tùy chọn (mặc định None = thích ứng tối đa 500 nến)
 random_state           = 42
 ```
 
 | Khóa | Mặc định | Ràng buộc | Mô tả chi tiết |
 | :--- | :--- | :--- | :--- |
-| `ensemble.min_weight` | `0.05` | `[0.0, 1.0]` | Cận dưới trọng số $w_i$ của mỗi mô hình trong bài toán tối ưu lồi SLSQP trên tập `Cal-B` (`min_weight < max_weight`). |
+| `ensemble.min_weight` | `0.05` | `[0.0, 1.0]` | Cận dưới trọng số $w_i$ của mỗi mô hình trong bài toán tối ưu lồi SLSQP trên tập `Cal-A` (`min_weight < max_weight`). |
 | `ensemble.max_weight` | `0.60` | `(0.0, 1.0]` | Cận trên trọng số $w_i$ của mỗi mô hình trong SLSQP, chống tập trung rủi ro vào một mô hình duy nhất. |
-| `ensemble.n_bootstrap` | `200` | `>= 10` | Số vòng lấy mẫu Bootstrap trên tập `Cal-B` để giải SLSQP và lấy vector trọng số trung vị (median weights). |
-| `ensemble.bootstrap_sample_ratio` | `0.80` | `(0.0, 1.0]` | Tỷ lệ kích thước mẫu trong mỗi lần lấy mẫu Bootstrap trên `Cal-B` (80% số dòng). |
+| `ensemble.n_bootstrap` | `200` | `>= 10` | Số vòng Moving Block Bootstrap trên tập `Cal-A` để giải SLSQP và lấy vector trọng số trung vị (median weights). |
+| `ensemble.bootstrap_sample_ratio` | `0.80` | `(0.0, 1.0]` | Tỷ lệ kích thước mẫu trong mỗi lần lấy mẫu Moving Block Bootstrap trên `Cal-A` (80% số dòng). |
+| `ensemble.bootstrap_block_size` | `20` | `>= 1` | Độ dài khối liên tiếp (bars) cho Moving Block Bootstrap nhằm bảo toàn cấu trúc tự tương quan thời gian. |
 | `ensemble.shrinkage_factor` | `0.10` | `[0.0, 1.0]` | Hệ số co cụm $\lambda$ kéo trọng số trung vị về trọng số đều $1/K$: $w_{\text{shrunk}} = (1-\lambda)w_{\text{med}} + \lambda (1/K)$. |
-| `ensemble.hurdle_ratio` | `0.05` | `>= 0.0` | **RULE-05 Hurdle Gate:** Trọng số SLSQP phải vượt qua cả Single Best Model và Equal Weights ($1/K$) ít nhất $+5\%$ IC Sharpe trên `Cal-B`; nếu không đạt sẽ tự động fallback về trọng số đều $1/K$. |
-| `ensemble.max_ece_threshold` | `0.05` | `(0.0, 1.0]` | Ngưỡng sai số hiệu chuẩn kỳ vọng tối đa (Expected Calibration Error $< 0.05$) sau khi tối ưu Temperature Scaling ($T > 0$) trên tập `Cal-A`. |
+| `ensemble.hurdle_ratio` | `0.05` | `>= 0.0` | **RULE-05 Hurdle Gate (Out-of-Bag):** Dự đoán OOB của SLSQP phải vượt qua cả Single Best Model và Equal Weights ($1/K$) ít nhất $+5\%$ IC Sharpe; nếu không đạt sẽ tự động fallback. |
+| `ensemble.max_ece_threshold` | `0.05` | `(0.0, 1.0]` | Ngưỡng sai số hiệu chuẩn kỳ vọng tối đa (Expected Calibration Error $< 0.05$) sau khi tối ưu Temperature Scaling ($T > 0$) trên tập `Cal-B`. |
+| `ensemble.ic_window` | `None` | `>= 20` hoặc `None` | Cửa sổ rolling IC không chồng lấn khi chấm `IC Sharpe` và kiểm tra cổng `RULE-05` trong `BootstrapShrinkageEngine` (`Cal-A` / OOF). Khi `None`, tự động thích ứng `max(10, min(500, n // 10))`; khi chỉ định tường minh, clamp theo `n // 4` trên lát cắt nhỏ. |
 | `ensemble.random_state` | `42` | `int` | Hạt giống ngẫu nhiên cho quá trình lấy mẫu Bootstrap. |
 
 ---
@@ -186,10 +204,15 @@ latency_repeats   = 200
 
 [backtest]
 price_col         = "Close"
+open_col          = "Open"
+execution_price   = "close"              # "close" (Close[t]->Close[t+1]) hoặc "next_open" (Open[t+1]->Open[t+2])
 fee_bps           = 4.0
 slippage_bps      = 1.0
 top_pct           = 0.20
 exit_pct          = 0.30
+signal_ema_span   = 1                    # EMA nhân quả làm mượt score (1 = tắt; >= 1)
+min_hold_bars     = 0                    # Số nến nắm giữ vị thế tối thiểu (0 = tắt; >= 0)
+# eod_flat_time   = "14:25"              # tùy chọn (mặc định None): ép đóng lệnh (pos=0) từ HH:MM trở đi
 rank_window       = 2000
 ic_window         = 500
 min_rank_ic       = 0.035
@@ -215,10 +238,14 @@ min_downside_ic   = 0.0
 | Khóa | Mặc định | Ràng buộc | Mô tả chi tiết |
 | :--- | :--- | :--- | :--- |
 | `backtest.price_col` | `"Close"` | Tên cột trong `X` | Cột giá đóng cửa trong ma trận đặc trưng thô của tập `OOS` dùng để tính lợi suất thị trường $r_t = \text{Close}_{t+1}/\text{Close}_t - 1$. |
+| `backtest.open_col` | `"Open"` | Tên cột trong `X` | Cột giá mở cửa dùng khi `execution_price = "next_open"`. |
+| `backtest.execution_price` | `"close"` | `"close"` \| `"next_open"` | Chế độ giá khớp lệnh ở Tier 1: `"close"` (mặc định) hoặc `"next_open"` ($r_t = \text{Open}_{t+2}/\text{Open}_{t+1} - 1$, đồng bộ với Tier 2). Báo cáo OOS luôn kèm `daily_net_sharpe` ($\times\sqrt{252}$) và `deflated_sharpe_ratio`. |
 | `backtest.fee_bps` | `4.0` | `>= 0.0` | Phí giao dịch (Taker fee) tính theo **Basis Points** ($1\text{ bps} = 0.01\% = 10^{-4}$). |
 | `backtest.slippage_bps` | `1.0` | `>= 0.0` | Độ trượt giá khớp lệnh (Slippage) tính theo **Basis Points**. Tổng chi phí mỗi đơn vị turnover là `(fee_bps + slippage_bps) / 10000`. |
 | `backtest.top_pct` | `0.20` | `(0.0, 0.5)` | **Ngưỡng mở vị thế (Entry Percentile):** Mở Long (`+1`) khi phân vị tín hiệu $\ge 1 - \text{top\_pct}$ (`0.80`, tức Top 20%); mở Short (`-1`) khi phân vị $\le \text{top\_pct}$ (`0.20`, tức Bottom 20%). |
 | `backtest.exit_pct` | `0.30` | `[top_pct, 0.5)` | **Ngưỡng đóng vị thế (Hysteresis Exit Percentile):** Đang Long chỉ đóng về Flat (`0`) khi phân vị tụt xuống $< 1 - \text{exit\_pct}$ (`0.70`); đang Short chỉ đóng khi phân vị vượt lên $> \text{exit\_pct}$ (`0.30`). Khoảng đệm `[0.20, 0.30]` giúp triệt tiêu nhiễu đảo lệnh liên tục quanh ngưỡng. |
+| `backtest.signal_ema_span` | `1` | `>= 1` | **Làm mượt tín hiệu nhân quả (Causal EMA):** Hệ số $\alpha = 2 / (\text{span} + 1)$ áp lên điểm tín hiệu trước khi tính phân vị trong `HysteresisBuffer` (`1` = giữ nguyên bản; an toàn với `NaN`/`±inf`). Đánh giá `Rank IC`/`ICIR`/`Downside IC` vẫn dùng raw score gốc (`RULE-02`). |
+| `backtest.min_hold_bars` | `0` | `>= 0` | **Thời gian nắm giữ tối thiểu:** Khi mở vị thế (`0 → ±1`), bắt buộc giữ tối thiểu `min_hold_bars` nến liên tiếp trước khi cho phép thoát/đảo lệnh (`0` = tắt; gặp `NaN` vẫn thoát về phẳng an toàn). |
 | `backtest.rank_window` | `2000` | `>= 20` | Số cây nến quá khứ trong cửa sổ trượt nhân quả dùng để tính phân vị tín hiệu cho `HysteresisBuffer`. |
 | `backtest.ic_window` | `500` | `>= 20` | Cửa sổ trượt (số nến) trên tập OOS để tính chuỗi Rolling Rank IC (cho `ICIR`) và lợi suất thị trường trượt (cho `Downside IC`). |
 | `backtest.min_rank_ic` | `0.035` | float | **Hard Gate 1:** Rank IC tối thiểu trên toàn tập OOS (`rank_ic > 0.035`). |
@@ -247,7 +274,7 @@ ohlcv_volume_col = "Volume"
 
 | Khóa | Mặc định | Ràng buộc | Mô tả chi tiết |
 | :--- | :--- | :--- | :--- |
-| `realworld.enabled` | `false` | `bool` | Cờ bật/tắt tầng backtest thực chiến Tier 2 (`backtesting.py`). Đặt `false` để chỉ chạy Tier 1 (NumPy vectorized); đặt `true` để tự động xuất thêm `realworld_report.json`, `trades.csv` và `backtest_report.html` khi Tier 1 `accepted = true`. |
+| `realworld.enabled` | `false` | `bool` | Cờ bật/tắt tầng backtest thực chiến Tier 2 (`backtesting.py`). Đặt `false` để chỉ chạy Tier 1 (NumPy vectorized); đặt `true` để tự động xuất thêm `realworld_report.json`, `trades.csv`, `backtest_report.html` và `returns_curve.png` khi Tier 1 `accepted = true`. |
 | `realworld.cash` | `1_000_000.0` | `> 0.0` | Số vốn khởi tạo ban đầu (`initial_cash`) của tài khoản mô phỏng. |
 | `realworld.commission` | `0.0005` | `>= 0.0` | Tỷ lệ phí giao dịch trên mỗi chiều khớp lệnh (`0.0005` = `0.05%` = `5 bps`). |
 | `realworld.margin` | `1.0` | `> 0.0` | Tỷ lệ ký quỹ (`1.0` = không dùng đòn bẩy; `0.2` = đòn bẩy 5x). |
@@ -255,4 +282,5 @@ ohlcv_volume_col = "Volume"
 | `realworld.trade_on_close` | `false` | `bool` | `false`: Tín hiệu tại nến $t$ sẽ khớp lệnh Market tại giá `Open` của nến $t+1$ (chống thiên kiến giá đóng cửa). |
 | `realworld.out_html` | `None` | `str \| None` | Đường dẫn xuất biểu đồ nến HTML tương tác (`backtest_report.html`). |
 | `realworld.out_trades_csv` | `None` | `str \| None` | Đường dẫn xuất nhật ký lệnh chi tiết (`trades.csv`). |
+| `realworld.out_returns_curve` | `None` | `str \| None` | Đường dẫn xuất biểu đồ đường cong lợi nhuận lũy kế theo từng lệnh (`returns_curve.png`). |
 

@@ -149,5 +149,213 @@ def test_pipeline_with_ensemble_and_calibration(tmp_path: Path) -> None:
     assert res.calibration_result is not None
 
     # Check generated report files
-    assert (out_dir / "ensemble_report.json").exists()
-    assert (out_dir / "calibration_report.json").exists()
+    assert (out_dir / "04_ensemble" / "01_ensemble_report.json").exists()
+    assert (out_dir / "04_ensemble" / "02_calibration_report.json").exists()
+
+
+def test_static_5way_ensemble_uses_cal_a_and_calibration_uses_cal_b(tmp_path: Path) -> None:
+    """Audit #2: Temporal causality — Ensemble fits on Cal-A (60-70%), Calibration on Cal-B (70-80%).
+
+    Mutating Cal-B rows MUST NOT alter ensemble weights, while it MUST alter calibration temperature.
+    """
+    import polars as pl
+
+    n, p = 12000, 5
+    rng = np.random.default_rng(7)
+    base_t = np.datetime64("2024-01-01T00:00:00", "us")
+    timestamps = base_t + np.arange(n).astype("timedelta64[s]")
+
+    f_dict: dict[str, np.ndarray] = {"timestamp": timestamps}
+    for i in range(p):
+        f_dict[f"feat_{i}"] = rng.standard_normal(n).astype(np.float32)
+    prob = 1.0 / (1.0 + np.exp(-0.7 * f_dict["feat_0"]))
+    y = rng.binomial(1, prob).astype(np.int32)
+
+    def _run_with(f_data: dict[str, np.ndarray], y_data: np.ndarray, tag: str):
+        fp = tmp_path / f"f_{tag}.parquet"
+        lp = tmp_path / f"l_{tag}.parquet"
+        pl.DataFrame(f_data).write_parquet(fp)
+        pl.DataFrame({"timestamp": timestamps, "target": y_data}).write_parquet(lp)
+        cfg_file = tmp_path / f"cfg_{tag}.toml"
+        cfg_file.write_text(
+            f'[data]\nfeatures_path = "{fp}"\nlabels_path = "{lp}"\n'
+            '[labels]\nselected = "target"\n'
+            "[split]\nhorizon_h = 5\n"
+            '[models]\ntournament_trials = 2\ntuning_trials = 2\nn_wf_folds = 2\n'
+            'enabled_models = ["lightgbm", "xgboost"]\n'
+            "[ensemble]\nn_bootstrap = 10\n"
+        )
+        return run_pipeline(cfg_file, tmp_path / f"out_{tag}")
+
+    res1 = _run_with(f_dict, y, "base")
+    assert res1.split.cal_b is not None
+    assert res1.ensemble_result is not None
+    assert res1.calibration_result is not None
+
+    # Mutate ONLY Cal-B labels (flip them) — Cal-A & Train are untouched
+    y_mut = y.copy()
+    cal_b_idx = res1.split.cal_b.index
+    y_mut[cal_b_idx] = 1 - y_mut[cal_b_idx]
+    res2 = _run_with(f_dict, y_mut, "mut_cal_b")
+    assert res2.ensemble_result is not None
+    assert res2.calibration_result is not None
+
+    # Ensemble learned on Cal-A -> strictly invariant to Cal-B mutation
+    assert res1.ensemble_result.weights == res2.ensemble_result.weights
+    assert res1.ensemble_result.ensemble_ic_sharpe == res2.ensemble_result.ensemble_ic_sharpe
+    # Temperature Calibration learned on Cal-B -> must respond to Cal-B mutation
+    assert res1.calibration_result.temperature != res2.calibration_result.temperature
+
+
+def test_oof_assisted_phase4_uses_true_oof_not_refitted_in_sample(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audit #1: In OOF_ASSISTED mode (N < 10000), Phase 4 MUST use true out-of-fold predictions
+    fitted on each fold's train_idx (with horizon_h purging), NEVER refitted_model.predict() on Train.
+    """
+    import polars as pl
+
+    from quantautoml.models.candidates import create_candidate
+
+    n, p = 3000, 5
+    rng = np.random.default_rng(19)
+    base_t = np.datetime64("2024-01-01T00:00:00", "us")
+    timestamps = base_t + np.arange(n).astype("timedelta64[s]")
+    f_dict: dict[str, np.ndarray] = {"timestamp": timestamps}
+    for i in range(p):
+        f_dict[f"feat_{i}"] = rng.standard_normal(n).astype(np.float32)
+    prob = 1.0 / (1.0 + np.exp(-0.8 * f_dict["feat_0"]))
+    y = rng.binomial(1, prob).astype(np.int32)
+
+    fp, lp = tmp_path / "f.parquet", tmp_path / "l.parquet"
+    pl.DataFrame(f_dict).write_parquet(fp)
+    pl.DataFrame({"timestamp": timestamps, "target": y}).write_parquet(lp)
+    cfg_file = tmp_path / "cfg.toml"
+    cfg_file.write_text(
+        f'[data]\nfeatures_path = "{fp}"\nlabels_path = "{lp}"\n'
+        '[labels]\nselected = "target"\n'
+        "[split]\nhorizon_h = 5\n"
+        '[models]\ntournament_trials = 2\ntuning_trials = 2\nn_wf_folds = 2\n'
+        'enabled_models = ["lightgbm"]\n'
+        "[ensemble]\nn_bootstrap = 10\n"
+    )
+
+    seen_ens: list[np.ndarray] = []
+    seen_cal: list[np.ndarray] = []
+    orig_ens_fit = BootstrapShrinkageEngine.fit
+    orig_cal_fit = TemperatureCalibrator.fit
+
+    def spy_ens(self, predictions, y_true, single_model_scores=None):  # type: ignore[no-untyped-def]
+        seen_ens.append(np.asarray(predictions, dtype=np.float32).copy())
+        return orig_ens_fit(self, predictions, y_true, single_model_scores)
+
+    def spy_cal(self, logits_or_probs, y_true):  # type: ignore[no-untyped-def]
+        seen_cal.append(np.asarray(logits_or_probs, dtype=np.float32).copy())
+        return orig_cal_fit(self, logits_or_probs, y_true)
+
+    monkeypatch.setattr(BootstrapShrinkageEngine, "fit", spy_ens)
+    monkeypatch.setattr(TemperatureCalibrator, "fit", spy_cal)
+
+    res = run_pipeline(cfg_file, tmp_path / "out")
+    assert res.split.mode is SplitMode.OOF_ASSISTED
+    assert res.split.oof_folds is not None
+    assert res.tuning_result is not None
+    assert len(seen_ens) == 1 and len(seen_cal) == 1
+
+    tr_a, va_a = res.split.oof_folds[-2]
+    tr_b, va_b = res.split.oof_folds[-1]
+    cand = res.tuning_result.tuned_candidates[0]
+    train_X = res.split.train.X
+    train_y = res.split.train.y
+    assert train_y is not None
+
+    # Predictions passed to Phase 4 must NOT be the leaky in-sample predictions of refitted_model
+    in_sample_a = cand.fitted_model.predict_proba(train_X[va_a])[:, 1].astype(np.float32)
+    in_sample_b = cand.fitted_model.predict_proba(train_X[va_b])[:, 1].astype(np.float32)
+    assert not np.allclose(seen_ens[0][:, 0], in_sample_a, atol=1e-4)
+    assert not np.allclose(seen_cal[0], in_sample_b, atol=1e-4)
+
+    # Instead, they must match a clean OOF model fitted strictly on tr_a / tr_b
+    oof_a = create_candidate(
+        name=cand.model_name, task_type=TaskType.BINARY_CLASSIFICATION,
+        params=cand.best_params, random_state=42,
+    )
+    oof_a.fit(train_X[tr_a], train_y[tr_a])
+    expected_a = oof_a.predict_proba(train_X[va_a])[:, 1].astype(np.float32)
+    np.testing.assert_allclose(seen_ens[0][:, 0], expected_a, atol=1e-6)
+
+
+def test_refit_on_train_cal_uses_train_cal_only_and_is_invariant_to_val_oos(tmp_path: Path) -> None:
+    """v1.1-fix2 Phase 2: refit_on_train_cal=True refits final models on Train+Cal-A+Cal-B
+    after locking params/weights/temperature, never touches Val/OOS, and passes ONNX < 1e-4.
+    """
+    import polars as pl
+
+    from quantautoml.packaging.predictor_loader import load_predictor
+
+    n, p = 12000, 5
+    rng = np.random.default_rng(31)
+    base_t = np.datetime64("2024-01-01T00:00:00", "us")
+    timestamps = base_t + np.arange(n).astype("timedelta64[s]")
+
+    f_dict: dict[str, np.ndarray] = {"timestamp": timestamps}
+    for i in range(p):
+        f_dict[f"feat_{i}"] = rng.standard_normal(n).astype(np.float32)
+    prob = 1.0 / (1.0 + np.exp(-0.8 * f_dict["feat_0"]))
+    y = rng.binomial(1, prob).astype(np.int32)
+
+    def _run_cfg(y_arr: np.ndarray, *, refit: bool, tag: str):
+        fp = tmp_path / f"rf_f_{tag}.parquet"
+        lp = tmp_path / f"rf_l_{tag}.parquet"
+        pl.DataFrame(f_dict).write_parquet(fp)
+        pl.DataFrame({"timestamp": timestamps, "target": y_arr}).write_parquet(lp)
+        cfg_file = tmp_path / f"rf_cfg_{tag}.toml"
+        refit_str = "true" if refit else "false"
+        cfg_file.write_text(
+            f'[data]\nfeatures_path = "{fp}"\nlabels_path = "{lp}"\n'
+            '[labels]\nselected = "target"\n'
+            "[split]\nhorizon_h = 5\n"
+            "[models]\ntournament_trials = 2\ntuning_trials = 2\nn_wf_folds = 2\n"
+            f'device = "cpu"\nrefit_on_train_cal = {refit_str}\nenabled_models = ["lightgbm"]\n'
+            "[ensemble]\nn_bootstrap = 10\n"
+            "[packaging]\nlatency_repeats = 5\n",
+            encoding="utf-8",
+        )
+        out = tmp_path / f"rf_out_{tag}"
+        return run_pipeline(cfg_file, out), out
+
+    res_base, out_base = _run_cfg(y, refit=False, tag="base")
+    res_refit, out_refit = _run_cfg(y, refit=True, tag="refit")
+    assert res_refit.bundle_manifest is not None
+    assert res_refit.bundle_manifest.max_abs_diff < 1e-4
+
+    # Ensemble weights on Cal-A are locked on Train-only models -> identical to refit=False.
+    # Calibration on Cal-B uses Train+Cal-A clones when refit=True (logit-scale sync, still
+    # strictly disjoint from Cal-B, Val, and OOS) and writes 03_cal_oos_predictions.npz.
+    assert res_refit.ensemble_result == res_base.ensemble_result
+    assert res_refit.calibration_result is not None
+    assert (out_refit / "04_ensemble" / "03_cal_oos_predictions.npz").is_file()
+
+    # Bundle predictions differ from train-only model (proves refit actually occurred on Train+Cal)
+    pred_base = load_predictor(out_base / "05_packaging" / "bundle" / "predictor.py").Predictor(
+        out_base / "05_packaging" / "bundle"
+    )
+    pred_refit = load_predictor(out_refit / "05_packaging" / "bundle" / "predictor.py").Predictor(
+        out_refit / "05_packaging" / "bundle"
+    )
+    val_X = res_refit.split.val.X
+    assert not np.allclose(pred_base.predict(val_X), pred_refit.predict(val_X), atol=1e-5)
+
+    # Zero-Leakage (RULE-01): mutating Val & OOS labels MUST NOT change refitted bundle predictions
+    y_mut = y.copy()
+    y_mut[res_refit.split.val.index] = 1 - y_mut[res_refit.split.val.index]
+    y_mut[res_refit.split.oos.index] = 1 - y_mut[res_refit.split.oos.index]
+    res_mut, out_mut = _run_cfg(y_mut, refit=True, tag="refit_mut")
+    assert res_mut.bundle_manifest is not None
+    assert res_refit.calibration_result == res_mut.calibration_result
+    pred_mut = load_predictor(out_mut / "05_packaging" / "bundle" / "predictor.py").Predictor(
+        out_mut / "05_packaging" / "bundle"
+    )
+    np.testing.assert_array_equal(pred_refit.predict(val_X), pred_mut.predict(val_X))
+
+

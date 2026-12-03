@@ -3,13 +3,46 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Self
+from functools import lru_cache
+import shutil
+import subprocess
+from typing import Any, Literal, Self
 
 import numpy as np
 from numpy.typing import NDArray
 
 from quantautoml.common.exceptions import InvalidDataError, ModelError
 from quantautoml.common.types import TaskType
+
+
+@lru_cache(maxsize=1)
+def _cuda_available() -> bool:
+    """Detect whether an NVIDIA CUDA GPU is accessible in this environment (cached)."""
+    exe = shutil.which("nvidia-smi")
+    if exe is None:
+        return False
+    try:
+        proc = subprocess.run(
+            [exe, "-L"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        return proc.returncode == 0 and bool(proc.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def resolve_device(device: str) -> Literal["cpu", "cuda"]:
+    """Resolve ``'auto' | 'cpu' | 'cuda'`` to concrete compute target ``'cpu'`` or ``'cuda'``."""
+    if device == "cpu":
+        return "cpu"
+    if device == "cuda":
+        return "cuda"
+    if device == "auto":
+        return "cuda" if _cuda_available() else "cpu"
+    raise InvalidDataError(f"Unsupported device {device!r}; must be 'auto', 'cpu', or 'cuda'")
 
 
 def _clip01(value: float) -> float:
@@ -35,6 +68,7 @@ class BaseGBDCandidate(ABC):
         task_type: TaskType,
         params: dict[str, Any] | None = None,
         random_state: int = 42,
+        device: str = "cpu",
     ) -> None:
         if task_type == TaskType.UNSUPERVISED:
             raise InvalidDataError(
@@ -43,11 +77,17 @@ class BaseGBDCandidate(ABC):
         self.task_type = task_type
         self.params = dict(params or {})
         self.random_state = random_state
+        self.device = resolve_device(device)
         self.estimator_: Any = None
         self.classes_: NDArray[np.int32] | None = None
 
     @abstractmethod
-    def fit(self, X: NDArray[np.float32], y: NDArray[np.float32 | np.int32]) -> Self:
+    def fit(
+        self,
+        X: NDArray[np.float32],
+        y: NDArray[np.float32 | np.int32],
+        sample_weight: NDArray[np.float32] | None = None,
+    ) -> Self:
         """Fit model on training segment. Both X and y must be numpy arrays."""
 
     @abstractmethod
@@ -93,7 +133,12 @@ class LightGBMCandidate(BaseGBDCandidate):
 
     name = "lightgbm"
 
-    def fit(self, X: NDArray[np.float32], y: NDArray[np.float32 | np.int32]) -> Self:
+    def fit(
+        self,
+        X: NDArray[np.float32],
+        y: NDArray[np.float32 | np.int32],
+        sample_weight: NDArray[np.float32] | None = None,
+    ) -> Self:
         import lightgbm as lgb
 
         n_estimators = self.params.get("n_estimators", 100)
@@ -120,7 +165,10 @@ class LightGBMCandidate(BaseGBDCandidate):
         is_binary = self.task_type == TaskType.BINARY_CLASSIFICATION or len(self.classes_) == 2
         default_kwargs["objective"] = "binary" if is_binary else "multiclass"
         clf = lgb.LGBMClassifier(**default_kwargs)
-        clf.fit(X_arr, y_arr)
+        if sample_weight is not None:
+            clf.fit(X_arr, y_arr, sample_weight=np.asarray(sample_weight, dtype=np.float32))
+        else:
+            clf.fit(X_arr, y_arr)
         self._quantize_booster_to_float32(clf)
         self.estimator_ = clf
         return self
@@ -183,7 +231,12 @@ class XGBoostCandidate(BaseGBDCandidate):
 
     name = "xgboost"
 
-    def fit(self, X: NDArray[np.float32], y: NDArray[np.float32 | np.int32]) -> Self:
+    def fit(
+        self,
+        X: NDArray[np.float32],
+        y: NDArray[np.float32 | np.int32],
+        sample_weight: NDArray[np.float32] | None = None,
+    ) -> Self:
         import xgboost as xgb
 
         n_estimators = self.params.get("n_estimators", 100)
@@ -196,21 +249,25 @@ class XGBoostCandidate(BaseGBDCandidate):
             "max_depth": max_depth,
             "random_state": self.random_state,
             "verbosity": 0,
-            "n_jobs": -1,
+            "tree_method": "hist",
         }
+        if self.device == "cuda":
+            default_kwargs["device"] = "cuda"
+        else:
+            default_kwargs["n_jobs"] = -1
         for k, v in self.params.items():
             default_kwargs[k] = v
 
-        if self.task_type == TaskType.BINARY_CLASSIFICATION:
-            default_kwargs["eval_metric"] = "logloss"
-            clf = xgb.XGBClassifier(**default_kwargs)
-        else:
-            default_kwargs["eval_metric"] = "mlogloss"
-            clf = xgb.XGBClassifier(**default_kwargs)
-
         X_arr = np.asarray(X, dtype=np.float32)
         y_arr = self._encode_labels(y)
-        clf.fit(X_arr, y_arr)
+        assert self.classes_ is not None
+        is_binary = self.task_type == TaskType.BINARY_CLASSIFICATION or len(self.classes_) == 2
+        default_kwargs["eval_metric"] = "logloss" if is_binary else "mlogloss"
+        clf = xgb.XGBClassifier(**default_kwargs)
+        if sample_weight is not None:
+            clf.fit(X_arr, y_arr, sample_weight=np.asarray(sample_weight, dtype=np.float32))
+        else:
+            clf.fit(X_arr, y_arr)
         self.estimator_ = clf
         return self
 
@@ -232,7 +289,12 @@ class CatBoostCandidate(BaseGBDCandidate):
 
     name = "catboost"
 
-    def fit(self, X: NDArray[np.float32], y: NDArray[np.float32 | np.int32]) -> Self:
+    def fit(
+        self,
+        X: NDArray[np.float32],
+        y: NDArray[np.float32 | np.int32],
+        sample_weight: NDArray[np.float32] | None = None,
+    ) -> Self:
         from catboost import CatBoostClassifier
 
         n_estimators = self.params.get("n_estimators", 100)
@@ -245,9 +307,12 @@ class CatBoostCandidate(BaseGBDCandidate):
             "depth": depth,
             "random_seed": self.random_state,
             "verbose": 0,
-            "thread_count": -1,
             "allow_writing_files": False,
         }
+        if self.device == "cuda":
+            default_kwargs["task_type"] = "GPU"
+        else:
+            default_kwargs["thread_count"] = -1
         for k, v in self.params.items():
             if k == "n_estimators":
                 default_kwargs["iterations"] = v
@@ -257,16 +322,16 @@ class CatBoostCandidate(BaseGBDCandidate):
             # CatBoost's default bootstrap (Bayesian) rejects `subsample`; Bernoulli supports it.
             default_kwargs.setdefault("bootstrap_type", "Bernoulli")
 
-        if self.task_type == TaskType.BINARY_CLASSIFICATION:
-            default_kwargs["loss_function"] = "Logloss"
-            clf = CatBoostClassifier(**default_kwargs)
-        else:
-            default_kwargs["loss_function"] = "MultiClass"
-            clf = CatBoostClassifier(**default_kwargs)
-
         X_arr = np.asarray(X, dtype=np.float32)
         y_arr = self._encode_labels(y)
-        clf.fit(X_arr, y_arr)
+        assert self.classes_ is not None
+        is_binary = self.task_type == TaskType.BINARY_CLASSIFICATION or len(self.classes_) == 2
+        default_kwargs["loss_function"] = "Logloss" if is_binary else "MultiClass"
+        clf = CatBoostClassifier(**default_kwargs)
+        if sample_weight is not None:
+            clf.fit(X_arr, y_arr, sample_weight=np.asarray(sample_weight, dtype=np.float32))
+        else:
+            clf.fit(X_arr, y_arr)
         self.estimator_ = clf
         return self
 
@@ -295,6 +360,11 @@ def create_candidate(
     task_type: TaskType,
     params: dict[str, Any] | None = None,
     random_state: int = 42,
+    device: str = "cpu",
+    *,
+    multiclass_mode: Literal["flat", "factorized"] = "flat",
+    regime_balance_power: float = 0.5,
+    direction_tier_power: float = 1.0,
 ) -> BaseGBDCandidate:
     """Factory creating a unified GBDT candidate wrapper."""
     cls = _CANDIDATE_REGISTRY.get(name)
@@ -302,4 +372,19 @@ def create_candidate(
         raise InvalidDataError(
             f"Unknown candidate model: '{name}'. Supported models: {sorted(_CANDIDATE_REGISTRY.keys())}"
         )
-    return cls(task_type=task_type, params=params, random_state=random_state)
+    if (
+        task_type == TaskType.MULTICLASS_CLASSIFICATION
+        and multiclass_mode == "factorized"
+    ):
+        from quantautoml.models.factorized import FactorizedGBDCandidate
+
+        return FactorizedGBDCandidate(
+            base_name=name,
+            task_type=task_type,
+            params=params,
+            random_state=random_state,
+            device=device,
+            regime_balance_power=regime_balance_power,
+            direction_tier_power=direction_tier_power,
+        )
+    return cls(task_type=task_type, params=params, random_state=random_state, device=device)

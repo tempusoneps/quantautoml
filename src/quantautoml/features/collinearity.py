@@ -7,6 +7,7 @@ from typing import ClassVar
 import dcor
 import numpy as np
 from numpy.typing import NDArray
+from scipy.stats import rankdata
 
 from quantautoml.common.config import FeaturesConfig
 from quantautoml.common.exceptions import FeatureSelectionError, InvalidDataError
@@ -105,12 +106,24 @@ class FastNonlinearCollinearityFilter(BaseFeatureFilter):
             col[~np.isfinite(col)] = np.nan  # +-inf masked like NaN (as in fast_dcor)
             ic[j] = calc_rank_ic(col, target)[0]
 
-        # stable sort on -|IC| -> ties keep original column order
-        order = np.argsort(-np.abs(ic), kind="stable")
+        if ctx.regime_only_features and p > 0:
+            mi_z = np.asarray(
+                [float(ctx.regime_mi_scores.get(nm, 0.0)) for nm in names], dtype=np.float64
+            )
+            r_dir = rankdata(np.abs(ic), method="average") / float(p)
+            r_reg = rankdata(mi_z, method="average") / float(p)
+            priority = np.maximum(r_dir, r_reg)
+            order_list = sorted(
+                range(p), key=lambda j: (-priority[j], -abs(ic[j]), -mi_z[j], j)
+            )
+        else:
+            # stable sort on -|IC| -> ties keep original column order
+            order_list = np.argsort(-np.abs(ic), kind="stable").tolist()
+
         thr = self.cfg.dcor_threshold
         kept: list[int] = []
         dropped: dict[str, str] = {}
-        for j in order.tolist():
+        for j in order_list:
             for k in kept:
                 d = fast_dcor(X[:, j], X[:, k])
                 if d > thr:

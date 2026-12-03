@@ -12,11 +12,45 @@ from pydantic import BaseModel, ConfigDict, Field
 from quantautoml.common.config import ModelsConfig
 from quantautoml.common.exceptions import InvalidDataError
 from quantautoml.common.types import TaskType
-from quantautoml.metrics.ic import calc_ic_sharpe, calc_rank_ic
+from quantautoml.metrics.ic import calc_ic_sharpe, calc_rank_ic, calc_rolling_ic
 from quantautoml.models.candidates import create_candidate
 from quantautoml.models.validation import ExpandingWalkForwardSplitter
 
 optuna.logging.set_verbosity(optuna.logging.WARNING)
+
+_MIN_FOLD_FOR_SUBWINDOWS = 40
+_MIN_SUBWINDOW = 20
+_MAX_SUBWINDOW = 500
+
+
+def fold_subwindow_ics(
+    pred: NDArray[np.float32],
+    y_fold: NDArray[np.float32 | np.int32],
+    *,
+    ic_window: int | None = None,
+) -> list[float]:
+    """Compute non-overlapping sub-window Rank ICs within a fold test block.
+
+    Provides enough observations for stable ``calc_ic_sharpe`` estimation instead of
+    dividing by ``std()`` of only 2-5 fold-level scalars. Scales up to 500 bars on
+    long intraday series (or respects ``ic_window`` clamped to ``n // 4``) to prevent
+    short-window Simpson's Paradox. Falls back to the single fold Rank IC when the
+    fold test block is too short (< 40 rows) or yields fewer than 2 valid windows.
+    """
+    if ic_window is not None and ic_window < 3:
+        raise InvalidDataError(f"ic_window must be >= 3, got {ic_window}")
+    n = len(y_fold)
+    if n >= _MIN_FOLD_FOR_SUBWINDOWS:
+        if ic_window is not None:
+            sub_w = min(ic_window, max(_MIN_SUBWINDOW, n // 4))
+        else:
+            sub_w = max(_MIN_SUBWINDOW, min(_MAX_SUBWINDOW, n // 4))
+        if n // sub_w >= 2:
+            roll = calc_rolling_ic(pred, y_fold, window=sub_w)
+            valid = roll[~np.isnan(roll)]
+            if valid.size >= 2:
+                return [float(v) for v in valid]
+    return [float(calc_rank_ic(pred, y_fold)[0])]
 
 
 class TrialScore(BaseModel):
@@ -44,24 +78,42 @@ class TournamentResult(BaseModel):
     fold_test_lens: list[int] = Field(default_factory=list)
 
 
-def _sample_params(trial: optuna.Trial, model_name: str) -> dict[str, Any]:
-    """Sample hyperparameters using Optuna trial suggestions."""
+def adaptive_leaf_bounds(n_samples: int) -> tuple[int, int]:
+    """Sample-size-aware LightGBM ``min_child_samples`` bounds (prevents tiny overfit leaves)."""
+    lo = max(10, n_samples // 1000)
+    hi = max(30, min(300, n_samples // 200))
+    return (lo, max(lo, hi))
+
+
+def adaptive_child_weight_bounds(n_samples: int) -> tuple[int, int]:
+    """Sample-size-aware XGBoost ``min_child_weight`` bounds."""
+    lo = max(2, n_samples // 5000)
+    hi = max(15, min(60, n_samples // 1000))
+    return (lo, max(lo, hi))
+
+
+def _sample_params(trial: optuna.Trial, model_name: str, n_samples: int = 1000) -> dict[str, Any]:
+    """Sample balanced, regularized hyperparameters using Optuna trial suggestions."""
     if model_name == "lightgbm":
+        leaf_lo, leaf_hi = adaptive_leaf_bounds(n_samples)
         return {
-            "n_estimators": trial.suggest_categorical("n_estimators", [30, 50, 100, 150]),
-            "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.1, log=True),
-            "num_leaves": trial.suggest_int("num_leaves", 15, 63),
-            "max_depth": trial.suggest_categorical("max_depth", [-1, 4, 6, 8]),
+            "n_estimators": trial.suggest_categorical("n_estimators", [50, 100, 150, 250]),
+            "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.08, log=True),
+            "num_leaves": trial.suggest_int("num_leaves", 7, 47),
+            "max_depth": trial.suggest_int("max_depth", 3, 7),
+            "min_child_samples": trial.suggest_int("min_child_samples", leaf_lo, leaf_hi),
             "subsample": trial.suggest_float("subsample", 0.7, 1.0),
             "colsample_bytree": trial.suggest_float("colsample_bytree", 0.7, 1.0),
             "reg_alpha": trial.suggest_float("reg_alpha", 1e-3, 10.0, log=True),
             "reg_lambda": trial.suggest_float("reg_lambda", 1e-3, 10.0, log=True),
         }
     if model_name == "xgboost":
+        cw_lo, cw_hi = adaptive_child_weight_bounds(n_samples)
         return {
-            "n_estimators": trial.suggest_categorical("n_estimators", [30, 50, 100, 150]),
-            "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.1, log=True),
-            "max_depth": trial.suggest_int("max_depth", 3, 8),
+            "n_estimators": trial.suggest_categorical("n_estimators", [50, 100, 150, 250]),
+            "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.08, log=True),
+            "max_depth": trial.suggest_int("max_depth", 3, 7),
+            "min_child_weight": trial.suggest_int("min_child_weight", cw_lo, cw_hi),
             "subsample": trial.suggest_float("subsample", 0.7, 1.0),
             "colsample_bytree": trial.suggest_float("colsample_bytree", 0.7, 1.0),
             "reg_alpha": trial.suggest_float("reg_alpha", 1e-3, 10.0, log=True),
@@ -69,10 +121,10 @@ def _sample_params(trial: optuna.Trial, model_name: str) -> dict[str, Any]:
         }
     if model_name == "catboost":
         return {
-            "n_estimators": trial.suggest_categorical("n_estimators", [30, 50, 100, 150]),
-            "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.1, log=True),
-            "depth": trial.suggest_int("depth", 4, 8),
-            "l2_leaf_reg": trial.suggest_float("l2_leaf_reg", 1.0, 10.0, log=True),
+            "n_estimators": trial.suggest_categorical("n_estimators", [50, 100, 150, 250]),
+            "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.08, log=True),
+            "depth": trial.suggest_int("depth", 3, 7),
+            "l2_leaf_reg": trial.suggest_float("l2_leaf_reg", 2.0, 20.0, log=True),
             "subsample": trial.suggest_float("subsample", 0.7, 1.0),
         }
     raise InvalidDataError(f"Unsupported model for sampling: '{model_name}'")
@@ -129,9 +181,10 @@ class ModelTournament:
 
             def objective(trial: optuna.Trial) -> float:
                 nonlocal global_trial_id
-                params = _sample_params(trial, model_name)
+                params = _sample_params(trial, model_name, n_samples=n_samples)
 
                 fold_ics: list[float] = []
+                sub_ics: list[float] = []
                 oof_preds_list: list[float] = []
 
                 for train_idx, test_idx in folds:
@@ -140,6 +193,10 @@ class ModelTournament:
                         task_type=self.task_type,
                         params=params,
                         random_state=self.cfg.random_state,
+                        device=self.cfg.device,
+                        multiclass_mode=self.cfg.multiclass_mode,
+                        regime_balance_power=self.cfg.regime_balance_power,
+                        direction_tier_power=self.cfg.direction_tier_power,
                     )
                     candidate.fit(X[train_idx], y[train_idx])
                     pred = candidate.predict(X[test_idx])
@@ -147,9 +204,12 @@ class ModelTournament:
 
                     ic = calc_rank_ic(pred, y[test_idx])[0]
                     fold_ics.append(float(ic))
+                    sub_ics.extend(
+                        fold_subwindow_ics(pred, y[test_idx], ic_window=self.cfg.ic_window)
+                    )
 
                 mean_ic = float(np.mean(fold_ics))
-                sharpe = float(calc_ic_sharpe(np.array(fold_ics, dtype=np.float64)))
+                sharpe = float(calc_ic_sharpe(np.array(sub_ics, dtype=np.float64)))
 
                 score = TrialScore(
                     trial_id=global_trial_id,

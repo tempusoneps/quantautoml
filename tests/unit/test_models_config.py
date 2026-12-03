@@ -34,7 +34,7 @@ def test_models_section_parses_defaults(write_toml, valid_toml: str) -> None:
     assert cfg.models.diversity_threshold == 0.88
     assert cfg.models.marginal_gain_threshold == 0.015
     assert cfg.models.wf_consistency_threshold == 0.60
-    assert cfg.models.complexity_penalty == 0.05
+    assert cfg.models.complexity_penalty == 0.25
     assert cfg.models.random_state == 42
     assert cfg.models.enabled_models == ["lightgbm", "xgboost", "catboost"]
 
@@ -69,3 +69,23 @@ def test_invalid_enabled_models_rejected() -> None:
 
     with pytest.raises(pydantic.ValidationError):
         ModelsConfig(enabled_models=[])
+
+
+def test_models_config_ic_window_default_and_custom(write_toml, valid_toml: str) -> None:
+    assert ModelsConfig().ic_window is None
+    assert ModelsConfig(ic_window=500).ic_window == 500
+    cfg = load_config(write_toml(valid_toml + "\n[models]\nic_window = 250\n"))
+    assert cfg.models is not None and cfg.models.ic_window == 250
+
+
+@pytest.mark.parametrize("w", [19, 0, -5])
+def test_models_config_ic_window_below_20_rejected(w: int) -> None:
+    with pytest.raises(pydantic.ValidationError):
+        ModelsConfig(ic_window=w)
+
+
+def test_models_config_refit_on_train_cal_default_and_toml(write_toml, valid_toml: str) -> None:
+    assert ModelsConfig().refit_on_train_cal is False
+    assert ModelsConfig(refit_on_train_cal=True).refit_on_train_cal is True
+    cfg = load_config(write_toml(valid_toml + "\n[models]\nrefit_on_train_cal = true\n"))
+    assert cfg.models is not None and cfg.models.refit_on_train_cal is True

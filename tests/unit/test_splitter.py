@@ -63,6 +63,30 @@ def test_static_split_boundaries_with_purge() -> None:
     assert res.oof_folds is None
 
 
+def test_static_split_custom_ratios_with_purge() -> None:
+    splitter = AdaptiveTimeSeriesSplitter(static_ratios=(75, 5, 5, 5, 10))
+    res = splitter.split(make_dataset(10_000), horizon_h=5)
+    got = {
+        name: (seg.index[0], seg.index[-1] + 1)
+        for name, seg in [("train", res.train), ("cal_a", res.cal_a), ("cal_b", res.cal_b),
+                          ("val", res.val), ("oos", res.oos)]
+    }
+    assert got == {
+        "train": (0, 7500), "cal_a": (7505, 8000), "cal_b": (8005, 8500),
+        "val": (8505, 9000), "oos": (9005, 10000),
+    }
+    assert res.oof_folds is None
+
+
+@pytest.mark.parametrize(
+    "bad_ratios",
+    [(70, 5, 5, 5, 10), (75, 5, 5, 10), (80, 0, 5, 5, 10), (80, -5, 10, 5, 10)],
+)
+def test_static_split_invalid_ratios_rejected(bad_ratios: tuple[int, ...]) -> None:
+    with pytest.raises(InvalidDataError):
+        AdaptiveTimeSeriesSplitter(static_ratios=bad_ratios)  # type: ignore[arg-type]
+
+
 def test_oof_split_boundaries_and_folds() -> None:
     res = SPLITTER.split(make_dataset(1_000), horizon_h=5)
     assert (res.train.index[0], res.train.index[-1] + 1) == (0, 800)

@@ -4,10 +4,29 @@ from __future__ import annotations
 
 import math
 import tomllib
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+def parse_iso_bound(value: str, *, end_of_day: bool = False) -> datetime:
+    """Parse an ISO-8601 date or datetime string into a UTC-aware ``datetime``.
+
+    A date-only string (``YYYY-MM-DD``) becomes ``00:00:00+00:00`` when ``end_of_day=False``
+    or ``23:59:59.999999+00:00`` when ``end_of_day=True``. Naive datetimes are assumed UTC.
+    """
+    s = value.strip()
+    if not s:
+        raise ValueError("date bound must not be empty")
+    is_date_only = len(s) == 10 and "T" not in s and "t" not in s and " " not in s
+    dt = datetime.fromisoformat(s)
+    if is_date_only and end_of_day:
+        dt = dt.replace(hour=23, minute=59, second=59, microsecond=999_999)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 class _Strict(BaseModel):
@@ -19,6 +38,16 @@ class DataConfig(_Strict):
     labels_path: Path | None = None
     timestamp_col: str = "timestamp"
     min_match_ratio: float = Field(default=0.95, gt=0.0, le=1.0)
+    date_from: str | None = None
+    date_to: str | None = None
+
+    @model_validator(mode="after")
+    def _validate_date_range(self) -> Self:
+        start = parse_iso_bound(self.date_from, end_of_day=False) if self.date_from is not None else None
+        end = parse_iso_bound(self.date_to, end_of_day=True) if self.date_to is not None else None
+        if start is not None and end is not None and start > end:
+            raise ValueError(f"data.date_from ({self.date_from!r}) must be <= data.date_to ({self.date_to!r})")
+        return self
 
 
 class LabelsConfig(_Strict):
@@ -44,6 +73,18 @@ class LabelsConfig(_Strict):
 
 class SplitConfig(_Strict):
     horizon_h: int = Field(ge=1)
+    static_ratios: tuple[int, int, int, int, int] = (60, 10, 10, 10, 10)
+
+    @field_validator("static_ratios")
+    @classmethod
+    def _static_ratios_valid(
+        cls, v: tuple[int, int, int, int, int]
+    ) -> tuple[int, int, int, int, int]:
+        if any(r <= 0 for r in v):
+            raise ValueError("split.static_ratios entries must all be > 0")
+        if sum(v) != 100:
+            raise ValueError(f"split.static_ratios must sum to 100, got {sum(v)}")
+        return v
 
 
 class FeaturesConfig(_Strict):
@@ -58,13 +99,19 @@ class FeaturesConfig(_Strict):
     dcor_threshold: float = Field(default=0.85, gt=0.0, le=1.0)
     cluster_distance: float = Field(default=0.30, gt=0.0, lt=1.0)
     max_nan_ratio: float = Field(default=0.6, gt=0.0, le=1.0)
-    min_unique_ratio: float = Field(default=0.01, ge=0.0, le=1.0)
+    min_unique_ratio: float = Field(default=0.0, ge=0.0, le=1.0)
+    max_top_freq_ratio: float = Field(default=0.995, gt=0.0, le=1.0)
     min_cv: float = Field(default=1e-6, ge=0.0)
-    max_peak_var_ratio: float = Field(default=50.0, gt=0.0)
+    max_peak_var_ratio: float | None = Field(default=None, gt=0.0)
+    max_temporal_drift: float | None = Field(default=1.5, gt=0.0)
+    max_lag1_autocorr: float = Field(default=0.995, gt=0.0, lt=1.0)
+    stationarity_blocks: int = Field(default=4, ge=2)
     max_features: int = Field(default=30, ge=1)
     monotonic_tolerance: float = Field(default=0.05, ge=0.0)
     mi_floor: float = Field(default=0.0, ge=0.0)
     synergy_delta: float = Field(default=0.01, ge=0.0)
+    regime_max_features: int = Field(default=8, ge=0)
+    regime_mi_ir_min: float = Field(default=0.5, ge=0.0)
 
     @model_validator(mode="after")
     def _target_in_horizons(self) -> Self:
@@ -83,9 +130,15 @@ class ModelsConfig(_Strict):
     diversity_threshold: float = Field(default=0.88, gt=0.0, le=1.0)
     marginal_gain_threshold: float = Field(default=0.015, ge=0.0)
     wf_consistency_threshold: float = Field(default=0.60, gt=0.0, le=1.0)
-    complexity_penalty: float = Field(default=0.05, ge=0.0)
+    complexity_penalty: float = Field(default=0.25, ge=0.0)
+    ic_window: int | None = Field(default=None, ge=20)
     random_state: int = Field(default=42)
+    device: Literal["auto", "cpu", "cuda"] = "auto"
+    refit_on_train_cal: bool = False
     enabled_models: list[str] = Field(default_factory=lambda: ["lightgbm", "xgboost", "catboost"])
+    multiclass_mode: Literal["flat", "factorized"] = "factorized"
+    regime_balance_power: float = Field(default=0.5, ge=0.0, le=1.0)
+    direction_tier_power: float = Field(default=1.0, ge=0.0, le=2.0)
 
     @field_validator("enabled_models")
     @classmethod
@@ -103,10 +156,14 @@ class EnsembleConfig(_Strict):
     max_weight: float = Field(default=0.60, gt=0.0, le=1.0)
     n_bootstrap: int = Field(default=200, ge=10)
     bootstrap_sample_ratio: float = Field(default=0.80, gt=0.0, le=1.0)
+    bootstrap_block_size: int = Field(default=20, ge=1)
     shrinkage_factor: float = Field(default=0.10, ge=0.0, le=1.0)
     hurdle_ratio: float = Field(default=0.05, ge=0.0)
     max_ece_threshold: float = Field(default=0.05, gt=0.0, le=1.0)
+    ic_window: int | None = Field(default=None, ge=20)
     random_state: int = Field(default=42)
+    tune_class_multipliers: bool = True
+    max_accuracy_drop: float = Field(default=0.02, ge=0.0, le=0.20)
 
     @model_validator(mode="after")
     def _weights_consistency(self) -> Self:
@@ -125,10 +182,15 @@ class PackagingConfig(_Strict):
 
 class BacktestConfig(_Strict):
     price_col: str = "Close"
+    open_col: str = "Open"
+    execution_price: Literal["close", "next_open"] = "close"
     fee_bps: float = Field(default=4.0, ge=0.0)
     slippage_bps: float = Field(default=1.0, ge=0.0)
     top_pct: float = Field(default=0.20, gt=0.0, lt=0.5)
     exit_pct: float = Field(default=0.30, gt=0.0, lt=0.5)
+    signal_ema_span: int = Field(default=1, ge=1)
+    min_hold_bars: int = Field(default=0, ge=0)
+    eod_flat_time: str | None = None
     rank_window: int = Field(default=2000, ge=20)
     ic_window: int = Field(default=500, ge=20)
     min_rank_ic: float = 0.035
@@ -137,6 +199,19 @@ class BacktestConfig(_Strict):
     max_mdd: float = Field(default=0.18, gt=0.0)
     downside_quantile: float = Field(default=0.20, gt=0.0, lt=0.5)
     min_downside_ic: float = 0.0
+
+    @field_validator("eod_flat_time")
+    @classmethod
+    def _validate_eod_flat_time(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        s = v.strip()
+        if len(s) != 5 or s[2] != ":" or not (s[:2].isdigit() and s[3:].isdigit()):
+            raise ValueError("backtest.eod_flat_time must be in 'HH:MM' format (e.g. '14:25')")
+        hh, mm = int(s[:2]), int(s[3:])
+        if not (0 <= hh <= 23 and 0 <= mm <= 59):
+            raise ValueError("backtest.eod_flat_time must be a valid 24h time in 00:00..23:59")
+        return s
 
     @model_validator(mode="after")
     def _exit_not_tighter_than_entry(self) -> Self:
@@ -154,6 +229,7 @@ class RealWorldConfig(_Strict):
     trade_on_close: bool = False
     out_html: str | None = None
     out_trades_csv: str | None = None
+    out_returns_curve: str | None = None
     ohlcv_open_col: str = "Open"
     ohlcv_high_col: str = "High"
     ohlcv_low_col: str = "Low"
@@ -191,6 +267,98 @@ class RealWorldConfig(_Strict):
         return v
 
 
+_ALLOWED_EXECUTION_POLICIES = {
+    "risk_adjusted_ev",
+    "cost_aware_deadzone",
+    "neutral_cross",
+    "continuous_vol_target",
+}
+
+
+class ExecutionConfig(_Strict):
+    enabled: bool = True
+    mode: Literal["select", "fixed"] = "select"
+    candidates: list[str] = Field(
+        default_factory=lambda: [
+            "risk_adjusted_ev",
+            "cost_aware_deadzone",
+            "neutral_cross",
+            "continuous_vol_target",
+        ]
+    )
+    edge_horizon: int = Field(default=21, ge=1)
+    execution_price: Literal["close", "next_open"] = "next_open"
+    cost_multiplier_grid: list[float] = Field(default_factory=lambda: [1.5, 2.5, 3.5])
+    rebalance_delta_grid: list[float] = Field(default_factory=lambda: [0.20, 0.35, 0.50])
+    enter_pct_grid: list[float] = Field(default_factory=lambda: [0.10, 0.15, 0.20])
+    exit_pct_grid: list[float] = Field(default_factory=lambda: [0.30, 0.40, 0.50, 0.55])
+    ev_z_enter_grid: list[float] = Field(default_factory=lambda: [0.03, 0.06, 0.10, 0.15])
+    ev_z_exit_grid: list[float] = Field(default_factory=lambda: [0.0, 0.02, 0.05])
+    session_bar_minutes: int = Field(default=5, ge=1)
+    rank_window: int = Field(default=500, ge=20)
+    vol_target_annual: float | None = Field(default=0.15, gt=0.0)
+    vol_lookback: int = Field(default=42, ge=5)
+    min_confidence: float = Field(default=0.0, ge=0.0, lt=1.0)
+    min_trades_per_segment: int = Field(default=20, ge=1)
+    max_mdd_penalty_threshold: float = Field(default=0.18, gt=0.0)
+    mdd_penalty_weight: float = Field(default=5.0, ge=0.0)
+    complexity_penalty: float = Field(default=0.05, ge=0.0)
+    hurdle_ratio: float = Field(default=0.05, ge=0.0)
+
+    @field_validator("candidates")
+    @classmethod
+    def _validate_candidates(cls, v: list[str]) -> list[str]:
+        if not v:
+            raise ValueError("execution.candidates cannot be empty")
+        for name in v:
+            if name not in _ALLOWED_EXECUTION_POLICIES:
+                raise ValueError(
+                    f"Unknown execution policy '{name}', must be one of {_ALLOWED_EXECUTION_POLICIES}"
+                )
+        return v
+
+    @field_validator("cost_multiplier_grid", "ev_z_enter_grid")
+    @classmethod
+    def _validate_positive_grid(cls, v: list[float]) -> list[float]:
+        if not v:
+            raise ValueError("grid must not be empty")
+        if any(not math.isfinite(x) or x <= 0.0 for x in v):
+            raise ValueError("grid values must be finite and > 0")
+        return v
+
+    @field_validator("ev_z_exit_grid")
+    @classmethod
+    def _validate_nonneg_grid(cls, v: list[float]) -> list[float]:
+        if not v:
+            raise ValueError("ev_z_exit_grid must not be empty")
+        if any(not math.isfinite(x) or x < 0.0 for x in v):
+            raise ValueError("ev_z_exit_grid values must be finite and >= 0")
+        return v
+
+    @field_validator("rebalance_delta_grid")
+    @classmethod
+    def _validate_rebalance_grid(cls, v: list[float]) -> list[float]:
+        if not v:
+            raise ValueError("rebalance_delta_grid must not be empty")
+        if any(not math.isfinite(x) or x < 0.0 or x > 2.0 for x in v):
+            raise ValueError("rebalance_delta_grid values must be in [0, 2]")
+        return v
+
+    @field_validator("enter_pct_grid")
+    @classmethod
+    def _validate_enter_pct_grid(cls, v: list[float]) -> list[float]:
+        if not v or any(not (0.0 < x < 0.5) for x in v):
+            raise ValueError("enter_pct_grid values must be in (0, 0.5)")
+        return v
+
+    @field_validator("exit_pct_grid")
+    @classmethod
+    def _validate_exit_pct_grid(cls, v: list[float]) -> list[float]:
+        if not v or any(not (0.0 < x <= 0.85) for x in v):
+            raise ValueError("exit_pct_grid values must be in (0, 0.85]")
+        return v
+
+
 class PipelineConfig(_Strict):
     data: DataConfig
     labels: LabelsConfig = LabelsConfig()
@@ -199,6 +367,7 @@ class PipelineConfig(_Strict):
     models: ModelsConfig | None = None
     ensemble: EnsembleConfig | None = None
     packaging: PackagingConfig | None = None
+    execution: ExecutionConfig | None = None
     backtest: BacktestConfig | None = None
     realworld: RealWorldConfig | None = None
 

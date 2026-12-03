@@ -59,3 +59,7 @@ class SchemaMismatchError(PackagingError):
 
 class BacktestError(QuantAutoMLError):
     """Out-of-sample backtest cannot be run on the supplied data."""
+
+
+class ExecutionError(QuantAutoMLError):
+    """Predict-to-order execution policy fitting, selection, or generation failed."""

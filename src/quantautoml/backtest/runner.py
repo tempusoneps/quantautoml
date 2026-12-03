@@ -9,6 +9,7 @@ import json
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -21,6 +22,7 @@ from quantautoml.backtest.realworld_runner import RealWorldBacktestRunner, RealW
 from quantautoml.common.config import BacktestConfig, RealWorldConfig
 from quantautoml.common.exceptions import BacktestError, DataLeakageError
 from quantautoml.common.types import Segment
+from quantautoml.metrics.classification import ClassificationMetrics, calc_classification_metrics
 from quantautoml.packaging.predictor_loader import load_predictor
 from quantautoml.packaging.schema import FeatureSchemaContract
 
@@ -44,6 +46,7 @@ class OOSBacktestRunner:
         latency_budget_ms: float = 5.0,
         ohlcv_df: pd.DataFrame | None = None,
         realworld_cfg: RealWorldConfig | None = None,
+        positions_override: NDArray[np.float64] | None = None,
     ) -> tuple[OOSMetrics, RealWorldMetrics | None]:
         cfg = self.cfg
         for seg in other_segments:
@@ -54,7 +57,12 @@ class OOSBacktestRunner:
         n = len(oos.X)
         if n < cfg.rank_window + 2:
             raise BacktestError(f"OOS has {n} bars, need >= rank_window + 2 = {cfg.rank_window + 2}")
-        close = self._close(oos.X, feature_names)
+        close = self._price_series(oos.X, feature_names, cfg.price_col)
+        open_px = (
+            self._price_series(oos.X, feature_names, cfg.open_col)
+            if cfg.execution_price == "next_open"
+            else None
+        )
         schema = FeatureSchemaContract.from_json(
             (Path(bundle_dir) / "features_schema.json").read_text(encoding="utf-8")
         )
@@ -63,24 +71,42 @@ class OOSBacktestRunner:
         predictor = load_predictor(Path(bundle_dir) / "predictor.py").Predictor(bundle_dir)
         scores = np.asarray(predictor.predict(oos.X), dtype=np.float32)
         latency_ms = _latency_ms(predictor, oos.X[:1], latency_repeats)
+        cls_metrics = _compute_classification_metrics(predictor, Path(bundle_dir), oos.X, oos.y)
 
-        # Position decided at bar t earns the return from t to t+1; the last bar has none.
-        market = close[1:] / close[:-1] - 1.0
-        positions = HysteresisBuffer(cfg.top_pct, cfg.exit_pct, cfg.rank_window).positions(scores)
-        pos = positions[:-1]
-        friction = FrictionCostModel(cfg.fee_bps, cfg.slippage_bps)
-        gross = pos * market
-        metrics = evaluate_oos_performance(
-            scores=scores[:-1], y=oos.y[:-1], gross_returns=gross,
-            net_returns=friction.net_returns(gross, pos), turnover=friction.turnover(pos),
-            market_returns=market, periods_per_year=_periods_per_year(oos.timestamps),
-            latency_ms=latency_ms, cfg=cfg, latency_budget_ms=latency_budget_ms,
+        if positions_override is not None:
+            positions = np.asarray(positions_override, dtype=np.float64)
+            if positions.shape != (n,):
+                raise BacktestError(
+                    f"positions_override length ({positions.size}) != OOS length ({n})"
+                )
+        else:
+            positions = HysteresisBuffer(
+                cfg.top_pct,
+                cfg.exit_pct,
+                cfg.rank_window,
+                signal_ema_span=cfg.signal_ema_span,
+                min_hold_bars=cfg.min_hold_bars,
+                eod_flat_time=cfg.eod_flat_time,
+            ).positions(scores, timestamps=oos.timestamps)
+        metrics, periods_per_year, n_gaps = evaluate_segment_execution(
+            scores=scores,
+            positions=positions,
+            y=oos.y,
+            timestamps=oos.timestamps,
+            close_px=close,
+            open_px=open_px,
+            execution_price=cfg.execution_price,
+            cfg=cfg,
+            latency_ms=latency_ms,
+            latency_budget_ms=latency_budget_ms,
         )
+        if cls_metrics is not None:
+            metrics = metrics.model_copy(update={"classification_metrics": cls_metrics})
         if out_path is not None:
             report = metrics.model_dump()
             report |= {
-                "periods_per_year": _periods_per_year(oos.timestamps),
-                "n_overnight_gaps": _count_gaps(oos.timestamps),
+                "periods_per_year": periods_per_year,
+                "n_overnight_gaps": n_gaps,
                 "config": cfg.model_dump(),
             }
             Path(out_path).write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -95,14 +121,85 @@ class OOSBacktestRunner:
             )
         return metrics, rw_metrics
 
-    def _close(self, X: NDArray[np.float32], feature_names: Sequence[str]) -> NDArray[np.float64]:
-        col = self.cfg.price_col
+    @staticmethod
+    def _price_series(
+        X: NDArray[np.float32], feature_names: Sequence[str], col: str
+    ) -> NDArray[np.float64]:
         if col not in feature_names:
             raise BacktestError(f"price column '{col}' not found in feature names")
-        close = X[:, list(feature_names).index(col)].astype(np.float64)
-        if not (np.isfinite(close).all() and (close > 0).all()):
+        px = X[:, list(feature_names).index(col)].astype(np.float64)
+        if not (np.isfinite(px).all() and (px > 0).all()):
             raise BacktestError(f"price column '{col}' must be finite and > 0 on every OOS bar")
-        return close
+        return px
+
+
+def evaluate_segment_execution(
+    *,
+    scores: NDArray[np.float32],
+    positions: NDArray[np.float64],
+    y: NDArray[np.int32],
+    timestamps: NDArray[np.datetime64],
+    close_px: NDArray[np.float64],
+    open_px: NDArray[np.float64] | None,
+    execution_price: Literal["close", "next_open"],
+    cfg: BacktestConfig,
+    latency_ms: float | None = None,
+    latency_budget_ms: float = 5.0,
+) -> tuple[OOSMetrics, float, int]:
+    """Shared execution return-alignment and metric evaluation for Tier 1 and diagnostics."""
+    if execution_price == "next_open":
+        if open_px is None:
+            raise BacktestError(f"open price series required for execution_price='next_open'")
+        market = open_px[2:] / open_px[1:-1] - 1.0
+        pos = positions[:-2]
+        eval_scores, eval_y, eval_ts = scores[:-2], y[:-2], timestamps[:-2]
+    else:
+        market = close_px[1:] / close_px[:-1] - 1.0
+        pos = positions[:-1]
+        eval_scores, eval_y, eval_ts = scores[:-1], y[:-1], timestamps[:-1]
+    periods_per_year = _periods_per_year(timestamps)
+    n_gaps = _count_gaps(timestamps)
+    friction = FrictionCostModel(cfg.fee_bps, cfg.slippage_bps)
+    gross = pos * market
+    metrics = evaluate_oos_performance(
+        scores=eval_scores,
+        y=eval_y,
+        gross_returns=gross,
+        net_returns=friction.net_returns(gross, pos),
+        turnover=friction.turnover(pos),
+        market_returns=market,
+        periods_per_year=periods_per_year,
+        latency_ms=latency_ms,
+        cfg=cfg,
+        latency_budget_ms=latency_budget_ms,
+        timestamps=eval_ts,
+    )
+    return metrics, periods_per_year, n_gaps
+
+
+def _compute_classification_metrics(
+    predictor: object,
+    bundle_dir: Path,
+    X: NDArray[np.float32],
+    y: NDArray[np.int32],
+) -> ClassificationMetrics | None:
+    """Compute OOS label-prediction metrics when the bundle predictor exposes predict_proba."""
+    predict_proba = getattr(predictor, "predict_proba", None)
+    if predict_proba is None:
+        return None
+    meta_path = bundle_dir / "ensemble_meta.json"
+    classes = None
+    class_multipliers = None
+    if meta_path.is_file():
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        classes = meta.get("classes")
+        raw_mults = meta.get("class_multipliers")
+        if isinstance(raw_mults, list) and raw_mults:
+            class_multipliers = raw_mults
+    proba = np.asarray(predict_proba(X), dtype=np.float32)
+    return calc_classification_metrics(
+        y, proba, classes=classes, class_multipliers=class_multipliers
+    )
 
 
 def _latency_ms(predictor: object, row: NDArray[np.float32], repeats: int) -> float:
