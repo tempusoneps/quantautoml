@@ -35,14 +35,22 @@ class StreamingOrderEngine:
         turnover_controller: NoTradeBandController,
         risk_overlays: Sequence[BaseRiskOverlay] = (),
         session_flat_time: str | None = None,
+        session_bar_minutes: int = 5,
     ) -> None:
         self._edge = edge_estimator
         self._policy = deepcopy(policy)
         self._turnover = deepcopy(turnover_controller)
         self._overlays = [deepcopy(ov) for ov in risk_overlays]
         self._flat_minutes = _parse_hhmm(session_flat_time)
+        self._bar_minutes = max(int(session_bar_minutes), 1)
         self._prev_weight: float = 0.0
         self.reset()
+
+    def _tau_rem(self, minute_of_day: int | None) -> float:
+        if self._flat_minutes is None or minute_of_day is None:
+            return 1.0
+        b_rem = max(0.0, float(self._flat_minutes - minute_of_day) / float(self._bar_minutes))
+        return min(1.0, b_rem / float(self._edge.horizon))
 
     def reset(self) -> None:
         self._policy.reset()
@@ -60,8 +68,16 @@ class StreamingOrderEngine:
         close_t: float,
         cost_bps: float,
         minute_of_day: int | None = None,
+        std_t: float = 0.0,
     ) -> float:
-        raw_w = self._policy.step(score_t=score_t, edge_bps_t=edge_t, cost_bps=cost_bps)
+        tau_rem = self._tau_rem(minute_of_day)
+        raw_w = self._policy.step(
+            score_t=score_t,
+            edge_bps_t=edge_t,
+            cost_bps=cost_bps,
+            std_bps_t=std_t,
+            tau_rem=tau_rem,
+        )
         adj_w = raw_w
         for ov in self._overlays:
             adj_w = ov.step(
@@ -92,6 +108,7 @@ class StreamingOrderEngine:
         timestamp_t: np.datetime64 | None = None,
     ) -> float:
         edge_t = self._edge.step(proba_t)
+        std_t = self._edge.step_std(proba_t)
         conf_t = float(entropy_confidence(proba_t)[0])
         mod: int | None = None
         if timestamp_t is not None and self._flat_minutes is not None:
@@ -103,6 +120,7 @@ class StreamingOrderEngine:
             close_t=close_t,
             cost_bps=cost_bps,
             minute_of_day=mod,
+            std_t=std_t,
         )
 
 
@@ -117,12 +135,14 @@ class ComposedOrderEngine:
         turnover_controller: NoTradeBandController | None = None,
         risk_overlays: Sequence[BaseRiskOverlay] = (),
         session_flat_time: str | None = None,
+        session_bar_minutes: int = 5,
     ) -> None:
         self.edge_estimator = edge_estimator
         self.policy = policy
         self.turnover_controller = turnover_controller or NoTradeBandController(delta=0.0)
         self.risk_overlays = tuple(risk_overlays)
         self.session_flat_time = session_flat_time
+        self.session_bar_minutes = max(int(session_bar_minutes), 1)
 
     def create_stream(self) -> StreamingOrderEngine:
         return StreamingOrderEngine(
@@ -131,10 +151,12 @@ class ComposedOrderEngine:
             turnover_controller=self.turnover_controller,
             risk_overlays=self.risk_overlays,
             session_flat_time=self.session_flat_time,
+            session_bar_minutes=self.session_bar_minutes,
         )
 
     def generate_batch(self, ctx: ExecutionContext) -> OrderPlan:
         edge_bps = self.edge_estimator.transform(ctx.proba)
+        std_bps = self.edge_estimator.transform_std(ctx.proba)
         conf = entropy_confidence(ctx.proba)
         stream = self.create_stream()
         n = len(ctx.close_px)
@@ -152,6 +174,7 @@ class ComposedOrderEngine:
                 close_t=float(ctx.close_px[t]),
                 cost_bps=ctx.cost_bps,
                 minute_of_day=None if mods is None else int(mods[t]),
+                std_t=float(std_bps[t]),
             )
         return OrderPlan(
             target_weights=weights,

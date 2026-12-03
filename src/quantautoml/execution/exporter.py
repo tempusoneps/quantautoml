@@ -13,6 +13,7 @@ from quantautoml.execution.policies import (
     ContinuousConvictionPolicy,
     CostAwareDeadzonePolicy,
     NeutralCrossHysteresisPolicy,
+    RiskAdjustedEVPolicy,
 )
 from quantautoml.execution.risk import (
     BaseRiskOverlay,
@@ -26,13 +27,19 @@ _TEMPLATE_PATH = Path(__file__).parent / "templates" / "order_engine_template.py
 
 def build_engine_from_artifact(artifact: PolicyArtifact) -> ComposedOrderEngine:
     """Reconstruct an exact ComposedOrderEngine from a frozen PolicyArtifact."""
-    edge_est = ExpectedReturnEdge.from_means(
+    edge_est = ExpectedReturnEdge.from_moments(
         artifact.class_means_bps,
+        artifact.class_vars_bps2 or None,
         horizon=artifact.edge_horizon,
     )
     p = artifact.policy_params
     policy: BaseOrderPolicy
-    if artifact.policy_name == "cost_aware_deadzone":
+    if artifact.policy_name == "risk_adjusted_ev":
+        policy = RiskAdjustedEVPolicy(
+            z_enter=float(p["z_enter"]),  # type: ignore[arg-type]
+            z_exit=float(p.get("z_exit", 0.0)),  # type: ignore[arg-type]
+        )
+    elif artifact.policy_name == "cost_aware_deadzone":
         policy = CostAwareDeadzonePolicy(
             cost_multiplier=float(p["cost_multiplier"]),  # type: ignore[arg-type]
             exit_multiplier=float(p.get("exit_multiplier", 0.0)),  # type: ignore[arg-type]
@@ -69,6 +76,7 @@ def build_engine_from_artifact(artifact: PolicyArtifact) -> ComposedOrderEngine:
         turnover_controller=NoTradeBandController(delta=artifact.rebalance_delta),
         risk_overlays=overlays,
         session_flat_time=artifact.session_flat_time,
+        session_bar_minutes=artifact.session_bar_minutes,
     )
 
 

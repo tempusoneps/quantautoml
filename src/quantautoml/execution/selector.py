@@ -24,6 +24,7 @@ from quantautoml.execution.policies import (
     ContinuousConvictionPolicy,
     CostAwareDeadzonePolicy,
     NeutralCrossHysteresisPolicy,
+    RiskAdjustedEVPolicy,
 )
 from quantautoml.execution.risk import (
     BaseRiskOverlay,
@@ -224,6 +225,7 @@ class PolicySelector:
             policy_name=chosen.policy_name,
             classes=[float(c) for c in val_ctx.classes],
             class_means_bps=[float(x) for x in edge_est.class_means_bps],
+            class_vars_bps2=[float(v) for v in edge_est.class_vars_bps2],
             edge_horizon=self.cfg.edge_horizon,
             policy_params=dict(chosen.policy_params),
             rebalance_delta=chosen.rebalance_delta,
@@ -233,6 +235,7 @@ class PolicySelector:
             min_confidence=self.cfg.min_confidence,
             execution_price=self.cfg.execution_price,
             session_flat_time=self.session_flat_time,
+            session_bar_minutes=self.cfg.session_bar_minutes,
             fitted_on_segments=[name for name, _, _ in cal_contexts],
             selected_on_segment=val_name,
         )
@@ -247,6 +250,14 @@ class PolicySelector:
     def _build_candidates(self) -> list[tuple[BaseOrderPolicy, float]]:
         specs: list[tuple[BaseOrderPolicy, float]] = []
         cfg = self.cfg
+        if "risk_adjusted_ev" in cfg.candidates:
+            deltas = sorted({0.0, float(cfg.rebalance_delta_grid[0])})
+            for z_enter, z_exit in itertools.product(cfg.ev_z_enter_grid, cfg.ev_z_exit_grid):
+                if z_exit < z_enter:
+                    for delta in deltas:
+                        specs.append(
+                            (RiskAdjustedEVPolicy(z_enter=z_enter, z_exit=z_exit), delta)
+                        )
         if "cost_aware_deadzone" in cfg.candidates:
             for mult in cfg.cost_multiplier_grid:
                 specs.append((CostAwareDeadzonePolicy(cost_multiplier=mult, exit_multiplier=0.0), 0.0))
@@ -298,12 +309,14 @@ class PolicySelector:
             turnover_controller=NoTradeBandController(delta=delta),
             risk_overlays=overlays,
             session_flat_time=self.session_flat_time,
+            session_bar_minutes=self.cfg.session_bar_minutes,
         )
 
     @staticmethod
     def _policy_complexity(name: str) -> float:
         return {
             "cost_aware_deadzone": 1.0,
+            "risk_adjusted_ev": 1.25,
             "neutral_cross": 1.5,
             "continuous_vol_target": 2.0,
         }.get(name, 2.0)

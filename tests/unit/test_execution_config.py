@@ -21,7 +21,15 @@ def test_execution_config_defaults() -> None:
     cfg = ExecutionConfig()
     assert cfg.enabled is True
     assert cfg.mode == "select"
-    assert cfg.candidates == ["cost_aware_deadzone", "neutral_cross", "continuous_vol_target"]
+    assert cfg.candidates == [
+        "risk_adjusted_ev",
+        "cost_aware_deadzone",
+        "neutral_cross",
+        "continuous_vol_target",
+    ]
+    assert cfg.ev_z_enter_grid == [0.03, 0.06, 0.10, 0.15]
+    assert cfg.ev_z_exit_grid == [0.0, 0.02, 0.05]
+    assert cfg.session_bar_minutes == 5
     assert cfg.edge_horizon == 21
     assert cfg.execution_price == "next_open"
     assert cfg.hurdle_ratio == pytest.approx(0.05)
