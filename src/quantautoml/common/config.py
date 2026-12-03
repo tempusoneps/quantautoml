@@ -268,6 +268,7 @@ class RealWorldConfig(_Strict):
 
 
 _ALLOWED_EXECUTION_POLICIES = {
+    "risk_adjusted_ev",
     "cost_aware_deadzone",
     "neutral_cross",
     "continuous_vol_target",
@@ -279,6 +280,7 @@ class ExecutionConfig(_Strict):
     mode: Literal["select", "fixed"] = "select"
     candidates: list[str] = Field(
         default_factory=lambda: [
+            "risk_adjusted_ev",
             "cost_aware_deadzone",
             "neutral_cross",
             "continuous_vol_target",
@@ -290,6 +292,9 @@ class ExecutionConfig(_Strict):
     rebalance_delta_grid: list[float] = Field(default_factory=lambda: [0.20, 0.35, 0.50])
     enter_pct_grid: list[float] = Field(default_factory=lambda: [0.10, 0.15, 0.20])
     exit_pct_grid: list[float] = Field(default_factory=lambda: [0.30, 0.40, 0.50, 0.55])
+    ev_z_enter_grid: list[float] = Field(default_factory=lambda: [0.03, 0.06, 0.10, 0.15])
+    ev_z_exit_grid: list[float] = Field(default_factory=lambda: [0.0, 0.02, 0.05])
+    session_bar_minutes: int = Field(default=5, ge=1)
     rank_window: int = Field(default=500, ge=20)
     vol_target_annual: float | None = Field(default=0.15, gt=0.0)
     vol_lookback: int = Field(default=42, ge=5)
@@ -312,13 +317,22 @@ class ExecutionConfig(_Strict):
                 )
         return v
 
-    @field_validator("cost_multiplier_grid")
+    @field_validator("cost_multiplier_grid", "ev_z_enter_grid")
     @classmethod
     def _validate_positive_grid(cls, v: list[float]) -> list[float]:
         if not v:
             raise ValueError("grid must not be empty")
         if any(not math.isfinite(x) or x <= 0.0 for x in v):
             raise ValueError("grid values must be finite and > 0")
+        return v
+
+    @field_validator("ev_z_exit_grid")
+    @classmethod
+    def _validate_nonneg_grid(cls, v: list[float]) -> list[float]:
+        if not v:
+            raise ValueError("ev_z_exit_grid must not be empty")
+        if any(not math.isfinite(x) or x < 0.0 for x in v):
+            raise ValueError("ev_z_exit_grid values must be finite and >= 0")
         return v
 
     @field_validator("rebalance_delta_grid")

@@ -7,7 +7,7 @@ from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 @dataclass(frozen=True)
@@ -81,6 +81,7 @@ class PolicyArtifact(BaseModel):
     version: str = "1.0"
     classes: list[float]
     class_means_bps: list[float]
+    class_vars_bps2: list[float] = Field(default_factory=list)
     edge_horizon: int
     policy_params: dict[str, float | int | str | bool | None]
     rebalance_delta: float
@@ -90,5 +91,6 @@ class PolicyArtifact(BaseModel):
     min_confidence: float
     execution_price: Literal["close", "next_open"]
     session_flat_time: str | None = None
+    session_bar_minutes: int = 5
     fitted_on_segments: list[str]
     selected_on_segment: str

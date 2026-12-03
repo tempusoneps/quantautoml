@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from bisect import bisect_left, bisect_right, insort
 from collections import deque
@@ -21,7 +22,15 @@ class BaseOrderPolicy(ABC):
         """Reset internal streaming state."""
 
     @abstractmethod
-    def step(self, *, score_t: float, edge_bps_t: float, cost_bps: float) -> float:
+    def step(
+        self,
+        *,
+        score_t: float,
+        edge_bps_t: float,
+        cost_bps: float,
+        std_bps_t: float = 0.0,
+        tau_rem: float = 1.0,
+    ) -> float:
         """Advance one bar causally and return raw target weight in ``[-1.0, +1.0]``."""
 
     @abstractmethod
@@ -33,6 +42,9 @@ class BaseOrderPolicy(ABC):
         scores: NDArray[np.float32],
         edge_bps: NDArray[np.float64],
         cost_bps: float,
+        *,
+        std_bps: NDArray[np.float64] | None = None,
+        tau_rem: NDArray[np.float64] | None = None,
     ) -> NDArray[np.float64]:
         """Generate full series using the exact same causal state machine as ``step()``."""
         self.reset()
@@ -43,6 +55,8 @@ class BaseOrderPolicy(ABC):
                 score_t=float(scores[t]),
                 edge_bps_t=float(edge_bps[t]),
                 cost_bps=cost_bps,
+                std_bps_t=0.0 if std_bps is None else float(std_bps[t]),
+                tau_rem=1.0 if tau_rem is None else float(tau_rem[t]),
             )
         return out
 
@@ -69,7 +83,15 @@ class CostAwareDeadzonePolicy(BaseOrderPolicy):
     def reset(self) -> None:
         self._state = 0.0
 
-    def step(self, *, score_t: float, edge_bps_t: float, cost_bps: float) -> float:
+    def step(
+        self,
+        *,
+        score_t: float,
+        edge_bps_t: float,
+        cost_bps: float,
+        std_bps_t: float = 0.0,
+        tau_rem: float = 1.0,
+    ) -> float:
         if not np.isfinite(edge_bps_t):
             self._state = 0.0
             return 0.0
@@ -127,7 +149,15 @@ class NeutralCrossHysteresisPolicy(BaseOrderPolicy):
         self._sorted.clear()
         self._state = 0.0
 
-    def step(self, *, score_t: float, edge_bps_t: float, cost_bps: float) -> float:
+    def step(
+        self,
+        *,
+        score_t: float,
+        edge_bps_t: float,
+        cost_bps: float,
+        std_bps_t: float = 0.0,
+        tau_rem: float = 1.0,
+    ) -> float:
         if len(self._buf) == self.rank_window:
             old = self._buf.popleft()
             if np.isfinite(old):
@@ -186,7 +216,15 @@ class ContinuousConvictionPolicy(BaseOrderPolicy):
     def reset(self) -> None:
         return None
 
-    def step(self, *, score_t: float, edge_bps_t: float, cost_bps: float) -> float:
+    def step(
+        self,
+        *,
+        score_t: float,
+        edge_bps_t: float,
+        cost_bps: float,
+        std_bps_t: float = 0.0,
+        tau_rem: float = 1.0,
+    ) -> float:
         if not np.isfinite(edge_bps_t) or abs(edge_bps_t) <= self.deadzone_bps:
             return 0.0
         w = edge_bps_t / self.edge_scale_bps
@@ -196,4 +234,73 @@ class ContinuousConvictionPolicy(BaseOrderPolicy):
         return {
             "edge_scale_bps": self.edge_scale_bps,
             "deadzone_bps": self.deadzone_bps,
+        }
+
+
+class RiskAdjustedEVPolicy(BaseOrderPolicy):
+    """Session-aware risk-adjusted expected-value hysteresis policy (diffusion scaling).
+
+    Scales expected drift linearly with remaining session fraction ``tau_rem`` and
+    risk standard deviation by ``sqrt(tau_rem)``, comparing net-of-cost EV/risk ratio
+    against ``z_enter`` for new entries and gross EV/risk ratio against ``z_exit`` for holds.
+    """
+
+    name = "risk_adjusted_ev"
+    complexity = 1.25
+
+    def __init__(self, z_enter: float = 0.06, z_exit: float = 0.0) -> None:
+        if not math.isfinite(z_enter) or z_enter <= 0.0:
+            raise ValueError("z_enter must be finite and > 0")
+        if not math.isfinite(z_exit) or z_exit < 0.0 or z_exit >= z_enter:
+            raise ValueError("require 0 <= z_exit < z_enter")
+        self.z_enter = float(z_enter)
+        self.z_exit = float(z_exit)
+        self._state: float = 0.0
+
+    def reset(self) -> None:
+        self._state = 0.0
+
+    def step(
+        self,
+        *,
+        score_t: float,
+        edge_bps_t: float,
+        cost_bps: float,
+        std_bps_t: float = 0.0,
+        tau_rem: float = 1.0,
+    ) -> float:
+        if (
+            not np.isfinite(edge_bps_t)
+            or not np.isfinite(std_bps_t)
+            or not np.isfinite(tau_rem)
+            or tau_rem <= 0.0
+        ):
+            self._state = 0.0
+            return 0.0
+        edge_rem = float(tau_rem) * float(edge_bps_t)
+        std_rem = math.sqrt(float(tau_rem)) * float(std_bps_t)
+        if not np.isfinite(edge_rem) or not np.isfinite(std_rem) or std_rem <= 1e-6:
+            self._state = 0.0
+            return 0.0
+
+        c_rt = 2.0 * max(float(cost_bps), 0.5)
+        hold_ratio = edge_rem / std_rem
+        if self._state == 1.0 and hold_ratio <= self.z_exit:
+            self._state = 0.0
+        elif self._state == -1.0 and -hold_ratio <= self.z_exit:
+            self._state = 0.0
+
+        if self._state == 0.0:
+            z_long = (edge_rem - c_rt) / std_rem
+            z_short = (-edge_rem - c_rt) / std_rem
+            if z_long >= self.z_enter:
+                self._state = 1.0
+            elif z_short >= self.z_enter:
+                self._state = -1.0
+        return self._state
+
+    def params_dict(self) -> dict[str, float | int | str | bool | None]:
+        return {
+            "z_enter": self.z_enter,
+            "z_exit": self.z_exit,
         }

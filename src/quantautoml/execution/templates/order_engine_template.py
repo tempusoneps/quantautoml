@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from bisect import bisect_left, bisect_right, insort
 from collections import deque
 from pathlib import Path
@@ -17,6 +18,13 @@ class OrderEngine:
         cfg = json.loads(Path(artifact_path).read_text(encoding="utf-8"))
         self._policy_name: str = str(cfg["policy_name"])
         self._means = np.asarray(cfg["class_means_bps"], dtype=np.float64)
+        raw_vars = cfg.get("class_vars_bps2")
+        if raw_vars and len(raw_vars) == len(self._means):
+            self._vars = np.maximum(np.asarray(raw_vars, dtype=np.float64), 1.0)
+        else:
+            self._vars = np.ones(len(self._means), dtype=np.float64)
+        self._edge_horizon: int = max(int(cfg.get("edge_horizon", 21)), 1)
+        self._bar_minutes: int = max(int(cfg.get("session_bar_minutes", 5)), 1)
         self._params: dict[str, object] = dict(cfg["policy_params"])
         self._delta: float = float(cfg["rebalance_delta"])
         vta = cfg.get("vol_target_annual")
@@ -54,7 +62,49 @@ class OrderEngine:
         ent = -float(np.sum(p_safe * np.log(p_safe)))
         return float(np.clip(1.0 - ent / np.log(float(c)), 0.0, 1.0))
 
-    def _policy_step(self, score_t: float, edge_bps_t: float, cost_bps: float) -> float:
+    def _tau_rem(self, minute_of_day: int | None) -> float:
+        if self._flat_minutes is None or minute_of_day is None:
+            return 1.0
+        b_rem = max(0.0, float(self._flat_minutes - minute_of_day) / float(self._bar_minutes))
+        return min(1.0, b_rem / float(self._edge_horizon))
+
+    def _policy_step(
+        self,
+        score_t: float,
+        edge_bps_t: float,
+        cost_bps: float,
+        std_bps_t: float,
+        tau_rem: float,
+    ) -> float:
+        if self._policy_name == "risk_adjusted_ev":
+            if (
+                not np.isfinite(edge_bps_t)
+                or not np.isfinite(std_bps_t)
+                or not np.isfinite(tau_rem)
+                or tau_rem <= 0.0
+            ):
+                self._policy_state = 0.0
+                return 0.0
+            edge_rem = float(tau_rem) * float(edge_bps_t)
+            std_rem = math.sqrt(float(tau_rem)) * float(std_bps_t)
+            if not np.isfinite(edge_rem) or not np.isfinite(std_rem) or std_rem <= 1e-6:
+                self._policy_state = 0.0
+                return 0.0
+            c_rt = 2.0 * max(cost_bps, 0.5)
+            z_enter = float(self._params["z_enter"])
+            z_exit = float(self._params.get("z_exit", 0.0))
+            hold_ratio = edge_rem / std_rem
+            if self._policy_state == 1.0 and hold_ratio <= z_exit:
+                self._policy_state = 0.0
+            elif self._policy_state == -1.0 and -hold_ratio <= z_exit:
+                self._policy_state = 0.0
+            if self._policy_state == 0.0:
+                if (edge_rem - c_rt) / std_rem >= z_enter:
+                    self._policy_state = 1.0
+                elif (-edge_rem - c_rt) / std_rem >= z_enter:
+                    self._policy_state = -1.0
+            return self._policy_state
+
         if self._policy_name == "cost_aware_deadzone":
             if not np.isfinite(edge_bps_t):
                 self._policy_state = 0.0
@@ -121,9 +171,13 @@ class OrderEngine:
         cost_bps: float,
         minute_of_day: int | None = None,
     ) -> float:
-        edge_t = float(np.asarray(proba_t, dtype=np.float64) @ self._means)
-        conf_t = self._confidence(proba_t)
-        adj_w = self._policy_step(float(score_t), edge_t, float(cost_bps))
+        p = np.asarray(proba_t, dtype=np.float64)
+        edge_t = float(p @ self._means)
+        var_t = float(np.sum(p * (self._vars + (self._means - edge_t) ** 2)))
+        std_t = float(np.sqrt(max(var_t, 1.0)))
+        tau_rem = self._tau_rem(minute_of_day)
+        conf_t = self._confidence(p)
+        adj_w = self._policy_step(float(score_t), edge_t, float(cost_bps), std_t, tau_rem)
 
         # Volatility targeting overlay
         if self._prev_close is not None and self._prev_close > 0.0 and np.isfinite(close_t):
