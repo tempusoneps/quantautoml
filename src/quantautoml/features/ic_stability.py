@@ -10,7 +10,8 @@ from scipy.stats import ttest_1samp
 
 from quantautoml.common.config import FeaturesConfig
 from quantautoml.common.exceptions import InvalidDataError
-from quantautoml.common.types import FilterReport
+from quantautoml.common.types import FilterReport, TaskType
+from quantautoml.features.barrier_regime import score_barrier_regime_features
 from quantautoml.features.base import BaseFeatureFilter, FitContext
 from quantautoml.metrics.fdr import apply_fdr_correction
 from quantautoml.metrics.ic import calc_icir, calc_rolling_ic_matrix
@@ -57,6 +58,8 @@ class ICStabilityFilter(BaseFeatureFilter):
         self.cfg = cfg
         self.icir_by_horizon_: dict[str, dict[int, float]] = {}
         self.p_values_: dict[str, float] = {}
+        self.regime_only_features_: tuple[str, ...] = ()
+        self.regime_mi_: dict[str, float] = {}
         self._keep_idx: NDArray[np.intp] = np.empty(0, dtype=np.intp)
 
     def _labels(self, ctx: FitContext, n: int) -> dict[int, NDArray[np.float32]]:
@@ -108,10 +111,38 @@ class ICStabilityFilter(BaseFeatureFilter):
         sign_ok = ~((signs > 0).any(axis=0) & (signs < 0).any(axis=0))
         # Check monotonic decay from target_horizon onward (noisy h < target_horizon is allowed)
         mono_ok = np.all(abs_icir[t:-1] >= abs_icir[t + 1 :] - cfg.monotonic_tolerance, axis=0)
+        dir_ok = icir_ok & sign_ok & fdr_ok & mono_ok
+
+        # Track 2: Barrier-Regime Debiased MI-IR + BH-FDR (multiclass only, opt-out via 0)
+        use_regime = (
+            ctx.task_type == TaskType.MULTICLASS_CLASSIFICATION and cfg.regime_max_features > 0
+        )
+        if use_regime:
+            reg = score_barrier_regime_features(
+                X,
+                y,
+                n_classes=ctx.n_classes,
+                rolling_window=cfg.rolling_window,
+                fdr_alpha=cfg.fdr_alpha,
+                mi_ir_min=cfg.regime_mi_ir_min,
+            )
+            reg_ok = reg.passed_mask
+            reg_mi = reg.mi_scores
+        else:
+            reg_ok = np.zeros(p, dtype=np.bool_)
+            reg_mi = np.zeros(p, dtype=np.float64)
 
         dropped: dict[str, str] = {}
         keep: list[int] = []
+        regime_only: list[str] = []
         for j, name in enumerate(names):
+            if dir_ok[j]:
+                keep.append(j)
+                continue
+            if reg_ok[j]:
+                keep.append(j)
+                regime_only.append(name)
+                continue
             failed: list[str] = []
             if not icir_ok[j]:
                 failed.append(f"icir |{icir[t, j]:.4g}| <= icir_min {cfg.icir_min}")
@@ -121,20 +152,28 @@ class ICStabilityFilter(BaseFeatureFilter):
                 failed.append(f"fdr: p={p_vals[j]:.4g} rejected by BH at alpha={cfg.fdr_alpha}")
             if not mono_ok[j]:
                 failed.append("monotonic: |ICIR| increases across horizons beyond tolerance")
-            if failed:
-                dropped[name] = "; ".join(failed)
-            else:
-                keep.append(j)
+            dropped[name] = "; ".join(failed)
 
         self.icir_by_horizon_ = {
             name: {h: float(icir[k, j]) for k, h in enumerate(horizons)}
             for j, name in enumerate(names)
         }
         self.p_values_ = {name: float(p_vals[j]) for j, name in enumerate(names)}
+        self.regime_only_features_ = tuple(regime_only)
+        self.regime_mi_ = {names[j]: float(reg_mi[j]) for j in keep}
         self._keep_idx = np.asarray(keep, dtype=np.intp)
         self.output_names_ = tuple(names[j] for j in keep)
+        notes: tuple[str, ...] = (
+            (f"barrier-regime track rescued {len(regime_only)} non-directional feature(s)",)
+            if regime_only
+            else ()
+        )
         self.report_ = FilterReport(
-            stage=self.name, n_in=len(names), n_out=len(self.output_names_), dropped=dropped
+            stage=self.name,
+            n_in=len(names),
+            n_out=len(self.output_names_),
+            dropped=dropped,
+            notes=notes,
         )
 
     def _transform(self, X: NDArray[np.float32]) -> NDArray[np.float32]:

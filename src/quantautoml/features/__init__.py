@@ -1,5 +1,9 @@
 """Leakage-free feature filter funnel."""
 
+from quantautoml.features.barrier_regime import (
+    BarrierRegimeResult,
+    score_barrier_regime_features,
+)
 from quantautoml.features.base import BaseFeatureFilter, FitContext
 from quantautoml.features.clustering import ICBehaviorClusterFilter
 from quantautoml.features.collinearity import FastNonlinearCollinearityFilter, fast_dcor
@@ -12,6 +16,7 @@ from quantautoml.features.triage import NaNInfTriage
 from quantautoml.features.variance import MultiMetricVarianceFilter
 
 __all__ = [
+    "BarrierRegimeResult",
     "BaseFeatureFilter",
     "FastNonlinearCollinearityFilter",
     "FeatureFunnel",
@@ -25,4 +30,5 @@ __all__ = [
     "StationarityFilter",
     "fast_dcor",
     "label_regimes",
+    "score_barrier_regime_features",
 ]

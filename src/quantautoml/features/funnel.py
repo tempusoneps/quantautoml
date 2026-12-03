@@ -99,6 +99,9 @@ class FeatureFunnel:
         labels = {k: np.asarray(v, dtype=np.float32) for k, v in train.labels_aux.items()}
         report = dataset.report
         discrete = set(report.bool_columns_cast) | set(report.string_columns_encoded)
+        n_classes = None if dataset.classes_ is None else int(len(dataset.classes_))
+        regime_only: set[str] = set()
+        regime_mi: dict[str, float] = {}
         X: NDArray[np.float32] = train.X
         fitted: list[BaseFeatureFilter] = []
         reports: list[FilterReport] = []
@@ -115,6 +118,9 @@ class FeatureFunnel:
                 labels_aux=labels,
                 task_type=dataset.task_type,
                 discrete_features=tuple(n for n in names if n in discrete),
+                n_classes=n_classes,
+                regime_only_features=tuple(n for n in names if n in regime_only),
+                regime_mi_scores={n: regime_mi[n] for n in names if n in regime_mi},
             )
             stage.fit(X, train.y, ctx)
             if stage.report_ is None:
@@ -122,6 +128,9 @@ class FeatureFunnel:
             X = stage.transform(X)
             # Columns a stage adds (only F1's is_nan_* indicators) are 0/1 flags.
             discrete |= set(stage.output_names_) - set(names)
+            if isinstance(stage, ICStabilityFilter):
+                regime_only = set(stage.regime_only_features_)
+                regime_mi = dict(stage.regime_mi_)
             names = stage.output_names_
             fitted.append(stage)
             reports.append(stage.report_)
