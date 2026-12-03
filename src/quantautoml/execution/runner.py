@@ -50,29 +50,23 @@ def _load_execution_config(run_dir: Path, config_path: Path | None) -> tuple[Exe
     return exec_cfg, bt_cfg
 
 
-def _build_context(
+def _context_from_arrays(
     *,
-    seg_path: Path,
-    predictor: object,
+    X: np.ndarray,
+    ts: np.ndarray,
+    proba: np.ndarray,
+    scores: np.ndarray,
     feature_names: list[str],
     classes: tuple[float, ...],
     bt_cfg: BacktestConfig,
-) -> tuple[ExecutionContext, np.ndarray, np.ndarray]:
-    data = np.load(seg_path)
-    X = data["X"]
-    y = data["y"]
-    ts = data["timestamps"]
-    idx = data["index"]
+) -> ExecutionContext:
     close_px = _col(X, feature_names, bt_cfg.price_col)
     open_px = _col(X, feature_names, bt_cfg.open_col) if bt_cfg.open_col in feature_names else close_px
     high_px = _col(X, feature_names, "High") if "High" in feature_names else np.maximum(open_px, close_px)
     low_px = _col(X, feature_names, "Low") if "Low" in feature_names else np.minimum(open_px, close_px)
-
-    proba = np.asarray(predictor.predict_proba(X), dtype=np.float32)  # type: ignore[attr-defined]
-    scores = np.asarray(predictor.predict(X), dtype=np.float32)  # type: ignore[attr-defined]
-    ctx = ExecutionContext(
-        proba=proba,
-        scores=scores,
+    return ExecutionContext(
+        proba=np.asarray(proba, dtype=np.float32),
+        scores=np.asarray(scores, dtype=np.float32),
         classes=classes,
         open_px=open_px,
         high_px=high_px,
@@ -80,6 +74,48 @@ def _build_context(
         close_px=close_px,
         timestamps=ts,
         cost_bps=float(bt_cfg.fee_bps + bt_cfg.slippage_bps),
+    )
+
+
+def _build_context(
+    *,
+    seg_path: Path,
+    predictor: object,
+    feature_names: list[str],
+    classes: tuple[float, ...],
+    bt_cfg: BacktestConfig,
+    cached_proba: np.ndarray | None = None,
+    cached_scores: np.ndarray | None = None,
+    cached_index: np.ndarray | None = None,
+    seg_name: str = "",
+) -> tuple[ExecutionContext, np.ndarray, np.ndarray]:
+    data = np.load(seg_path)
+    X = data["X"]
+    y = data["y"]
+    ts = data["timestamps"]
+    idx = data["index"]
+    if cached_proba is not None and cached_scores is not None and cached_index is not None:
+        if not np.array_equal(np.asarray(cached_index), np.asarray(idx)):
+            raise ExecutionError(
+                f"Pre-refit OOS cache index mismatch for '{seg_name}' segment"
+            )
+        if cached_proba.ndim != 2 or cached_proba.shape != (len(X), len(classes)):
+            raise ExecutionError(
+                f"Pre-refit OOS cache proba shape {cached_proba.shape} != ({len(X)}, {len(classes)})"
+            )
+        proba = np.asarray(cached_proba, dtype=np.float32)
+        scores = np.asarray(cached_scores, dtype=np.float32)
+    else:
+        proba = np.asarray(predictor.predict_proba(X), dtype=np.float32)  # type: ignore[attr-defined]
+        scores = np.asarray(predictor.predict(X), dtype=np.float32)  # type: ignore[attr-defined]
+    ctx = _context_from_arrays(
+        X=X,
+        ts=ts,
+        proba=proba,
+        scores=scores,
+        feature_names=feature_names,
+        classes=classes,
+        bt_cfg=bt_cfg,
     )
     return ctx, y, idx
 
@@ -117,18 +153,52 @@ def run_execution_on_run_dir(
     classes = tuple(float(c) for c in meta["classes"])
     predictor = load_predictor(bundle_dir / "predictor.py").Predictor(bundle_dir)
 
+    cache_path = rdir / "04_ensemble" / "03_cal_oos_predictions.npz"
+    cal_cache = np.load(cache_path) if cache_path.is_file() else None
+
     cal_contexts: list[tuple[str, ExecutionContext, np.ndarray]] = []
     for name in ("cal_a", "cal_b"):
         p = seg_dir / f"{name}.npz"
         if p.is_file():
+            c_proba = cal_cache[f"{name}_proba"] if cal_cache is not None and f"{name}_proba" in cal_cache else None
+            c_scores = cal_cache[f"{name}_scores"] if cal_cache is not None and f"{name}_scores" in cal_cache else None
+            c_idx = cal_cache[f"{name}_index"] if cal_cache is not None and f"{name}_index" in cal_cache else None
             ctx, _, idx = _build_context(
                 seg_path=p,
                 predictor=predictor,
                 feature_names=feature_names,
                 classes=classes,
                 bt_cfg=bt_cfg,
+                cached_proba=c_proba,
+                cached_scores=c_scores,
+                cached_index=c_idx,
+                seg_name=name,
             )
             cal_contexts.append((name, ctx, idx))
+
+    # OOF_ASSISTED mode: cal_a.npz/cal_b.npz do not exist on disk; slice from train.npz using cache indices
+    if not cal_contexts and cal_cache is not None and (seg_dir / "train.npz").is_file():
+        tr_data = np.load(seg_dir / "train.npz")
+        tr_X, tr_ts, tr_idx = tr_data["X"], tr_data["timestamps"], tr_data["index"]
+        for name in ("cal_a", "cal_b"):
+            if f"{name}_index" in cal_cache and f"{name}_proba" in cal_cache and f"{name}_scores" in cal_cache:
+                c_idx = np.asarray(cal_cache[f"{name}_index"])
+                pos = np.searchsorted(tr_idx, c_idx)
+                if pos.size == 0 or np.any(pos >= len(tr_idx)) or not np.array_equal(tr_idx[pos], c_idx):
+                    raise ExecutionError(
+                        f"OOF pre-refit cache index mismatch for '{name}' against train.npz"
+                    )
+                ctx = _context_from_arrays(
+                    X=tr_X[pos],
+                    ts=tr_ts[pos],
+                    proba=cal_cache[f"{name}_proba"],
+                    scores=cal_cache[f"{name}_scores"],
+                    feature_names=feature_names,
+                    classes=classes,
+                    bt_cfg=bt_cfg,
+                )
+                cal_contexts.append((name, ctx, c_idx))
+
     if not cal_contexts:
         raise ExecutionError(f"No calibration segments (cal_a.npz / cal_b.npz) found in {seg_dir}")
 
