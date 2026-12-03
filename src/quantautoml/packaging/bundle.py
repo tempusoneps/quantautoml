@@ -108,18 +108,60 @@ class ONNXBundleExporter:
         put("features_schema.json").write_text(schema.to_json(), encoding="utf-8")
 
         model_files: list[str] = []
-        for k, cand in enumerate(candidates):
-            name = f"model_{k}.onnx"
-            export_candidate_onnx(cand.fitted_model, len(spec.output_names), put(name))
-            model_files.append(name)
-        meta = {
+        factorized_descriptors: list[dict[str, object]] = []
+        is_factorized = bool(candidates) and all(
+            bool(getattr(c.fitted_model, "is_factorized_", False)) for c in candidates
+        )
+        n_model_feats = len(spec.output_names)
+        if is_factorized:
+            for k, cand in enumerate(candidates):
+                fm = cand.fitted_model
+                reg_head = getattr(fm, "regime_head_", None)
+                dir_head = getattr(fm, "direction_head_", None)
+                if reg_head is None or dir_head is None:
+                    raise PackagingError(
+                        f"Factorized candidate {k} ('{cand.model_name}') is missing fitted heads"
+                    )
+                reg_name = f"model_{k}_regime.onnx"
+                dir_name = f"model_{k}_dir.onnx"
+                export_candidate_onnx(reg_head, n_model_feats, put(reg_name))
+                export_candidate_onnx(dir_head, n_model_feats, put(dir_name))
+                factorized_descriptors.append(
+                    {
+                        "regime": reg_name,
+                        "direction": dir_name,
+                        "inv_regime_weights": [
+                            float(x) for x in getattr(fm, "inv_regime_weights_", [])
+                        ],
+                        "regime_states": [int(s) for s in getattr(fm, "regime_states_", [])],
+                    }
+                )
+        else:
+            for k, cand in enumerate(candidates):
+                fm = cand.fitted_model
+                base_model = getattr(fm, "flat_head_", None) or fm
+                name = f"model_{k}.onnx"
+                export_candidate_onnx(base_model, n_model_feats, put(name))
+                model_files.append(name)
+
+        n_cls = len(classes) if classes is not None else 0
+        mults = (
+            [float(x) for x in calibration.class_multipliers]
+            if calibration.class_multipliers
+            else ([1.0] * n_cls if n_cls > 0 else [])
+        )
+        meta: dict[str, object] = {
             "task_type": task_type.value,
             "classes": None if classes is None else [int(c) for c in classes],
+            "architecture": "factorized" if is_factorized else "flat",
             "models": model_files,
             "weights": [float(w) for w in ensemble.weights],
             "temperature": float(calibration.temperature),
             "drift_z_threshold": self.cfg.drift_z_threshold,
+            "class_multipliers": mults,
         }
+        if is_factorized:
+            meta["factorized_models"] = factorized_descriptors
         put("ensemble_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         shutil.copyfile(_TEMPLATE, put("predictor.py"))
 

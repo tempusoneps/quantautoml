@@ -56,6 +56,7 @@ def calc_classification_metrics(
     y_true: NDArray[np.int32 | np.float32],
     y_prob: NDArray[np.float32],
     classes: Sequence[int | float] | NDArray[np.float32 | np.int32] | None = None,
+    class_multipliers: Sequence[float] | NDArray[np.float32] | None = None,
 ) -> ClassificationMetrics:
     """Compute label-prediction classification metrics from calibrated probabilities.
 
@@ -102,7 +103,15 @@ def calc_classification_metrics(
         raise ValueError(f"Ground-truth label(s) {bad} not found in classes {cls_arr.tolist()}.")
 
     probs_clipped = np.clip(probs, 1e-7, 1.0)
-    y_pred_idx = np.argmax(probs, axis=1).astype(np.int32)
+    if class_multipliers is not None:
+        mult = np.asarray(class_multipliers, dtype=np.float32)
+        if mult.shape != (n_classes,):
+            raise ValueError(
+                f"Length of class_multipliers ({mult.size}) does not match y_prob columns ({n_classes})."
+            )
+        y_pred_idx = np.argmax(probs * mult[np.newaxis, :], axis=1).astype(np.int32)
+    else:
+        y_pred_idx = np.argmax(probs, axis=1).astype(np.int32)
 
     cm = np.zeros((n_classes, n_classes), dtype=np.int64)
     np.add.at(cm, (y_idx, y_pred_idx), 1)
