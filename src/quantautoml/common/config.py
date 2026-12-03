@@ -136,6 +136,9 @@ class ModelsConfig(_Strict):
     device: Literal["auto", "cpu", "cuda"] = "auto"
     refit_on_train_cal: bool = False
     enabled_models: list[str] = Field(default_factory=lambda: ["lightgbm", "xgboost", "catboost"])
+    multiclass_mode: Literal["flat", "factorized"] = "factorized"
+    regime_balance_power: float = Field(default=0.5, ge=0.0, le=1.0)
+    direction_tier_power: float = Field(default=1.0, ge=0.0, le=2.0)
 
     @field_validator("enabled_models")
     @classmethod

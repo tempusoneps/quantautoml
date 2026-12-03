@@ -194,6 +194,9 @@ class ModelTournament:
                         params=params,
                         random_state=self.cfg.random_state,
                         device=self.cfg.device,
+                        multiclass_mode=self.cfg.multiclass_mode,
+                        regime_balance_power=self.cfg.regime_balance_power,
+                        direction_tier_power=self.cfg.direction_tier_power,
                     )
                     candidate.fit(X[train_idx], y[train_idx])
                     pred = candidate.predict(X[test_idx])

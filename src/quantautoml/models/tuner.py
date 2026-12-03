@@ -148,6 +148,9 @@ class DeepOptunaTuner:
                     params=params,
                     random_state=self.cfg.random_state,
                     device=self.cfg.device,
+                    multiclass_mode=self.cfg.multiclass_mode,
+                    regime_balance_power=self.cfg.regime_balance_power,
+                    direction_tier_power=self.cfg.direction_tier_power,
                 ).complexity_score()
                 sub_ics: list[float] = []
                 ic_sharpe = 0.0
@@ -160,6 +163,9 @@ class DeepOptunaTuner:
                         params=params,
                         random_state=self.cfg.random_state,
                         device=self.cfg.device,
+                        multiclass_mode=self.cfg.multiclass_mode,
+                        regime_balance_power=self.cfg.regime_balance_power,
+                        direction_tier_power=self.cfg.direction_tier_power,
                     )
                     candidate.fit(X[train_idx], y[train_idx])
                     pred = candidate.predict(X[test_idx])
@@ -194,6 +200,9 @@ class DeepOptunaTuner:
                 params=best_params,
                 random_state=self.cfg.random_state,
                 device=self.cfg.device,
+                multiclass_mode=self.cfg.multiclass_mode,
+                regime_balance_power=self.cfg.regime_balance_power,
+                direction_tier_power=self.cfg.direction_tier_power,
             )
             refitted_model.fit(X, y)
             final_complexity = refitted_model.complexity_score()
