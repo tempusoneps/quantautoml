@@ -34,6 +34,7 @@ from quantautoml.ensemble import (
     EnsembleWeightsResult,
     TemperatureCalibrator,
 )
+from quantautoml.ensemble.calibration import tune_prior_power_multipliers
 from quantautoml.features.funnel import FeatureFunnel
 from quantautoml.models.candidates import create_candidate
 from quantautoml.models.decision_engine import DecisionReport, ModelDecisionEngine
@@ -200,9 +201,38 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
         cal_a_cands: list[TunedCandidate] = tuning_result.tuned_candidates
         cal_b_cands: list[TunedCandidate] = tuning_result.tuned_candidates
 
+        mc_mode = cfg.models.multiclass_mode if cfg.models is not None else "flat"
+        reg_pow = cfg.models.regime_balance_power if cfg.models is not None else 0.5
+        dir_pow = cfg.models.direction_tier_power if cfg.models is not None else 1.0
+
         if split.cal_b is not None and split.cal_a is not None:
             cal_b_seg = funnel.transform(split.cal_b) if funnel is not None else split.cal_b
             cal_a_seg = funnel.transform(split.cal_a) if funnel is not None else split.cal_a
+            # Logit-scale sync when refit_on_train_cal=True: fit intermediate clones on
+            # Train + Cal-A (strictly purged from Cal-B) before fitting Temperature on Cal-B.
+            if (
+                cfg.models is not None
+                and cfg.models.refit_on_train_cal
+                and split.train.y is not None
+                and cal_a_seg.y is not None
+                and dataset.task_type is not None
+            ):
+                train_t_sync = funnel.transform(split.train) if funnel is not None else split.train
+                assert train_t_sync.y is not None
+                X_tr_a = np.concatenate([train_t_sync.X, cal_a_seg.X], axis=0)
+                y_tr_a = np.concatenate([train_t_sync.y, cal_a_seg.y], axis=0)
+                cal_b_cands = _fit_oof_candidates(
+                    tuning_result.tuned_candidates,
+                    X_tr_a,
+                    y_tr_a,
+                    np.arange(len(X_tr_a), dtype=np.int64),
+                    dataset.task_type,
+                    cfg.models.random_state,
+                    device=cfg.models.device,
+                    multiclass_mode=mc_mode,
+                    regime_balance_power=reg_pow,
+                    direction_tier_power=dir_pow,
+                )
         elif (
             split.oof_folds is not None
             and len(split.oof_folds) >= 2
@@ -224,6 +254,9 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
                 dataset.task_type,
                 seed,
                 device=device,
+                multiclass_mode=mc_mode,
+                regime_balance_power=reg_pow,
+                direction_tier_power=dir_pow,
             )
             cal_b_cands = _fit_oof_candidates(
                 tuning_result.tuned_candidates,
@@ -233,6 +266,9 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
                 dataset.task_type,
                 seed,
                 device=device,
+                multiclass_mode=mc_mode,
+                regime_balance_power=reg_pow,
+                direction_tier_power=dir_pow,
             )
             cal_a_seg = Segment(
                 X=train_transformed.X[cal_a_idx],
@@ -268,9 +304,17 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
             ensemble_path = ensemble_dir / "01_ensemble_report.json"
             _dump_json(ensemble_path, ensemble_result.model_dump())
 
-            # 3. Combine predictions on Cal-B (later chronological slice, closest to Val/OOS)
+            # 3. Combine predictions on Cal-A & Cal-B using locked weights
             weights_arr = np.array(ensemble_result.weights, dtype=np.float32)
             if dataset.task_type == TaskType.MULTICLASS_CLASSIFICATION:
+                cal_a_all_probs = [
+                    _get_candidate_probs(cand, cal_a_seg.X, dataset.task_type)
+                    for cand in cal_a_cands
+                ]
+                cal_a_comb = np.zeros_like(cal_a_all_probs[0], dtype=np.float32)
+                for w_k, p_k in zip(weights_arr, cal_a_all_probs):
+                    cal_a_comb += w_k * p_k
+
                 all_probs = [
                     _get_candidate_probs(cand, cal_b_seg.X, dataset.task_type)
                     for cand in cal_b_cands
@@ -279,21 +323,61 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
                 for w_k, p_k in zip(weights_arr, all_probs):
                     cal_b_comb += w_k * p_k
             else:
+                cal_a_comb = (cal_a_preds @ weights_arr).astype(np.float32)
                 cal_b_preds = np.column_stack([
                     _get_candidate_scores(cand, cal_b_seg.X, dataset.task_type)
                     for cand in cal_b_cands
                 ])
                 cal_b_comb = (cal_b_preds @ weights_arr).astype(np.float32)
 
-            # 4. Temperature Calibration on Cal-B
+            # 4. Temperature Calibration on Cal-B (with ECE non-degradation guard)
             calibrator = TemperatureCalibrator(
                 task_type=dataset.task_type,
                 random_state=cfg.ensemble.random_state,
+                max_ece_threshold=cfg.ensemble.max_ece_threshold,
             )
             calibrator.fit(cal_b_comb, cal_b_seg.y)
             calibration_result = calibrator.get_result()
+
+            # 5. Calibrated 2D OOS probabilities & scores for Cal-A and Cal-B (for Phase 06)
+            classes_arr = np.asarray(_model_classes(cal_b_cands[0]), dtype=np.float32)
+            if dataset.task_type == TaskType.MULTICLASS_CLASSIFICATION:
+                cal_a_proba_2d = calibrator.calibrate(cal_a_comb).astype(np.float32)
+                cal_b_proba_2d = calibrator.calibrate(cal_b_comb).astype(np.float32)
+                cal_a_scores_oos = (cal_a_proba_2d @ classes_arr).astype(np.float32)
+                cal_b_scores_oos = (cal_b_proba_2d @ classes_arr).astype(np.float32)
+                if cfg.ensemble.tune_class_multipliers and split.train.y is not None:
+                    mults, beta = tune_prior_power_multipliers(
+                        cal_b_proba_2d,
+                        cal_b_seg.y,
+                        split.train.y,
+                        max_accuracy_drop=cfg.ensemble.max_accuracy_drop,
+                    )
+                    calibration_result = calibration_result.model_copy(
+                        update={"class_multipliers": mults, "prior_power_beta": beta}
+                    )
+            else:
+                p1_a = calibrator.calibrate(cal_a_comb).astype(np.float32)
+                p1_b = calibrator.calibrate(cal_b_comb).astype(np.float32)
+                cal_a_proba_2d = np.column_stack([1.0 - p1_a, p1_a]).astype(np.float32)
+                cal_b_proba_2d = np.column_stack([1.0 - p1_b, p1_b]).astype(np.float32)
+                cal_a_scores_oos = p1_a
+                cal_b_scores_oos = p1_b
+
             calibration_path = ensemble_dir / "02_calibration_report.json"
             _dump_json(calibration_path, calibration_result.model_dump())
+
+            cal_oos_path = ensemble_dir / "03_cal_oos_predictions.npz"
+            cal_oos_path.parent.mkdir(parents=True, exist_ok=True)
+            np.savez(
+                cal_oos_path,
+                cal_a_proba=cal_a_proba_2d,
+                cal_a_scores=cal_a_scores_oos,
+                cal_a_index=cal_a_seg.index,
+                cal_b_proba=cal_b_proba_2d,
+                cal_b_scores=cal_b_scores_oos,
+                cal_b_index=cal_b_seg.index,
+            )
             phases.append(
                 {
                     "phase": "04_ensemble",
@@ -301,6 +385,7 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
                     "artifacts": {
                         "ensemble_report": _rel(ensemble_path, out),
                         "calibration_report": _rel(calibration_path, out),
+                        "cal_oos_predictions": _rel(cal_oos_path, out),
                     },
                 }
             )
@@ -345,6 +430,9 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
                 dataset.task_type,
                 cfg.models.random_state,
                 device=cfg.models.device,
+                multiclass_mode=cfg.models.multiclass_mode,
+                regime_balance_power=cfg.models.regime_balance_power,
+                direction_tier_power=cfg.models.direction_tier_power,
             )
         # Packaging only reads Train (statistics) and Val (precision check); it never fits.
         bundle_manifest = ONNXBundleExporter(cfg.packaging).export(
@@ -505,6 +593,10 @@ def _fit_oof_candidates(
     task_type: TaskType,
     random_state: int,
     device: str = "cpu",
+    *,
+    multiclass_mode: str = "flat",
+    regime_balance_power: float = 0.5,
+    direction_tier_power: float = 1.0,
 ) -> list[TunedCandidate]:
     """Fit fresh clones of tuned candidates strictly on ``tr_idx`` for true OOF predictions."""
     oof_list: list[TunedCandidate] = []
@@ -515,6 +607,9 @@ def _fit_oof_candidates(
             params=cand.best_params,
             random_state=random_state,
             device=device,
+            multiclass_mode=multiclass_mode,  # type: ignore[arg-type]
+            regime_balance_power=regime_balance_power,
+            direction_tier_power=direction_tier_power,
         )
         model.fit(X_train[tr_idx], y_train[tr_idx])
         oof_list.append(cand.model_copy(update={"fitted_model": model}))

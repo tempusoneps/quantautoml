@@ -329,9 +329,12 @@ def test_refit_on_train_cal_uses_train_cal_only_and_is_invariant_to_val_oos(tmp_
     assert res_refit.bundle_manifest is not None
     assert res_refit.bundle_manifest.max_abs_diff < 1e-4
 
-    # Ensemble & Calibration reports are locked BEFORE refit -> identical to refit=False
+    # Ensemble weights on Cal-A are locked on Train-only models -> identical to refit=False.
+    # Calibration on Cal-B uses Train+Cal-A clones when refit=True (logit-scale sync, still
+    # strictly disjoint from Cal-B, Val, and OOS) and writes 03_cal_oos_predictions.npz.
     assert res_refit.ensemble_result == res_base.ensemble_result
-    assert res_refit.calibration_result == res_base.calibration_result
+    assert res_refit.calibration_result is not None
+    assert (out_refit / "04_ensemble" / "03_cal_oos_predictions.npz").is_file()
 
     # Bundle predictions differ from train-only model (proves refit actually occurred on Train+Cal)
     pred_base = load_predictor(out_base / "05_packaging" / "bundle" / "predictor.py").Predictor(
@@ -349,6 +352,7 @@ def test_refit_on_train_cal_uses_train_cal_only_and_is_invariant_to_val_oos(tmp_
     y_mut[res_refit.split.oos.index] = 1 - y_mut[res_refit.split.oos.index]
     res_mut, out_mut = _run_cfg(y_mut, refit=True, tag="refit_mut")
     assert res_mut.bundle_manifest is not None
+    assert res_refit.calibration_result == res_mut.calibration_result
     pred_mut = load_predictor(out_mut / "05_packaging" / "bundle" / "predictor.py").Predictor(
         out_mut / "05_packaging" / "bundle"
     )

@@ -162,6 +162,8 @@ class EnsembleConfig(_Strict):
     max_ece_threshold: float = Field(default=0.05, gt=0.0, le=1.0)
     ic_window: int | None = Field(default=None, ge=20)
     random_state: int = Field(default=42)
+    tune_class_multipliers: bool = True
+    max_accuracy_drop: float = Field(default=0.02, ge=0.0, le=0.20)
 
     @model_validator(mode="after")
     def _weights_consistency(self) -> Self:
