@@ -189,11 +189,17 @@ def _compute_classification_metrics(
         return None
     meta_path = bundle_dir / "ensemble_meta.json"
     classes = None
+    class_multipliers = None
     if meta_path.is_file():
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         classes = meta.get("classes")
+        raw_mults = meta.get("class_multipliers")
+        if isinstance(raw_mults, list) and raw_mults:
+            class_multipliers = raw_mults
     proba = np.asarray(predict_proba(X), dtype=np.float32)
-    return calc_classification_metrics(y, proba, classes=classes)
+    return calc_classification_metrics(
+        y, proba, classes=classes, class_multipliers=class_multipliers
+    )
 
 
 def _latency_ms(predictor: object, row: NDArray[np.float32], repeats: int) -> float:
