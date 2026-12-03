@@ -35,7 +35,7 @@ ignore_other_columns = true
 # Used for Purging & Embargo between Train, Cal-A, Cal-B, Val, and OOS segments.
 # Must be >= 1 and >= max(ic_horizons) / trailing NaN count.
 horizon_h = 52
-static_ratios = [75, 5, 5, 5, 10]
+static_ratios = [65, 10, 5, 10, 10]
 
 [features]
 # Leakage-free feature funnel (F1 -> F8); missing fwd_ret_* are derived from price_col
@@ -67,7 +67,7 @@ n_wf_folds = 5
 diversity_threshold = 0.88
 marginal_gain_threshold = 0.015
 wf_consistency_threshold = 0.60
-complexity_penalty = 0.25
+complexity_penalty = 0.15
 random_state = 42
 device = "auto"  # "auto" (CUDA for XGBoost/CatBoost if available), "cpu", or "cuda"
 refit_on_train_cal = true  # true: refit final models on Train+Cal-A+Cal-B after locking weights & T
