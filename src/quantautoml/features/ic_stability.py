@@ -128,9 +128,25 @@ class ICStabilityFilter(BaseFeatureFilter):
             )
             reg_ok = reg.passed_mask
             reg_mi = reg.mi_scores
+            reg_mi_ir = reg.mi_ir
         else:
             reg_ok = np.zeros(p, dtype=np.bool_)
             reg_mi = np.zeros(p, dtype=np.float64)
+            reg_mi_ir = np.zeros(p, dtype=np.float64)
+
+        rescue_candidates = [j for j in range(p) if not dir_ok[j] and reg_ok[j]]
+        rescue_capped = (
+            cfg.regime_f3_top_k is not None and len(rescue_candidates) > cfg.regime_f3_top_k
+        )
+        if rescue_capped:
+            assert cfg.regime_f3_top_k is not None
+            ranked = sorted(
+                rescue_candidates,
+                key=lambda j: (-float(reg_mi_ir[j]), -float(reg_mi[j]), j),
+            )
+            rescued_set = set(ranked[: cfg.regime_f3_top_k])
+        else:
+            rescued_set = set(rescue_candidates)
 
         dropped: dict[str, str] = {}
         keep: list[int] = []
@@ -139,7 +155,7 @@ class ICStabilityFilter(BaseFeatureFilter):
             if dir_ok[j]:
                 keep.append(j)
                 continue
-            if reg_ok[j]:
+            if j in rescued_set:
                 keep.append(j)
                 regime_only.append(name)
                 continue
@@ -152,6 +168,11 @@ class ICStabilityFilter(BaseFeatureFilter):
                 failed.append(f"fdr: p={p_vals[j]:.4g} rejected by BH at alpha={cfg.fdr_alpha}")
             if not mono_ok[j]:
                 failed.append("monotonic: |ICIR| increases across horizons beyond tolerance")
+            if reg_ok[j] and rescue_capped:
+                failed.append(
+                    f"regime_f3_top_k: ranked outside top {cfg.regime_f3_top_k} "
+                    f"(mi_ir={reg_mi_ir[j]:.4g}, mi={reg_mi[j]:.4g})"
+                )
             dropped[name] = "; ".join(failed)
 
         self.icir_by_horizon_ = {
@@ -163,11 +184,18 @@ class ICStabilityFilter(BaseFeatureFilter):
         self.regime_mi_ = {names[j]: float(reg_mi[j]) for j in keep}
         self._keep_idx = np.asarray(keep, dtype=np.intp)
         self.output_names_ = tuple(names[j] for j in keep)
-        notes: tuple[str, ...] = (
-            (f"barrier-regime track rescued {len(regime_only)} non-directional feature(s)",)
-            if regime_only
-            else ()
-        )
+        notes: tuple[str, ...]
+        if rescue_capped:
+            notes = (
+                f"barrier-regime track rescued {len(regime_only)}/{len(rescue_candidates)} "
+                f"non-directional feature(s) (capped at regime_f3_top_k={cfg.regime_f3_top_k})",
+            )
+        elif regime_only:
+            notes = (
+                f"barrier-regime track rescued {len(regime_only)} non-directional feature(s)",
+            )
+        else:
+            notes = ()
         self.report_ = FilterReport(
             stage=self.name,
             n_in=len(names),

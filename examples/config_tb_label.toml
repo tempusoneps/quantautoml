@@ -58,6 +58,9 @@ max_features = 30
 monotonic_tolerance = 0.05
 mi_floor = 0.0
 synergy_delta = 0.01
+regime_max_features = 8
+regime_mi_ir_min = 0.5
+regime_f3_top_k = 60
 
 [models]
 # GBDT Trio Tournament & Deep Optuna TPE Tuning
@@ -96,14 +99,14 @@ latency_repeats = 200
 # Independent Predict-to-Order policy selection (Fit: Train/Cal -> Select: Val -> Blind OOS)
 enabled = true
 mode = "select"
-candidates = ["cost_aware_deadzone", "neutral_cross", "continuous_vol_target"]
+candidates = ["risk_adjusted_ev", "cost_aware_deadzone", "neutral_cross", "continuous_vol_target"]
 edge_horizon = 21
 execution_price = "next_open"
-cost_multiplier_grid = [1.5, 2.5, 3.5]
+cost_multiplier_grid = [2.0, 3.0, 4.5]
 rebalance_delta_grid = [0.20, 0.35, 0.50]
-enter_pct_grid = [0.10, 0.15, 0.20]
-exit_pct_grid = [0.30, 0.40, 0.50, 0.55]
-rank_window = 500
+enter_pct_grid = [0.10, 0.15]
+exit_pct_grid = [0.45, 0.50, 0.55]
+rank_window = 2000
 vol_target_annual = 0.15
 vol_lookback = 42
 min_confidence = 0.0
