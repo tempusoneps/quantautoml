@@ -123,6 +123,9 @@ synergy_delta = 0.01
 | `features.mi_floor` | `0.0` | `>= 0.0` | **F6 (Regime MI)** | Ngưỡng MI hiệu chỉnh chi-square tối thiểu trong ít nhất một trạng thái thị trường (Bull / Bear / Sideways). |
 | `features.synergy_delta` | `0.01` | `>= 0.0` | **F6 (Synergy)** | Mức tăng tương tác thông tin tối thiểu $I(X_i, X_j; Y) - I(X_i; Y) - I(X_j; Y)$ (sau hiệu chỉnh bias) để bảo vệ cặp đặc trưng hiệp đồng. |
 | `features.max_features` | `30` | `>= 1` | **F8 (JMI Selector)** | Số lượng đặc trưng tối đa được chọn vào tập **Golden Feature Set** cuối cùng bằng thuật toán Joint Mutual Information. |
+| `features.regime_max_features` | `8` | `>= 0` | **F3, F8 (Barrier-Regime)** | Số lượng đặc trưng phi hướng (barrier-regime) tối đa được giữ ở tầng cuối `f8_jmi` (`0` để tắt nhánh barrier-regime). |
+| `features.regime_mi_ir_min` | `0.5` | `>= 0.0` | **F3 (Barrier-Regime)** | Ngưỡng Miller-Madow debiased MI-IR tối thiểu để đặc trưng phi hướng vượt qua cổng barrier-regime ở `f3_ic_stability`. |
+| `features.regime_f3_top_k` | `60` | `>= 0` hoặc `None` | **F3 (Barrier-Regime)** | Giới hạn top-M đặc trưng phi hướng có `(mi_ir, mi)` cao nhất được cứu qua `f3_ic_stability` (ngăn bùng nổ $O(F \cdot K)$ ở `f4_collinearity`; `None` = không giới hạn, `0` = không cứu thêm). |
 
 ---
 

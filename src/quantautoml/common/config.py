@@ -112,6 +112,7 @@ class FeaturesConfig(_Strict):
     synergy_delta: float = Field(default=0.01, ge=0.0)
     regime_max_features: int = Field(default=8, ge=0)
     regime_mi_ir_min: float = Field(default=0.5, ge=0.0)
+    regime_f3_top_k: int | None = Field(default=60, ge=0)
 
     @model_validator(mode="after")
     def _target_in_horizons(self) -> Self:

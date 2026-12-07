@@ -169,6 +169,60 @@ def test_f3_dual_gate_rescues_regime_only_and_respects_disable() -> None:
     assert f3_on.regime_mi_["x_reg"] > f3_on.regime_mi_["x_reg_dup"]
 
 
+def test_f3_regime_top_k_caps_rescued_features_by_mi_ir_and_mi() -> None:
+    rng = np.random.default_rng(77)
+    n = 2000
+    y = rng.choice(np.array([0, 1, 2, 3, 4], dtype=np.int32), size=n)
+    signed = (y - 2).astype(np.float64)
+    abs_mag = np.abs(signed)
+
+    x_dir = signed + rng.normal(0.0, 0.5, size=n)
+    # 4 non-directional regime features with decreasing signal-to-noise (all symmetric -> ~0 directional IC)
+    x_r1 = abs_mag + rng.normal(0.0, 0.15, size=n)
+    x_r2 = abs_mag + rng.normal(0.0, 0.45, size=n)
+    x_r3 = abs_mag + rng.normal(0.0, 0.85, size=n)
+    x_r4 = abs_mag + rng.normal(0.0, 1.25, size=n)
+    X = np.column_stack([x_dir, x_r4, x_r2, x_r1, x_r3]).astype(np.float32)
+    names = ("x_dir", "x_r4", "x_r2", "x_r1", "x_r3")
+    labels_aux = {
+        "fwd_ret_1": (0.01 * signed + rng.normal(0.0, 0.005, size=n)).astype(np.float32),
+        "fwd_ret_5": (0.008 * signed + rng.normal(0.0, 0.006, size=n)).astype(np.float32),
+        "fwd_ret_10": (0.006 * signed + rng.normal(0.0, 0.007, size=n)).astype(np.float32),
+    }
+    ctx = FitContext(
+        feature_names=names,
+        labels_aux=labels_aux,
+        task_type=TaskType.MULTICLASS_CLASSIFICATION,
+        n_classes=5,
+    )
+
+    # Unlimited (None): all 4 regime features rescued alongside x_dir
+    f3_unlim = ICStabilityFilter(
+        _base_cfg(regime_max_features=4, regime_f3_top_k=None)
+    ).fit(X, y, ctx)
+    assert "x_dir" in f3_unlim.output_names_
+    assert len(f3_unlim.regime_only_features_) == 4
+
+    # Capped at top-2: keeps x_dir + top-2 strongest regime features (x_r1, x_r2), preserves column order
+    f3_top2 = ICStabilityFilter(
+        _base_cfg(regime_max_features=4, regime_f3_top_k=2)
+    ).fit(X, y, ctx)
+    assert "x_dir" in f3_top2.output_names_
+    assert f3_top2.regime_only_features_ == ("x_r2", "x_r1")
+    assert set(f3_top2.output_names_) == {"x_dir", "x_r1", "x_r2"}
+    assert "regime_f3_top_k" in f3_top2.report_.dropped["x_r3"]
+    assert "regime_f3_top_k" in f3_top2.report_.dropped["x_r4"]
+    assert any("capped at regime_f3_top_k=2" in note for note in f3_top2.report_.notes)
+
+    # Capped at 0: rescues 0 non-directional features while keeping directional track
+    f3_zero = ICStabilityFilter(
+        _base_cfg(regime_max_features=4, regime_f3_top_k=0)
+    ).fit(X, y, ctx)
+    assert f3_zero.output_names_ == ("x_dir",)
+    assert f3_zero.regime_only_features_ == ()
+    assert any("capped at regime_f3_top_k=0" in note for note in f3_zero.report_.notes)
+
+
 def test_f4_rank_pct_priority_keeps_stronger_regime_feature() -> None:
     X, y, labels_aux, names = _make_symmetric_regime_dataset(n=1500, n_noise=0, seed=31)
     # Put x_reg_dup BEFORE x_reg so tie-breaking favors dup unless MI_z priority works

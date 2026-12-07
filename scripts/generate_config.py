@@ -225,6 +225,7 @@ def build_config_content(
                 "synergy_delta = 0.01",
                 "regime_max_features = 8",
                 "regime_mi_ir_min = 0.5",
+                "regime_f3_top_k = 60",
                 "",
                 "[models]",
                 "# GBDT Trio Tournament & Deep Optuna TPE Tuning",

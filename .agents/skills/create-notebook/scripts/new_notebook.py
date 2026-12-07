@@ -6,6 +6,11 @@ import re
 from pathlib import Path
 from typing import Any
 
+TEMPLATES: dict[str, str] = {
+    "analysis": "run-analysis-template.ipynb",
+    "pipeline": "run-pipeline-template.ipynb",
+}
+
 
 def slugify(text: str) -> str:
     lowered = text.strip().lower()
@@ -21,8 +26,9 @@ def find_repo_root(start: Path) -> Path:
     return start
 
 
-def load_template(skill_dir: Path) -> dict[str, Any]:
-    template_path = skill_dir / "assets" / "run-analysis-template.ipynb"
+def load_template(skill_dir: Path, mode: str) -> dict[str, Any]:
+    template_name = TEMPLATES[mode]
+    template_path = skill_dir / "assets" / template_name
     if not template_path.exists():
         raise SystemExit(f"Missing template: {template_path}")
     with template_path.open("r", encoding="utf-8") as f:
@@ -59,17 +65,36 @@ def set_run(notebook: dict[str, Any], run_name: str) -> None:
         raise SystemExit("Template has no <run_name> placeholder")
 
 
+def set_config(notebook: dict[str, Any], config_file: str) -> None:
+    if _replace_in_cells(notebook, "<config_file>", config_file) == 0:
+        raise SystemExit("Template has no <config_file> placeholder")
+
+
 def default_output(repo_root: Path, title: str) -> Path:
     filename = f"{slugify(title)}.ipynb"
     return repo_root / "notebooks" / filename
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Scaffold a full-pipeline QuantAutoML run notebook.")
+    parser = argparse.ArgumentParser(description="Scaffold a full-pipeline QuantAutoML notebook.")
+    parser.add_argument(
+        "--mode",
+        choices=tuple(TEMPLATES),
+        default="analysis",
+        help=(
+            "'analysis' reads existing runs/<run> artifacts (default); "
+            "'pipeline' runs every phase step-by-step via the Python API and writes runs/<run>."
+        ),
+    )
     parser.add_argument(
         "--run",
         default=None,
-        help="Run folder name under runs/ (fills RUN_NAME; warns if it does not exist).",
+        help="Run folder name under runs/ (fills RUN_NAME).",
+    )
+    parser.add_argument(
+        "--config",
+        default="config.toml",
+        help="Config file path relative to repo root (fills CONFIG_FILE; default: config.toml).",
     )
     parser.add_argument(
         "--title",
@@ -97,11 +122,14 @@ def main() -> None:
     skill_dir = script_path.parents[1]
     repo_root = find_repo_root(skill_dir)
 
-    notebook = load_template(skill_dir)
+    notebook = load_template(skill_dir, args.mode)
     set_title(notebook, args.title)
+    set_config(notebook, args.config)
+    if args.mode == "pipeline" and not (repo_root / args.config).is_file():
+        print(f"warning: config file not found under {repo_root}: {args.config}")
     if args.run:
         set_run(notebook, args.run)
-        if not (repo_root / "runs" / args.run).is_dir():
+        if args.mode == "analysis" and not (repo_root / "runs" / args.run).is_dir():
             print(f"warning: runs/{args.run} not found under {repo_root}")
 
     out_path = args.out or default_output(repo_root, args.title)
@@ -115,7 +143,7 @@ def main() -> None:
         json.dump(notebook, f, indent=2)
         f.write("\n")
 
-    print(f"Wrote {out_path} from the full-pipeline template.")
+    print(f"Wrote {out_path} from the {args.mode} template.")
 
 
 if __name__ == "__main__":
