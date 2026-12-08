@@ -61,6 +61,20 @@ class PolicySelectionResult:
     hurdle_applied: bool
 
 
+def _val_selection_score(cand: PolicyCandidateResult, cfg: ExecutionConfig) -> float:
+    """Stability-aware selection score across Cal segments and Val (RULE-01, RULE-09).
+
+    Combines Val Net Sharpe with worst-case Net Sharpe across all Cal+Val slices and
+    penalizes excessive Val drawdown and insufficient trade counts, preventing
+    single-segment Val spikes from overriding more consistent policies.
+    """
+    seg_sharpes = [m.net_sharpe for m in cand.cal_metrics.values()] + [cand.val_net_sharpe]
+    worst_sharpe = min(seg_sharpes)
+    mdd_pen = cfg.mdd_penalty_weight * max(0.0, cand.val_mdd - cfg.max_mdd_penalty_threshold)
+    trade_pen = 2.0 if cand.val_n_trades < cfg.min_trades_per_segment else 0.0
+    return 0.5 * cand.val_net_sharpe + 0.5 * worst_sharpe - mdd_pen - trade_pen
+
+
 def evaluate_weights_summary(
     *,
     weights: NDArray[np.float64],
@@ -197,16 +211,10 @@ class PolicySelector:
                 )
             )
 
-        # Rank top candidates on Cal, then pick best generalized candidate on Val
+        # Rank top candidates on Cal, then pick best stability-adjusted candidate on Cal+Val
         by_cal = sorted(results, key=lambda r: r.cal_score, reverse=True)
         top_k = by_cal[: max(1, min(5, len(by_cal)))]
-        best_val = max(
-            top_k,
-            key=lambda r: (
-                r.val_net_sharpe
-                - (2.0 if r.val_n_trades < self.cfg.min_trades_per_segment else 0.0)
-            ),
-        )
+        best_val = max(top_k, key=lambda r: _val_selection_score(r, self.cfg))
 
         # RULE-05 Earn Its Place: simplest baseline (lowest complexity) vs best_val
         baseline = min(results, key=lambda r: (self._policy_complexity(r.policy_name), -r.cal_score))
