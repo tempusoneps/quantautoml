@@ -299,3 +299,9 @@ Hiện thực hóa `RULE-09`:
 | Unit | `tests/unit/test_walkforward_oos.py` | `generate_walkforward_windows()`, `WalkForwardOOSRunner`, purging `horizon_h`. |
 | Integration | `tests/integration/test_friction_backtest.py` | Tích hợp end-to-end Tier 1 Friction-Aware Backtest trên bundle thực. |
 | Integration | `tests/integration/test_realworld_backtest.py` | Tích hợp end-to-end Tier 2 RealWorld Backtest qua `tempusonebt`. |
+
+---
+
+## 8. Bổ sung v1.1 (Prior-Power Classification Decoding)
+
+- **Giải mã phân lớp OOS (`metrics/classification.py`, `backtest/runner.py`):** `calc_classification_metrics()` hỗ trợ tham số tùy chọn `class_multipliers` (đọc từ `ensemble_meta.json` của bundle) để đánh giá `accuracy`, `balanced_accuracy`, `macro_f1`, `per_class` và `confusion_matrix` nhất quán với `Predictor.predict_class()` trong production.

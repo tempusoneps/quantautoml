@@ -221,3 +221,11 @@ Triển khai tại [`src/quantautoml/packaging/templates/predictor_template.py`]
 | [`tests/unit/test_packaging_bundle.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_packaging_bundle.py) | `ONNXBundleExporter`, atomic export, `BundleManifest`. |
 | [`tests/unit/test_pipeline_packaging.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_pipeline_packaging.py) | Tích hợp Phase `05_packaging` trong `run_pipeline()` và `refit_on_train_cal`. |
 | [`tests/integration/test_zero_leakage_packaging.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/integration/test_zero_leakage_packaging.py) | Kiểm thử tích hợp Zero Leakage (RULE-01) cho đóng gói bundle. |
+
+---
+
+## 8. Bổ sung v1.1 (Factorized Multi-Head ONNX & `predict_class()`)
+
+- **Đóng gói Multi-Head Factorized (`bundle.py`):** Khi mô hình là `FactorizedGBDCandidate`, `ONNXBundleExporter` xuất cặp đồ thị `model_{i}_dir.onnx` và `model_{i}_regime.onnx`, lưu metadata ánh xạ đầu ra vào `ensemble_meta.json`, và kiểm định sai số số học `max_abs_diff < 1e-4` (RULE-06) trên toàn bộ đường suy luận hợp nhất.
+- **Hàm `predict_class()` trong `predictor_template.py`:** Bổ sung `Predictor.predict_class(X) -> np.ndarray[int32]` áp dụng `class_multipliers` (nếu có) thuần `numpy + onnxruntime` (đảm bảo RULE-07).
+- **Kiểm thử bổ sung:** [`tests/unit/test_factorized_packaging.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_factorized_packaging.py).

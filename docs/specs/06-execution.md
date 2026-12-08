@@ -242,3 +242,12 @@ Trong `StreamingOrderEngine.step_precomputed()`:
 | Unit | `tests/unit/test_execution_config.py` | Xác thực `ExecutionConfig` và các validator lưới tham số. |
 | Unit | `tests/unit/test_execution_engine.py` | `ExpectedReturnEdge`, `entropy_confidence`, 3 policy, `NoTradeBandController`, Risk Overlays, Session Flat Guard, và Batch == Streaming parity. |
 | Unit | `tests/unit/test_execution_selector_exporter.py` | `PolicySelector` (`RULE-01`, `RULE-05`), `build_engine_from_artifact()`, `export_order_engine()` (`RULE-07`), `OrderEngine` parity, và `run_execution_on_run_dir()`. |
+
+---
+
+## 8. Bổ sung v1.1 (2nd-Moment EV, Pre-Refit Cache & Stability-Aware Selection)
+
+- **2nd-Moment Edge & `RiskAdjustedEVPolicy` (`edge.py`, `policies.py`):** Mở rộng `ExpectedReturnEdge` tính đồng thời kỳ vọng và phương sai/độ lệch chuẩn bậc 2 có co giãn khuếch tán theo phiên (`diffusion_session_scaling`), bổ sung `RiskAdjustedEVPolicy` định cỡ vị thế theo tỷ số EV điều chỉnh rủi ro.
+- **Chống Refit Leakage (`runner.py`):** `run_execution_on_run_dir()` ưu tiên nạp cache pre-refit `04_ensemble/03_cal_oos_predictions.npz` và xác thực khớp `index` với `cal_a.npz`/`cal_b.npz` trước khi chạy `PolicySelector` (RULE-01).
+- **Stability-Aware Selection (`selector.py`):** `_val_selection_score()` kết hợp `0.5 * val_net_sharpe + 0.5 * min(cal_a, cal_b, val)` trừ phạt MDD vượt ngưỡng và phạt số lệnh thấp, hạn chế chọn nhầm policy tăng đột biến cục bộ trên Val.
+- **Kiểm thử bổ sung:** [`tests/unit/test_execution_ev.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_execution_ev.py), [`tests/integration/test_refit_execution_leakage.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/integration/test_refit_execution_leakage.py).

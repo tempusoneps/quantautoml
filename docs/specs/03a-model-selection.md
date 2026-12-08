@@ -246,3 +246,11 @@ Khi `cfg.models is not None`, `run_pipeline()` ghi hai tệp báo cáo cho Phase
 - [`tests/unit/test_tournament.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_tournament.py) — Kiểm thử `ModelTournament`, `fold_subwindow_ics`, adaptive bounds và xếp hạng.
 - [`tests/unit/test_decision_engine.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_decision_engine.py) — Kiểm thử 3 cổng cứng, greedy pruning và fallback `SINGLE_MODEL`.
 - [`tests/integration/test_zero_leakage_models.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/integration/test_zero_leakage_models.py) — Kiểm thử tích hợp bất biến chống rò rỉ dữ liệu (RULE-01) cho toàn bộ tầng mô hình.
+
+---
+
+## 8. Bổ sung v1.1 (Factorized Multi-Head GBDT & `sample_weight`)
+
+- **Factorized Candidate ([`src/quantautoml/models/factorized.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/models/factorized.py)):** Bổ sung `FactorizedGBDCandidate` (bật qua `models.factorized_multiclass`) tách bài toán đa lớp thành 2 đầu độc lập: đầu **Direction** ($P(d \mid x)$) và đầu **Regime** ($P(z \mid x)$), hợp nhất xác suất theo tích điều kiện và tự động bảo vệ nhánh nhị phân ($K_z = 2$).
+- **Hỗ trợ `sample_weight`:** Các wrapper trong [`src/quantautoml/models/candidates.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/models/candidates.py) hỗ trợ truyền `sample_weight` đồng nhất cho LightGBM, XGBoost và CatBoost trong `tournament.py` và `tuner.py`.
+- **Kiểm thử bổ sung:** [`tests/unit/test_factorized_candidates.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_factorized_candidates.py).

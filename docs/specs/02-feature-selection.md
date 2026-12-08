@@ -225,3 +225,14 @@ Khi `cfg.features is not None`, Giai đoạn 2 ghi các tệp sau dưới `runs/
   - [`tests/unit/test_metrics_ic.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_metrics_ic.py), [`tests/unit/test_metrics_icir.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_metrics_icir.py), [`tests/unit/test_metrics_ic_sharpe.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_metrics_ic_sharpe.py), [`tests/unit/test_metrics_fdr.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_metrics_fdr.py)
 - **Integration tests:**
   - [`tests/integration/test_zero_leakage_funnel.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/integration/test_zero_leakage_funnel.py)
+
+---
+
+## 8. Bổ sung v1.1 (Dual-Gate Barrier-Regime Track)
+
+- **Nhánh Barrier-Regime (`src/quantautoml/features/barrier_regime.py`):** Bổ sung bộ chấm điểm `BarrierRegimeScorer` cho bài toán đa lớp (5-class triple barrier) với **debiased MI-IR** (Miller-Madow correction) và **G-test Benjamini-Hochberg FDR** trên nhãn regime biên/trung tâm (`z`), hoạt động hoàn toàn trên tập `Train` (RULE-01).
+- **Tích hợp F3, F4, F8:**
+  - **F3 (`ic_stability.py`):** Dual-gate giữ đặc trưng đạt cổng hướng (`directional`) hoặc cổng `barrier_regime`, giới hạn số đặc trưng regime-only bằng `features.regime_f3_top_k`.
+  - **F4 (`collinearity.py`):** Ưu tiên giữ đặc trưng theo rank-percentile hợp nhất giữa directional và regime score khi loại đa cộng tuyến.
+  - **F8 (`jmi.py`):** Hỗ trợ quota đặc trưng regime (`features.regime_jmi_quota`), tự động fallback an toàn khi tập ứng viên regime rỗng.
+- **Kiểm thử bổ sung:** [`tests/unit/test_barrier_regime.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_barrier_regime.py).

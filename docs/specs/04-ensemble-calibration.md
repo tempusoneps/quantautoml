@@ -285,3 +285,11 @@ Tại [`pipeline.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quanta
 | [`tests/unit/test_temperature_calibration.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_temperature_calibration.py) | `TemperatureCalibrator` cho Binary/Multiclass, giảm ECE, và bất biến thứ hạng (RULE-03). |
 | [`tests/unit/test_metrics_calibration.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_metrics_calibration.py) | Độ chính xác và edge cases của `calc_ece()`. |
 | [`tests/integration/test_zero_leakage_ensemble.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/integration/test_zero_leakage_ensemble.py) | Kiểm thử tích hợp Zero Leakage (RULE-01) cho Phase 04 ở cả `STATIC_5WAY` và `OOF_ASSISTED`. |
+
+---
+
+## 8. Bổ sung v1.1 (ECE Guard, Prior-Power Decoder & Pre-Refit Cal Cache)
+
+- **ECE Calibration Guard (`calibration.py`):** Chỉ chấp nhận nhiệt độ $T$ tối ưu nếu làm giảm ECE trên tập `Cal` (nếu không, fallback về $T = 1.0$) nhằm bảo vệ xác suất trước hiện tượng over-sharpening mà vẫn giữ nguyên RULE-03 (`rank_ic_preserved = true`).
+- **Prior-Power Class Decoder (`calibration.py`):** Tính `class_multipliers` theo tham số `ensemble.prior_power_beta` (lưu vào `02_calibration_report.json` và `ensemble_meta.json`) để cải thiện giải mã nhãn cho các lớp thiểu số mà không làm thay đổi xác suất đã hiệu chuẩn.
+- **Pre-Refit OOS Calibration Cache (`04_ensemble/03_cal_oos_predictions.npz`):** Lưu sẵn xác suất dự báo trước khi refit (`refit_on_train_cal`) trên `Cal-A`/`Cal-B` kèm `index` để Phase `06_execution` nạp lại không bị refit leakage.
