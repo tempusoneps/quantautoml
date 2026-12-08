@@ -174,6 +174,8 @@ features_path   = "datasets/feature.parquet"
 labels_path     = "datasets/label.csv"   # bỏ trống / lược bỏ -> Unsupervised
 timestamp_col   = "Date"
 min_match_ratio = 0.95
+# date_from     = "2022-01-01"           # tùy chọn: cắt dữ liệu từ mốc này (ISO-8601, inclusive)
+# date_to       = "2024-12-31"           # tùy chọn: cắt dữ liệu tới mốc này (inclusive hết ngày nếu YYYY-MM-DD)
 
 [labels]
 selected             = "is_peak_10"      # cột nhãn mục tiêu; hoặc "allow_entry", "direction_filter"
@@ -181,6 +183,7 @@ ignore_other_columns = true              # true: bỏ qua các cột nhãn phụ
 
 [split]
 horizon_h = 21                           # số nến Purging & Embargo ở mọi ranh giới tập dữ liệu; >= 1
+static_ratios = [75, 5, 5, 5, 10]        # tùy chọn: tỷ lệ [Train, Cal-A, Cal-B, Val, OOS] khi N >= 10,000 (mặc định [60, 10, 10, 10, 10])
 ```
 
 | Khóa | Mặc định | Bắt buộc | Mô tả chi tiết |
@@ -189,10 +192,13 @@ horizon_h = 21                           # số nến Purging & Embargo ở mọ
 | `data.labels_path` | `None` | Không | Đường dẫn tới file nhãn (`.parquet` hoặc `.csv`); nếu lược bỏ $\to$ chạy chế độ `UNSUPERVISED`. |
 | `data.timestamp_col` | `"timestamp"` | Không | Tên cột thời gian ở cả hai file. Được chuẩn hóa tự động về UTC `datetime64[us]` và kiểm tra tăng dần nghiêm ngặt. |
 | `data.min_match_ratio` | `0.95` | Không | Tỷ lệ khớp timestamp tối thiểu `(0.0, 1.0]` khi inner-join `features` và `labels`. Nếu thấp hơn sẽ ném `TimestampAlignmentError`. |
+| `data.date_from` | `None` | Không | Mốc thời gian bắt đầu (ISO-8601 `YYYY-MM-DD` hoặc `YYYY-MM-DDTHH:MM:SS[Z]`, inclusive). Cắt ngay đầu bước Ingestion trước mọi xử lý (encode/join/`fwd_ret_h`). |
+| `data.date_to` | `None` | Không | Mốc thời gian kết thúc (ISO-8601, inclusive; nếu dạng `YYYY-MM-DD` thì tính tới `23:59:59.999999` UTC). Đảm bảo `date_from <= date_to`. |
 | `labels.selected` | `None` | Có (nếu có `labels_path`) | Tên cột nhãn dùng để suy luận loại bài toán (`binary_classification` hoặc `multiclass_classification`) và huấn luyện mô hình. |
 | `labels.ignore_other_columns` | `false` | Không | Khi đặt `true`, bộ nạp dữ liệu chỉ giữ lại đúng cột `labels.selected` và bỏ qua mọi cột khác trong file nhãn (rất hữu ích khi file `label.csv` chứa nhiều cột chữ/boolean khác không dùng tới). Các cột `fwd_ret_*` cho Phase 2 sẽ được tự động tính từ cột giá `Close`. |
 | `labels.mapping` | `None` | Không | Bảng `[labels.mapping]` ánh xạ nhãn dạng **chuỗi văn bản** sang **số có hướng** trước khi suy luận bài toán (xem mục `[labels.mapping]` bên dưới). |
 | `split.horizon_h` | — | Có | Số cây nến Purging & Embargo bị loại bỏ tại mỗi ranh giới giữa các tập `Train`, `Cal-A`, `Cal-B`, `Val`, `OOS` ($\ge 1$). |
+| `split.static_ratios` | `[60, 10, 10, 10, 10]` | Không | Tỷ lệ 5 phần nguyên dương `[Train, Cal-A, Cal-B, Val, OOS]` có tổng bằng `100` khi chạy chế độ `STATIC_5WAY` ($N \ge 10{,}000$). Script `scripts/generate_config.py` sinh mặc định `[75, 5, 5, 5, 10]`. |
 
 ### Nhãn có hướng (`[labels.mapping]`)
 
@@ -235,9 +241,10 @@ rolling_window = 63
 dcor_threshold = 0.85
 cluster_distance = 0.30
 max_nan_ratio = 0.60
-min_unique_ratio = 0.01
+min_unique_ratio = 0.0
+max_top_freq_ratio = 0.995
 min_cv = 1e-6
-max_peak_var_ratio = 50.0
+# max_peak_var_ratio = 5.0               # tùy chọn (mặc định None = tắt)
 max_features = 30
 monotonic_tolerance = 0.05
 mi_floor = 0.0
@@ -250,9 +257,10 @@ synergy_delta = 0.01
 | `features.target_horizon` | — | Thuộc `ic_horizons` | F3–F5 | Kỳ hạn mục tiêu chính ($h_{\text{target}}$) để chấm điểm IC và ICIR. |
 | `features.price_col` | `"Close"` | Tên cột trong `X` | Ingestion | Tên cột giá đóng cửa trong file features dùng để tự suy `fwd_ret_*`. |
 | `features.max_nan_ratio` | `0.60` | `(0.0, 1.0]` | **F1 (Triage)** | Loại bỏ ngay các cột có tỷ lệ giá trị thiếu (`NaN`/`Inf`) vượt quá 60% trên tập Train. |
-| `features.min_unique_ratio` | `0.01` | `[0.0, 1.0]` | **F2 (Variance)** | Tỷ lệ giá trị duy nhất tối thiểu $n_{\text{unique}} / N_{\text{train}}$ (miễn trừ cho biến nhị phân 2 giá trị). |
+| `features.min_unique_ratio` | `0.0` | `[0.0, 1.0]` | **F2 (Variance)** | Tỷ lệ giá trị duy nhất tối thiểu $n_{\text{unique}} / N_{\text{train}}$ (tùy chọn opt-in; mặc định `0.0` để tránh loại nhầm biến rời rạc/chu kỳ khi $N$ lớn). |
+| `features.max_top_freq_ratio` | `0.995` | `(0.0, 1.0]` | **F2 (Variance)** | Tỷ lệ xuất hiện tối đa của giá trị phổ biến nhất (bất biến theo cỡ mẫu $N$); loại các cột gần như hằng số ($\ge 99.5\%$ một giá trị). |
 | `features.min_cv` | `1e-6` | `>= 0.0` | **F2 (Variance)** | Hệ số biến thiên tối thiểu $|\sigma / \mu|$; loại bỏ các cột gần như hằng số. |
-| `features.max_peak_var_ratio` | `50.0` | `> 0.0` | **F2 (Variance)** | Tỷ số tối đa giữa phân vị 90 của phương sai trượt (`rolling_window`) và phương sai toàn tập Train. |
+| `features.max_peak_var_ratio` | `None` | `> 0.0` hoặc `None` | **F2 (Variance)** | Tùy chọn: tỷ số tối đa giữa phân vị 90 của phương sai trượt (`rolling_window`) và phương sai toàn tập Train (mặc định tắt). |
 | `features.rolling_window` | `63` | `>= 2` | **F2, F3+7, F5, F6** | Kích thước cửa sổ cuộn (nến) để tính Rolling Variance, Rolling Rank IC và phân loại Regime. |
 | `features.icir_min` | `0.30` | float | **F3+7 (IC Stability)** | Ngưỡng $|\text{ICIR}(h_{\text{target}})|$ tối thiểu để đặc trưng được giữ lại. |
 | `features.fdr_alpha` | `0.05` | `(0.0, 0.05]` | **F3+7 (FDR Gate)** | Mức ý nghĩa kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (RULE-08, tối đa 5%). |
@@ -262,6 +270,9 @@ synergy_delta = 0.01
 | `features.mi_floor` | `0.0` | `>= 0.0` | **F6 (Regime MI)** | Ngưỡng MI hiệu chỉnh chi-square tối thiểu trong ít nhất một trạng thái thị trường (Bull / Bear / Sideways). |
 | `features.synergy_delta` | `0.01` | `>= 0.0` | **F6 (Synergy)** | Mức tăng tương tác thông tin tối thiểu $I(X_i, X_j; Y) - I(X_i; Y) - I(X_j; Y)$ (sau hiệu chỉnh bias) để bảo vệ cặp đặc trưng hiệp đồng. |
 | `features.max_features` | `30` | `>= 1` | **F8 (JMI Selector)** | Số lượng đặc trưng tối đa được chọn vào tập **Golden Feature Set** cuối cùng bằng thuật toán Joint Mutual Information. |
+| `features.regime_max_features` | `8` | `>= 0` | **F3, F8 (Barrier-Regime)** | Số lượng đặc trưng phi hướng (barrier-regime) tối đa được giữ ở tầng cuối `f8_jmi` (`0` để tắt nhánh barrier-regime). |
+| `features.regime_mi_ir_min` | `0.5` | `>= 0.0` | **F3 (Barrier-Regime)** | Ngưỡng Miller-Madow debiased MI-IR tối thiểu để đặc trưng phi hướng vượt qua cổng barrier-regime ở `f3_ic_stability`. |
+| `features.regime_f3_top_k` | `60` | `>= 0` hoặc `None` | **F3 (Barrier-Regime)** | Giới hạn top-M đặc trưng phi hướng có `(mi_ir, mi)` cao nhất được cứu qua `f3_ic_stability` (ngăn bùng nổ $O(F \cdot K)$ ở `f4_collinearity`; `None` = không giới hạn, `0` = không cứu thêm). |
 
 ---
 
@@ -275,8 +286,11 @@ n_wf_folds               = 5
 diversity_threshold      = 0.88
 marginal_gain_threshold  = 0.015
 wf_consistency_threshold = 0.60
-complexity_penalty       = 0.05
+complexity_penalty       = 0.25
+# ic_window              = 500             # tùy chọn (mặc định None = thích ứng tối đa 500 nến)
 random_state             = 42
+device                   = "auto"        # "auto" (GPU cho XGBoost/CatBoost nếu có CUDA), "cpu", hoặc "cuda"
+refit_on_train_cal       = false         # true: refit model cuối trên Train+Cal-A+Cal-B sau khi khóa trọng số & T
 enabled_models           = ["lightgbm", "xgboost", "catboost"]
 ```
 
@@ -288,8 +302,11 @@ enabled_models           = ["lightgbm", "xgboost", "catboost"]
 | `models.diversity_threshold` | `0.88` | `(0.0, 1.0]` | Ngưỡng tương quan dự đoán tối đa cho phép giữa các mô hình trong Ensemble. Nếu $\max \text{corr} \ge 0.88$ $\to$ tự động fallback về Single Best Model. |
 | `models.marginal_gain_threshold` | `0.015` | `>= 0.0` | Mức cải thiện Rank IC tối thiểu ($+1.5\%$) của tổ hợp so với mô hình đơn tốt nhất để chấp nhận Ensemble. |
 | `models.wf_consistency_threshold` | `0.60` | `(0.0, 1.0]` | Tỷ lệ số fold Walk-Forward tối thiểu ($\ge 60\%$, tức $\ge 3/5$ folds) mà tổ hợp phải thắng mô hình đơn tốt nhất. |
-| `models.complexity_penalty` | `0.05` | `>= 0.0` | Hệ số phạt độ phức tạp cây trong hàm mục tiêu Optuna: $\text{Score} = \text{IC Sharpe}_{\text{WF}} - 0.05 \times \text{Complexity}$. |
+| `models.complexity_penalty` | `0.25` | `>= 0.0` | Hệ số phạt độ phức tạp cây trong hàm mục tiêu Optuna: $\text{Score} = \text{IC Sharpe}_{\text{WF}} - 0.25 \times \text{Complexity}$. |
+| `models.ic_window` | `None` | `>= 20` hoặc `None` | Cửa sổ rolling IC không chồng lấn trong từng fold Walk-Forward (`fold_subwindow_ics`). Khi `None`, tự động thích ứng theo cỡ fold `max(20, min(500, n // 4))`; khi chỉ định tường minh, clamp theo `n // 4` trên fold nhỏ. |
 | `models.random_state` | `42` | `int` | Hạt giống ngẫu nhiên đảm bảo tính tái lập 100%. |
+| `models.device` | `"auto"` | `"auto"` \| `"cpu"` \| `"cuda"` | Thiết bị huấn luyện GBDT: `"auto"` tự động bật GPU CUDA cho XGBoost & CatBoost nếu có GPU NVIDIA (giữ LightGBM trên CPU); `"cpu"` ép chạy 100% CPU. |
+| `models.refit_on_train_cal` | `false` | `bool` | Tùy chọn opt-in (`STATIC_5WAY`): sau khi khóa siêu tham số, trọng số SLSQP và Temperature $T$, refit lại bản sao model cuối trên `Train + Cal-A + Cal-B` (giữ nguyên `FeatureFunnel` trên `Train`, tuyệt đối không chạm `Val`/`OOS`). |
 | `models.enabled_models` | `["lightgbm", "xgboost", "catboost"]` | Tập con hợp lệ | Danh sách các họ mô hình GBDT tham gia đấu loại. |
 
 ---
@@ -302,21 +319,25 @@ min_weight             = 0.05
 max_weight             = 0.60
 n_bootstrap            = 200
 bootstrap_sample_ratio = 0.80
+bootstrap_block_size   = 20
 shrinkage_factor       = 0.10
 hurdle_ratio           = 0.05
 max_ece_threshold      = 0.05
+# ic_window            = 500               # tùy chọn (mặc định None = thích ứng tối đa 500 nến)
 random_state           = 42
 ```
 
 | Khóa | Mặc định | Ràng buộc | Mô tả chi tiết |
 | :--- | :--- | :--- | :--- |
-| `ensemble.min_weight` | `0.05` | `[0.0, 1.0]` | Cận dưới trọng số $w_i$ của mỗi mô hình trong bài toán tối ưu lồi SLSQP trên tập `Cal-B` (`min_weight < max_weight`). |
+| `ensemble.min_weight` | `0.05` | `[0.0, 1.0]` | Cận dưới trọng số $w_i$ của mỗi mô hình trong bài toán tối ưu lồi SLSQP trên tập `Cal-A` (`min_weight < max_weight`). |
 | `ensemble.max_weight` | `0.60` | `(0.0, 1.0]` | Cận trên trọng số $w_i$ của mỗi mô hình trong SLSQP, chống tập trung rủi ro vào một mô hình duy nhất. |
-| `ensemble.n_bootstrap` | `200` | `>= 10` | Số vòng lấy mẫu Bootstrap trên tập `Cal-B` để giải SLSQP và lấy vector trọng số trung vị (median weights). |
-| `ensemble.bootstrap_sample_ratio` | `0.80` | `(0.0, 1.0]` | Tỷ lệ kích thước mẫu trong mỗi lần lấy mẫu Bootstrap trên `Cal-B` (80% số dòng). |
+| `ensemble.n_bootstrap` | `200` | `>= 10` | Số vòng Moving Block Bootstrap trên tập `Cal-A` để giải SLSQP và lấy vector trọng số trung vị (median weights). |
+| `ensemble.bootstrap_sample_ratio` | `0.80` | `(0.0, 1.0]` | Tỷ lệ kích thước mẫu trong mỗi lần lấy mẫu Moving Block Bootstrap trên `Cal-A` (80% số dòng). |
+| `ensemble.bootstrap_block_size` | `20` | `>= 1` | Độ dài khối liên tiếp (bars) cho Moving Block Bootstrap nhằm bảo toàn cấu trúc tự tương quan thời gian. |
 | `ensemble.shrinkage_factor` | `0.10` | `[0.0, 1.0]` | Hệ số co cụm $\lambda$ kéo trọng số trung vị về trọng số đều $1/K$: $w_{\text{shrunk}} = (1-\lambda)w_{\text{med}} + \lambda (1/K)$. |
-| `ensemble.hurdle_ratio` | `0.05` | `>= 0.0` | **RULE-05 Hurdle Gate:** Trọng số SLSQP phải vượt qua cả Single Best Model và Equal Weights ($1/K$) ít nhất $+5\%$ IC Sharpe trên `Cal-B`; nếu không đạt sẽ tự động fallback về trọng số đều $1/K$. |
-| `ensemble.max_ece_threshold` | `0.05` | `(0.0, 1.0]` | Ngưỡng sai số hiệu chuẩn kỳ vọng tối đa (Expected Calibration Error $< 0.05$) sau khi tối ưu Temperature Scaling ($T > 0$) trên tập `Cal-A`. |
+| `ensemble.hurdle_ratio` | `0.05` | `>= 0.0` | **RULE-05 Hurdle Gate (Out-of-Bag):** Dự đoán OOB của SLSQP phải vượt qua cả Single Best Model và Equal Weights ($1/K$) ít nhất $+5\%$ IC Sharpe; nếu không đạt sẽ tự động fallback. |
+| `ensemble.max_ece_threshold` | `0.05` | `(0.0, 1.0]` | Ngưỡng sai số hiệu chuẩn kỳ vọng tối đa (Expected Calibration Error $< 0.05$) sau khi tối ưu Temperature Scaling ($T > 0$) trên tập `Cal-B`. |
+| `ensemble.ic_window` | `None` | `>= 20` hoặc `None` | Cửa sổ rolling IC không chồng lấn khi chấm `IC Sharpe` và kiểm tra cổng `RULE-05` trong `BootstrapShrinkageEngine` (`Cal-A` / OOF). Khi `None`, tự động thích ứng `max(10, min(500, n // 10))`; khi chỉ định tường minh, clamp theo `n // 4` trên lát cắt nhỏ. |
 | `ensemble.random_state` | `42` | `int` | Hạt giống ngẫu nhiên cho quá trình lấy mẫu Bootstrap. |
 
 ---
@@ -333,10 +354,15 @@ latency_repeats   = 200
 
 [backtest]
 price_col         = "Close"
+open_col          = "Open"
+execution_price   = "close"              # "close" (Close[t]->Close[t+1]) hoặc "next_open" (Open[t+1]->Open[t+2])
 fee_bps           = 4.0
 slippage_bps      = 1.0
 top_pct           = 0.20
 exit_pct          = 0.30
+signal_ema_span   = 1                    # EMA nhân quả làm mượt score (1 = tắt; >= 1)
+min_hold_bars     = 0                    # Số nến nắm giữ vị thế tối thiểu (0 = tắt; >= 0)
+# eod_flat_time   = "14:25"              # tùy chọn (mặc định None): ép đóng lệnh (pos=0) từ HH:MM trở đi
 rank_window       = 2000
 ic_window         = 500
 min_rank_ic       = 0.035
@@ -362,10 +388,14 @@ min_downside_ic   = 0.0
 | Khóa | Mặc định | Ràng buộc | Mô tả chi tiết |
 | :--- | :--- | :--- | :--- |
 | `backtest.price_col` | `"Close"` | Tên cột trong `X` | Cột giá đóng cửa trong ma trận đặc trưng thô của tập `OOS` dùng để tính lợi suất thị trường $r_t = \text{Close}_{t+1}/\text{Close}_t - 1$. |
+| `backtest.open_col` | `"Open"` | Tên cột trong `X` | Cột giá mở cửa dùng khi `execution_price = "next_open"`. |
+| `backtest.execution_price` | `"close"` | `"close"` \| `"next_open"` | Chế độ giá khớp lệnh ở Tier 1: `"close"` (mặc định) hoặc `"next_open"` ($r_t = \text{Open}_{t+2}/\text{Open}_{t+1} - 1$, đồng bộ với Tier 2). Báo cáo OOS luôn kèm `daily_net_sharpe` ($\times\sqrt{252}$) và `deflated_sharpe_ratio`. |
 | `backtest.fee_bps` | `4.0` | `>= 0.0` | Phí giao dịch (Taker fee) tính theo **Basis Points** ($1\text{ bps} = 0.01\% = 10^{-4}$). |
 | `backtest.slippage_bps` | `1.0` | `>= 0.0` | Độ trượt giá khớp lệnh (Slippage) tính theo **Basis Points**. Tổng chi phí mỗi đơn vị turnover là `(fee_bps + slippage_bps) / 10000`. |
 | `backtest.top_pct` | `0.20` | `(0.0, 0.5)` | **Ngưỡng mở vị thế (Entry Percentile):** Mở Long (`+1`) khi phân vị tín hiệu $\ge 1 - \text{top\_pct}$ (`0.80`, tức Top 20%); mở Short (`-1`) khi phân vị $\le \text{top\_pct}$ (`0.20`, tức Bottom 20%). |
 | `backtest.exit_pct` | `0.30` | `[top_pct, 0.5)` | **Ngưỡng đóng vị thế (Hysteresis Exit Percentile):** Đang Long chỉ đóng về Flat (`0`) khi phân vị tụt xuống $< 1 - \text{exit\_pct}$ (`0.70`); đang Short chỉ đóng khi phân vị vượt lên $> \text{exit\_pct}$ (`0.30`). Khoảng đệm `[0.20, 0.30]` giúp triệt tiêu nhiễu đảo lệnh liên tục quanh ngưỡng. |
+| `backtest.signal_ema_span` | `1` | `>= 1` | **Làm mượt tín hiệu nhân quả (Causal EMA):** Hệ số $\alpha = 2 / (\text{span} + 1)$ áp lên điểm tín hiệu trước khi tính phân vị trong `HysteresisBuffer` (`1` = giữ nguyên bản; an toàn với `NaN`/`±inf`). Đánh giá `Rank IC`/`ICIR`/`Downside IC` vẫn dùng raw score gốc (`RULE-02`). |
+| `backtest.min_hold_bars` | `0` | `>= 0` | **Thời gian nắm giữ tối thiểu:** Khi mở vị thế (`0 → ±1`), bắt buộc giữ tối thiểu `min_hold_bars` nến liên tiếp trước khi cho phép thoát/đảo lệnh (`0` = tắt; gặp `NaN` vẫn thoát về phẳng an toàn). |
 | `backtest.rank_window` | `2000` | `>= 20` | Số cây nến quá khứ trong cửa sổ trượt nhân quả dùng để tính phân vị tín hiệu cho `HysteresisBuffer`. |
 | `backtest.ic_window` | `500` | `>= 20` | Cửa sổ trượt (số nến) trên tập OOS để tính chuỗi Rolling Rank IC (cho `ICIR`) và lợi suất thị trường trượt (cho `Downside IC`). |
 | `backtest.min_rank_ic` | `0.035` | float | **Hard Gate 1:** Rank IC tối thiểu trên toàn tập OOS (`rank_ic > 0.035`). |
@@ -394,7 +424,7 @@ ohlcv_volume_col = "Volume"
 
 | Khóa | Mặc định | Ràng buộc | Mô tả chi tiết |
 | :--- | :--- | :--- | :--- |
-| `realworld.enabled` | `false` | `bool` | Cờ bật/tắt tầng backtest thực chiến Tier 2 (`backtesting.py`). Đặt `false` để chỉ chạy Tier 1 (NumPy vectorized); đặt `true` để tự động xuất thêm `realworld_report.json`, `trades.csv` và `backtest_report.html` khi Tier 1 `accepted = true`. |
+| `realworld.enabled` | `false` | `bool` | Cờ bật/tắt tầng backtest thực chiến Tier 2 (`backtesting.py`). Đặt `false` để chỉ chạy Tier 1 (NumPy vectorized); đặt `true` để tự động xuất thêm `realworld_report.json`, `trades.csv`, `backtest_report.html` và `returns_curve.png` khi Tier 1 `accepted = true`. |
 | `realworld.cash` | `1_000_000.0` | `> 0.0` | Số vốn khởi tạo ban đầu (`initial_cash`) của tài khoản mô phỏng. |
 | `realworld.commission` | `0.0005` | `>= 0.0` | Tỷ lệ phí giao dịch trên mỗi chiều khớp lệnh (`0.0005` = `0.05%` = `5 bps`). |
 | `realworld.margin` | `1.0` | `> 0.0` | Tỷ lệ ký quỹ (`1.0` = không dùng đòn bẩy; `0.2` = đòn bẩy 5x). |
@@ -402,6 +432,7 @@ ohlcv_volume_col = "Volume"
 | `realworld.trade_on_close` | `false` | `bool` | `false`: Tín hiệu tại nến $t$ sẽ khớp lệnh Market tại giá `Open` của nến $t+1$ (chống thiên kiến giá đóng cửa). |
 | `realworld.out_html` | `None` | `str \| None` | Đường dẫn xuất biểu đồ nến HTML tương tác (`backtest_report.html`). |
 | `realworld.out_trades_csv` | `None` | `str \| None` | Đường dẫn xuất nhật ký lệnh chi tiết (`trades.csv`). |
+| `realworld.out_returns_curve` | `None` | `str \| None` | Đường dẫn xuất biểu đồ đường cong lợi nhuận lũy kế theo từng lệnh (`returns_curve.png`). |
 
 
 ---
@@ -416,29 +447,50 @@ Khi chạy lệnh `uv run quantautoml run --config config.toml --out runs/defaul
 
 ```
 runs/default/
-├── ingestion_report.json        # Báo cáo nạp dữ liệu, đồng bộ UTC, ép kiểu float32 & suy diễn fwd_ret_*
-├── task.json                    # Loại bài toán (binary/multiclass/unsupervised), danh sách lớp và 824 cột thô
-├── split_report.json            # Báo cáo chia tập dữ liệu (Static 5-way hoặc OOF) & số dòng Purging/Embargo
-├── train.npz                    # Dữ liệu phân đoạn Train (X, y, timestamps, index)
-├── cal_a.npz                    # Dữ liệu phân đoạn Cal-A (dùng cho Temperature Calibration)
-├── cal_b.npz                    # Dữ liệu phân đoạn Cal-B (dùng cho SLSQP Ensemble Optimization)
-├── val.npz                      # Dữ liệu phân đoạn Validation (dùng kiểm tra sai số số học ONNX < 1e-4)
-├── oos.npz                      # Dữ liệu phân đoạn Out-of-Sample (chỉ đọc bởi OOSBacktestRunner)
-├── funnel_report.json           # Nhật ký chi tiết 7 tầng lọc đặc trưng (F1 -> F8): số cột vào/ra & lý do loại
-├── selected_features.json       # Danh sách các đặc trưng tinh tuyển cuối cùng (Golden Feature Set)
-├── tournament_report.json       # Kết quả đấu loại 30 trials x 3 mô hình (LightGBM, CatBoost, XGBoost)
-├── decision_report.json         # Quyết định chọn Single Best Model hay Ensemble (Diversity, Marginal Gain, WF)
-├── tuning_report.json           # Kết quả tối ưu siêu tham số chuyên sâu bằng Optuna TPE + Hyperband
-├── ensemble_report.json         # Trọng số tối ưu SLSQP (Bootstrap N=200 + Shrinkage 1/K + Hurdle 5% check)
-├── calibration_report.json      # Tham số nhiệt độ T > 0, ECE trước/sau hiệu chuẩn & xác nhận bảo toàn Rank IC
-├── backtest_report.json         # Báo cáo nghiệm thu mù OOS (Rank IC, ICIR, Gross/Net Sharpe, MDD, Latency, Gates)
-└── bundle/                      # Gói mô hình ONNX độc lập sẵn sàng triển khai Production
-    ├── bundle_manifest.json     # Danh mục file trong bundle & sai số max_abs_diff thực tế trên tập Val
-    ├── ensemble_meta.json       # Trọng số mô hình, tham số nhiệt độ T, ngưỡng drift_z_threshold
-    ├── features_schema.json     # Hợp đồng dữ liệu (input_features, model_features, train_mean, train_std)
-    ├── preprocessor.onnx        # Đồ thị ONNX tiền xử lý (xử lý Inf/NaN, bool fill, sinh cột is_nan_*, trích cột)
-    ├── model_0.onnx             # Các mô hình GBDT đã biên dịch sang ONNX
-    └── predictor.py             # Engine suy luận độc lập (~75 dòng thuần numpy + onnxruntime)
+├── 00_run_manifest.json                     # Danh mục trạng thái & artifacts của toàn bộ 7 giai đoạn
+├── config.toml                              # Bản sao cấu hình chính xác đã dùng cho lần chạy
+├── 01_data/
+│   ├── 01_ingestion_report.json             # Báo cáo nạp dữ liệu, đồng bộ UTC, ép kiểu float32 & suy diễn fwd_ret_*
+│   ├── 02_task.json                         # Loại bài toán (binary/multiclass/unsupervised), danh sách lớp & tên cột thô
+│   ├── 03_split_report.json                 # Báo cáo chia tập dữ liệu (Static 5-way hoặc OOF) & số dòng Purging/Embargo
+│   └── segments/
+│       ├── train.npz                        # Dữ liệu phân đoạn Train (X, y, timestamps, index)
+│       ├── cal_a.npz                        # Dữ liệu phân đoạn Cal-A (SLSQP Ensemble Optimization)
+│       ├── cal_b.npz                        # Dữ liệu phân đoạn Cal-B (Temperature Calibration)
+│       ├── val.npz                          # Dữ liệu phân đoạn Validation (kiểm tra sai số số học ONNX < 1e-4)
+│       └── oos.npz                          # Dữ liệu phân đoạn Out-of-Sample (chỉ đọc bởi OOSBacktestRunner)
+├── 02_features/
+│   ├── 01_funnel_report.json                # Nhật ký chi tiết 8 tầng lọc đặc trưng (F1 -> F8): số cột vào/ra & lý do loại
+│   └── 02_selected_features.json            # Danh sách các đặc trưng tinh tuyển cuối cùng (Golden Feature Set)
+├── 03_models/
+│   ├── 01_tournament_report.json            # Kết quả đấu loại 30 trials x 3 mô hình (LightGBM, CatBoost, XGBoost)
+│   ├── 02_decision_report.json              # Quyết định chọn Single Best Model hay Ensemble (Diversity, Marginal Gain, WF)
+│   └── 03_tuning_report.json                # Kết quả tối ưu siêu tham số chuyên sâu bằng Optuna TPE + Hyperband
+├── 04_ensemble/
+│   ├── 01_ensemble_report.json              # Trọng số tối ưu SLSQP (Block Bootstrap + Shrinkage 1/K + OOB Hurdle 5%, ic_window_used)
+│   ├── 02_calibration_report.json           # Tham số nhiệt độ T > 0, ECE guard, prior-power class multipliers & Rank Invariance
+│   └── 03_cal_oos_predictions.npz           # Cache xác suất pre-refit trên Cal-A/Cal-B (chống refit leakage cho bước 06_execution)
+├── 05_packaging/
+│   └── bundle/                              # Gói mô hình ONNX độc lập sẵn sàng triển khai Production
+│       ├── bundle_manifest.json             # Danh mục file trong bundle & sai số max_abs_diff thực tế trên tập Val
+│       ├── ensemble_meta.json               # Trọng số mô hình, tham số nhiệt độ T, class_multipliers, ngưỡng drift_z_threshold
+│       ├── features_schema.json             # Hợp đồng dữ liệu (input_features, model_features, train_mean, train_std)
+│       ├── preprocessor.onnx                # Đồ thị ONNX tiền xử lý (Inf/NaN, bool fill, sinh cột is_nan_*, trích cột)
+│       ├── model_0.onnx                     # Mô hình GBDT ONNX (hoặc model_0_dir.onnx + model_0_regime.onnx khi bật factorized)
+│       └── predictor.py                     # Engine suy luận độc lập thuần numpy + onnxruntime (predict, predict_proba, predict_class)
+├── 06_execution/
+│   ├── 01_policy_tournament.json            # Kết quả đấu loại policy Predict-to-Order trên Cal-A/Cal-B và đánh giá ổn định trên Val
+│   ├── 02_policy_artifact.json              # Policy tốt nhất sau RULE-05 hurdle cùng tham số biên & risk/turnover config
+│   ├── 03_oos_order_plan.npz                # Kế hoạch tỷ trọng vị thế OOS (target_weights, timestamps, index)
+│   ├── 04_oos_execution_report.json         # Báo cáo hiệu năng execution trên Val & OOS (Gross/Net Sharpe, cost_drag, turnover)
+│   └── order_engine.py                      # Engine chuyển xác suất thành lệnh độc lập thuần numpy (RULE-07)
+└── 07_backtest/
+    ├── 01_backtest_report.json              # Báo cáo nghiệm thu mù OOS (Rank IC, ICIR, Gross/Net/Daily Sharpe, DSR, MDD, Gates, Classification)
+    ├── 02_realworld_report.json             # (Tùy chọn Tier 2) Báo cáo mô phỏng khớp lệnh Open[t+1] qua tempusonebt
+    ├── 03_regime_diagnostics.json           # (Sinh bởi `quantautoml diagnose`) Chẩn đoán read-only đa segment (close vs next_open)
+    ├── backtest_report.html                 # (Tùy chọn Tier 2) Biểu đồ nến HTML tương tác
+    ├── returns_curve.png                    # (Tùy chọn Tier 2) Biểu đồ đường cong PnL lũy kế theo từng lệnh
+    └── trades.csv                           # (Tùy chọn Tier 2) Nhật ký giao dịch chi tiết
 ```
 
 ---
@@ -462,7 +514,7 @@ Có **3 file** giúp bạn tra cứu và kiểm toán các đặc trưng (featur
 2. **`bundle/features_schema.json` (Hợp đồng đầu vào & thống kê chuẩn hóa):**
    Lưu cả `input_features` (toàn bộ 824 cột thô đầu vào), `model_features` (các cột sau `preprocessor.onnx`), cùng vector `train_mean` và `train_std` được tính thuần túy trên tập `Train` để kiểm tra cảnh báo trôi phân phối (`DistributionShiftWarning` khi $|z| > 3.0$).
 3. **`funnel_report.json` (Giải thích vì sao từng đặc trưng được giữ hoặc bị loại):**
-   Ghi lại toàn bộ 7 bước lọc (`f1_triage` $\to$ `f2_variance` $\to$ `f3_ic_stability` $\to$ `f4_collinearity` $\to$ `f5_clustering` $\to$ `f6_regime_synergy` $\to$ `f8_jmi`). Với mỗi cột bị loại trong trường `"dropped"`, file ghi rõ lý do định lượng (ví dụ: `icir |0.154| <= icir_min 0.3`, `dcor=0.9850 > 0.85 with kept 'vortex_diff'`, hoặc `cluster 11: represented by 'close_vs_session_range'`).
+   Ghi lại toàn bộ 8 bước lọc (`f1_triage` $\to$ `f2a_variance` $\to$ `f2b_stationarity` $\to$ `f3_ic_stability` $\to$ `f4_collinearity` $\to$ `f5_clustering` $\to$ `f6_regime_synergy` $\to$ `f8_jmi`). Với mỗi cột bị loại trong trường `"dropped"`, file ghi rõ lý do định lượng (ví dụ: `non-stationary: lag1_autocorr=0.99994 > 0.995 and temporal_drift=2.270 > 1.5`, `icir |0.154| <= icir_min 0.3`, `dcor=0.9850 > 0.85 with kept 'vortex_diff'`, hoặc `cluster 11: represented by 'close_vs_session_range'`).
 
 ---
 
@@ -534,22 +586,24 @@ flowchart TD
 ---
 
 ### 2.2. Tầng F2: Multi-Metric Variance Check (`variance.py`)
-- **Mục tiêu:** Loại bỏ các đặc trưng hằng số, gần như không biến thiên, hoặc có biến động phương sai cục bộ bất thường.
+- **Mục tiêu:** Loại bỏ các đặc trưng hằng số, gần như hằng số (bất biến theo cỡ mẫu $N$), hoặc có biến động phương sai cục bộ bất thường.
 - **Quy tắc & Ngưỡng:**
+  - **Cột hằng số:** Nếu $n_{\text{unique}} < 2$ $\to$ Loại.
+  - **Tỷ lệ giá trị phổ biến nhất (Near-Constant, bất biến theo $N$):** Nếu $\text{top\_freq\_ratio} = \frac{\max_v \text{count}(X_j = v)}{N_{\text{valid}}} > \text{max\_top\_freq\_ratio}$ (mặc định $0.995$) $\to$ Loại. Giữ lại đầy đủ các đặc trưng rời rạc/chu kỳ/lượng tử hóa (`session_progress`, `hour`, `body`, `cluster_kmeans_*`) ngay cả khi $N$ lớn.
+  - **Tỷ lệ giá trị duy nhất (tùy chọn opt-in):** Chỉ áp dụng khi `min_unique_ratio > 0.0` (mặc định `0.0`): nếu $n_{\text{unique}} > 2$ và $\frac{n_{\text{unique}}}{N} < \text{min\_unique\_ratio}$ $\to$ Loại.
   - **Hệ số biến thiên:** $|CV| = \frac{\sigma}{\max(|\mu|, \epsilon)} < \text{min\_cv}$ ($10^{-6}$) $\to$ Loại.
-  - **Tỷ lệ giá trị duy nhất:** Nếu $n_{\text{unique}} < 2$ $\to$ Loại. Nếu $n_{\text{unique}} > 2$ và $\frac{n_{\text{unique}}}{N} < \text{min\_unique\_ratio}$ ($0.01$) $\to$ Loại. *(Lưu ý: Biến nhị phân cân bằng có $n_{\text{unique}}=2$ được miễn trừ quy tắc unique_ratio)*.
-  - **Đột biến phương sai cuộn:** $\text{peak\_var\_ratio} = \frac{\text{Percentile}_{90}(\text{Var}_{w=63})}{\text{Var}_{\text{train}}} > \text{max\_peak\_var\_ratio}$ ($50.0$) $\to$ Loại.
+  - **Đột biến phương sai cuộn (tùy chọn):** Khi `max_peak_var_ratio` được cấu hình (mặc định `None`): $\text{peak\_var\_ratio} = \frac{\text{Percentile}_{90}(\text{Var}_{w=63})}{\text{Var}_{\text{train}}} > \text{max\_peak\_var\_ratio}$ $\to$ Loại.
 
 ---
 
 ### 2.3. Tầng F3+7: IC Stability, FDR Gate & Term Structure (`ic_stability.py`)
-- **Mục tiêu:** Đảm bảo khả năng dự báo bền vững theo thời gian, kiểm soát đa giả thuyết (FDR) và kiểm tra tính đơn điệu của cấu trúc kỳ hạn.
+- **Mục tiêu:** Đảm bảo khả năng dự báo bền vững theo thời gian, kiểm soát đa giả thuyết (FDR) an toàn trước tự tương quan chuỗi, và kiểm tra tính đơn điệu suy giảm của cấu trúc kỳ hạn.
 - **Quy tắc & Ngưỡng:**
-  1. **ICIR trên Target Horizon:** $\text{ICIR}(h_{\text{target}}) = \frac{\text{Mean}(\text{Rolling\_IC})}{\text{Std}(\text{Rolling\_IC})} > \text{icir\_min}$ ($0.30$) với cửa sổ cuộn $w=63$. Dấu của IC phải đồng nhất qua các kỳ hạn.
-  2. **Kiểm soát đa giả thuyết Benjamini-Hochberg (RULE-08):**
+  1. **ICIR trên Target Horizon:** $\text{ICIR}(h_{\text{target}}) = \frac{\text{Mean}(\text{Rolling\_IC})}{\text{Std}(\text{Rolling\_IC})} > \text{icir\_min}$ ($0.30$) với cửa sổ cuộn không chồng lấn $w=63$. Dấu của IC phải đồng nhất qua các kỳ hạn.
+  2. **Kiểm soát đa giả thuyết Benjamini-Hochberg (RULE-08):** Tính $p$-value bằng kiểm định **1-sample t-test trên chuỗi `Rolling_IC` không chồng lấn** tại $h_{\text{target}}$ (tránh thổi phồng t-stat do overlapping forward returns), sau đó áp Benjamini-Hochberg:
      $$p_{(1)} \le p_{(2)} \le \dots \le p_{(M)}, \quad k = \max \left\{ i : p_{(i)} \le \frac{i}{M} \alpha \right\} \quad (\alpha = 0.05)$$
      Chỉ giữ các feature có $p \le p_{(k)}$.
-  3. **Cấu trúc kỳ hạn đơn điệu (Term Structure Monotonicity):** Trên các horizons $\{1, 5, 10, 21\}$, mức độ thông tin phải suy giảm tự nhiên:
+  3. **Cấu trúc kỳ hạn đơn điệu (Term Structure Monotonicity):** Từ `target_horizon` trở đi ($h_i \ge h_{\text{target}}$), mức độ thông tin phải suy giảm tự nhiên (không loại nhầm alpha trung hạn khi $h < h_{\text{target}}$ bị nhiễu microstructure):
      $$|\text{ICIR}(h_i)| \ge |\text{ICIR}(h_{i+1})| - \epsilon_{\text{tolerance}} \quad (\epsilon = 0.05)$$
 
 ---
@@ -797,68 +851,92 @@ quantautoml/
 │   │   ├── AI_AGENT_GUIDELINE.md     # Hướng dẫn vai trò, tư duy và workflow của Agent
 │   │   ├── GIT_CONVENTIONS.md        # Chuẩn commit, branching và vệ sinh git
 │   │   └── RULES.md                  # Các quy tắc bất biến (Hard Gates) của dự án
-│   └── plan/                         # Kế hoạch triển khai mô-đun hóa (Modular Planning)
-│       ├── SCOPE.md                  # Phạm vi, mục tiêu và tiêu chí thành công
-│       ├── PHASES.md                 # 5 giai đoạn phát triển sub-systems độc lập
-│       ├── STRUCTURE.md              # Thiết kế chi tiết tầng module nguồn
-│       ├── ARCHITECTURE.md           # Thiết kế kiến trúc, công thức toán học & data flow
-│       ├── TRADE-OFF.md              # Phân tích đánh đổi kỹ thuật & cơ sở toán học
-│       └── PLAN.md                   # Kế hoạch thực thi chi tiết cho phase đang active (Phase 1)
+│   ├── specs/                        # Đặc tả kỹ thuật bám sát mã nguồn theo 7 phase (01 -> 07)
+│   ├── superpowers/                  # Thiết kế & kế hoạch triển khai theo từng đợt nâng cấp
+│   ├── diagrams/                     # Sơ đồ kiến trúc (architecture.svg, predict-to-order.svg)
+│   └── research/                     # Tài liệu nghiên cứu định lượng nội bộ
 ├── src/                              # Mã nguồn chính của thư viện
 │   └── quantautoml/
-│       ├── __init__.py               # Public API package exports
+│       ├── __init__.py               # Package root
+│       ├── __main__.py               # Entry-point `python -m quantautoml`
+│       ├── cli.py                    # CLI (`run`, `diagnose`, `execution`)
+│       ├── pipeline.py               # Bộ điều phối end-to-end 7 giai đoạn
 │       ├── common/                   # Kiểu dữ liệu, cấu hình và ngoại lệ dùng chung
 │       │   ├── __init__.py
+│       │   ├── config.py             # Pydantic PipelineConfig (Data, Features, Models, Ensemble, Packaging, Execution, Backtest)
 │       │   ├── exceptions.py         # Custom exceptions (DataLeakageError, PrecisionValidationError)
 │       │   └── types.py              # Enums (TaskType, SplitMode), Pydantic Schemas, Dataclasses
 │       ├── data/                     # Tầng nạp, đồng bộ và phân chia chuỗi thời gian
 │       │   ├── __init__.py
 │       │   ├── ingestion.py          # Đọc parquet/csv, đồng bộ timestamp UTC ISO-8601, ép kiểu float32
 │       │   ├── task_inference.py     # Suy luận bài toán Binary/Multiclass/Unsupervised từ nhãn Y
-│       │   └── splitter.py           # Adaptive Temporal Splitter (5-way vs OOF) kèm Purging & Embargo
+│       │   └── splitter.py           # Adaptive Temporal Splitter (5-way static_ratios vs OOF) kèm Purging & Embargo
 │       ├── metrics/                  # Tầng tính toán chỉ số định lượng & thống kê
 │       │   ├── __init__.py
 │       │   ├── ic.py                 # Rank IC (Spearman), ICIR, IC Sharpe, Rolling IC, Downside IC
 │       │   ├── fdr.py                # Kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (FDR)
-│       │   └── calibration.py        # Đánh giá sai số hiệu chuẩn xác suất (ECE - Expected Calibration Error)
+│       │   ├── calibration.py        # Đánh giá sai số hiệu chuẩn xác suất (ECE - Expected Calibration Error)
+│       │   └── classification.py     # OOS classification metrics (Accuracy, Macro/Weighted F1, AUC, ECE, class_multipliers)
 │       ├── features/                 # Tầng phễu lọc tính năng thông minh chống rò rỉ (F1 -> F8)
 │       │   ├── __init__.py
+│       │   ├── _binning.py           # Hàm rời rạc hóa quantile dùng chung cho MI/JMI & barrier-regime
 │       │   ├── base.py               # BaseFeatureFilter (Hợp đồng: fit trên Train, transform trên all)
 │       │   ├── triage.py             # F1: NaN/Inf Triage, MCAR/MAR/MNAR indicator, MI score
-│       │   ├── variance.py           # F2: Multi-Metric Variance Check (CV, PeakVar, UniqueRatio)
-│       │   ├── ic_stability.py       # F3+7: Rolling IC Stability, Multi-Horizon Term Structure & FDR Gate
+│       │   ├── variance.py           # F2a: Multi-Metric Variance Check (CV, PeakVar, UniqueRatio)
+│       │   ├── stationarity.py       # F2b: Stationarity Check (lag-1 autocorrelation & temporal drift)
+│       │   ├── barrier_regime.py     # Dual-gate barrier-regime track (debiased MI-IR & G-test FDR)
+│       │   ├── ic_stability.py       # F3+7: Rolling IC Stability, Multi-Horizon Term Structure, FDR & regime_f3_top_k
 │       │   ├── collinearity.py       # F4: Fast Distance Correlation (dCor O(N log N) / Subsampling)
 │       │   ├── clustering.py         # F5: IC-Behavior Hierarchical Clustering với Max-MI
 │       │   ├── regime_synergy.py     # F6: Regime-Aware MI & Synergistic Pairs Detection
-│       │   ├── jmi.py                # F8: Joint Mutual Information feature selection
-│       │   └── funnel.py             # FeatureFunnel điều phối tuần tự 7 tầng lọc không rò rỉ
+│       │   ├── jmi.py                # F8: Joint Mutual Information feature selection (kèm regime quota)
+│       │   └── funnel.py             # FeatureFunnel điều phối tuần tự 8 tầng lọc không rò rỉ
 │       ├── models/                   # Tầng đấu loại mô hình & tối ưu siêu tham số
 │       │   ├── __init__.py
-│       │   ├── candidates.py         # Modern GBDT Trio wrappers (LightGBM, CatBoost, XGBoost)
-│       │   ├── tournament.py         # 30-trials budget tournament trên 5-fold Walk-Forward
-│       │   ├── decision_engine.py    # Quyết định Single vs Ensemble (Diversity, Marginal Gain, WF)
+│       │   ├── candidates.py         # Modern GBDT Trio wrappers (LightGBM, CatBoost, XGBoost) hỗ trợ sample_weight
+│       │   ├── factorized.py         # FactorizedGBDCandidate (multi-head Direction + Regime, binary K_z=2 guard)
+│       │   ├── validation.py         # Purged Walk-Forward CV & fold sub-window IC Sharpe scoring
+│       │   ├── tournament.py         # 30-trials budget tournament trên Walk-Forward CV
+│       │   ├── decision_engine.py    # Quyết định Single vs Ensemble (Diversity, Greedy Pruning, Marginal Gain, WF)
 │       │   └── tuner.py              # Full Optuna TPE Multivariate + HyperbandPruner
 │       ├── ensemble/                 # Tầng tối ưu hóa trọng số lồi & hiệu chuẩn xác suất
 │       │   ├── __init__.py
-│       │   ├── slsqp.py              # Tối ưu lồi SLSQP trên Cal-B (Rank-Transformed Pearson C^2 objective)
-│       │   ├── bootstrap.py          # Bootstrap SLSQP (N=200), Median weight & Shrinkage về 1/K
-│       │   └── calibration.py        # Probability Calibration (Temperature Scaling / Platt) trên Cal-A
+│       │   ├── slsqp.py              # Tối ưu lồi SLSQP trên Cal-A/Cal-B (Rank-Transformed Pearson C^2 objective)
+│       │   ├── bootstrap.py          # Block Bootstrap SLSQP (N=200), Median weight, Shrinkage 1/K & OOB Hurdle
+│       │   └── calibration.py        # Temperature Scaling (kèm ECE guard) & Prior-Power class decoder
 │       ├── packaging/                # Tầng đóng gói phân phối chuẩn ONNX Model Bundle
 │       │   ├── __init__.py
-│       │   ├── bundle.py             # Xuất gói Model Bundle (.onnx, meta, schema, predictor.py)
+│       │   ├── bundle.py             # Xuất gói Model Bundle (.onnx đơn/đa đầu, meta, schema, predictor.py)
 │       │   ├── preprocessor.py       # Dựng preprocessor.onnx từ PreprocessorSpec của FeatureFunnel
 │       │   ├── converters.py         # Chuyển LightGBM/XGBoost/CatBoost sang ONNX (I/O thống nhất)
-│       │   ├── predictor_loader.py   # Nạp predictor.py của bundle (dùng bởi exporter & backtest runner)
+│       │   ├── predictor_loader.py   # Nạp predictor.py của bundle (dùng bởi exporter, execution & backtest)
 │       │   ├── schema.py             # Sinh và kiểm tra features_schema.json (Data Contract)
 │       │   ├── validator.py          # Kiểm tra sai số số học float32 (|y_py - y_onnx| < 10^-4)
 │       │   └── templates/
-│       │       └── predictor_template.py # Mã nguồn predictor.py siêu nhẹ (~50 dòng numpy/onnxruntime)
-│       └── backtest/                 # Tầng nghiệm thu chiến lược mù độc lập trên tập OOS
+│       │       └── predictor_template.py # Mã nguồn predictor.py siêu nhẹ thuần numpy/onnxruntime
+│       ├── execution/                # Tầng chuyển dự báo thành lệnh giao dịch độc lập (Step 06: Predict-to-Order)
+│       │   ├── __init__.py
+│       │   ├── contracts.py          # ExecutionContext, OrderPlan, PolicyArtifact, ExecutionMetricsSummary
+│       │   ├── edge.py               # ExpectedReturnEdge (moment bậc 1 & 2, diffusion session scaling)
+│       │   ├── policies.py           # Các chính sách vị thế (Deadzone, NeutralCross, RiskAdjustedEVPolicy...)
+│       │   ├── risk.py               # Quản trị rủi ro vị thế (vol targeting, EOD flat, leverage/caps)
+│       │   ├── turnover.py           # Rebalance deadband & cost-aware turnover governor
+│       │   ├── engine.py             # OrderEngine hợp nhất edge -> policy -> risk -> turnover
+│       │   ├── selector.py           # PolicySelector (Cal-A/Cal-B tournament + stability-aware Val score + RULE-05)
+│       │   ├── exporter.py           # Xuất order_engine.py độc lập thuần numpy & build_engine_from_artifact()
+│       │   ├── runner.py             # ExecutionRunner nạp pre-refit OOS cal cache chống refit leakage
+│       │   └── templates/
+│       │       └── order_engine_template.py # Mã nguồn order_engine.py độc lập thuần numpy
+│       └── backtest/                 # Tầng nghiệm thu chiến lược mù độc lập trên tập OOS (Step 07)
 │           ├── __init__.py
 │           ├── friction.py           # Mô hình hóa ma trận chi phí (Taker Fee + Slippage) & Turnover
-│           ├── buffer.py             # Dải đệm trễ Hysteresis Buffer Bands kiểm soát vòng quay danh mục
-│           ├── evaluator.py          # Tính toán Net Sharpe, MDD, OOS IC và Downside IC
-│           └── runner.py             # Kịch bản chạy backtest độc lập trên tập OOS
+│           ├── buffer.py             # Dải đệm trễ Hysteresis Buffer Bands (Causal EMA + min_hold_bars + EOD flat)
+│           ├── evaluator.py          # Tính toán Net Sharpe, Daily Sharpe, DSR, MDD, OOS IC và Downside IC
+│           ├── runner.py             # Kịch bản chạy backtest Tier 1 & điều phối Tier 2 trên tập OOS
+│           ├── strategy.py           # Chiến lược khớp lệnh thực tế Open[t+1] tích hợp tempusonebt
+│           ├── realworld_runner.py   # Tier 2 Real-World Backtest Runner (HTML, returns_curve.png, trades.csv)
+│           ├── diagnostics.py        # Chẩn đoán read-only đa segment/regime (close vs next_open)
+│           └── walkforward.py        # Nghiệm thu đa cửa sổ Walk-Forward OOS có Purging & Embargo
 ├── tests/                            # Bộ kiểm thử tự động (Pytest)
 │   ├── conftest.py                   # Pytest fixtures tạo dữ liệu tài chính giả lập
 │   ├── unit/                         # Unit tests cho từng module riêng lẻ
@@ -871,7 +949,7 @@ quantautoml/
 
 ## 2. Các Tầng Kiến Trúc & Luồng Dữ Liệu (Layer Architecture)
 
-Hệ thống được thiết kế theo mô hình luồng đơn hướng (Unidirectional Data Flow), đi qua 6 tầng chính:
+Hệ thống được thiết kế theo mô hình luồng đơn hướng (Unidirectional Data Flow), đi qua 7 tầng chính:
 
 ```mermaid
 flowchart TD
@@ -879,7 +957,8 @@ flowchart TD
     L2 --> L3["3. Model Tournament & Optuna Tuning Layer\n(src/quantautoml/models/)"]
     L3 --> L4["4. Convex Ensemble & Calibration Layer\n(src/quantautoml/ensemble/)"]
     L4 --> L5["5. ONNX Bundle Packaging Layer\n(src/quantautoml/packaging/)"]
-    L5 --> L6["6. Friction-Aware OOS Backtesting Layer\n(src/quantautoml/backtest/)"]
+    L5 --> L6["6. Predict-to-Order Execution Layer\n(src/quantautoml/execution/)"]
+    L6 --> L7["7. Friction-Aware OOS Backtesting Layer\n(src/quantautoml/backtest/)"]
 
     L0["Common Foundation & Types Layer\n(src/quantautoml/common/, src/quantautoml/metrics/)"] -.->|Shared across layers| L1
     L0 -.->|Shared across layers| L2
@@ -887,6 +966,7 @@ flowchart TD
     L0 -.->|Shared across layers| L4
     L0 -.->|Shared across layers| L5
     L0 -.->|Shared across layers| L6
+    L0 -.->|Shared across layers| L7
 ```
 
 ---
@@ -896,22 +976,23 @@ flowchart TD
 | Module / Package | Trách Nhiệm Duy Nhất (Single Responsibility) | Các Ký Hiệu Xuất Bản (Exported Symbols) | Phụ Thuộc Hợp Lệ (Allowed Dependencies) |
 | :--- | :--- | :--- | :--- |
 | `common` | Định nghĩa các kiểu dữ liệu lõi, schemas, enums và custom exceptions. | `TaskType`, `SplitMode`, `SplitResult`, `QuantAutoMLError`, `DataLeakageError` | Thư viện chuẩn, `pydantic` |
-| `metrics` | Cung cấp các hàm toán học đo lường hiệu năng định lượng, kiểm định giả thuyết và đo sai số calibration. | `calc_rank_ic()`, `calc_ic_sharpe()`, `apply_fdr_correction()`, `calc_ece()` | `numpy`, `scipy.stats` |
+| `metrics` | Cung cấp các hàm toán học đo lường hiệu năng định lượng, kiểm định giả thuyết, đo sai số calibration và chỉ số phân lớp OOS. | `calc_rank_ic()`, `calc_ic_sharpe()`, `apply_fdr_correction()`, `calc_ece()`, `calc_classification_metrics()` | `numpy`, `scipy.stats`, `scikit-learn` |
 | `data` | Đọc dữ liệu, đồng bộ hóa chuỗi thời gian, suy luận bài toán và chia dữ liệu chống rò rỉ. | `DataIngestion`, `infer_task_type()`, `AdaptiveTimeSeriesSplitter` | `polars`, `pandas`, `numpy`, `common` |
-| `features` | Triển khai 7 tầng lọc tính năng thông minh, cam kết chỉ `fit()` trên Train và `transform()` trên các tập còn lại. | `BaseFeatureFilter`, `FeatureFunnel`, các bộ lọc `triage`, `variance`, `collinearity`... | `numpy`, `scipy`, `sklearn`, `common`, `metrics` |
-| `models` | Quản lý pool mô hình GBDT Trio, tổ chức đấu loại 30 trials và tối ưu siêu tham số bằng Optuna. | `GBDTTrioPool`, `ModelTournament`, `EnsembleDecisionEngine`, `DeepOptunaTuner` | `lightgbm`, `catboost`, `xgboost`, `optuna`, `common`, `metrics` |
-| `ensemble` | Tối ưu hóa trọng số lồi SLSQP khả vi $C^2$ trên Cal-B và hiệu chuẩn xác suất bằng Temperature Scaling trên Cal-A. | `SmoothSLSQPOptimizer`, `BootstrapShrinkageEnsemble`, `TemperatureCalibrator` | `scipy.optimize`, `numpy`, `common`, `metrics` |
-| `packaging` | Xuất toàn bộ mô hình và tiền xử lý thành ONNX Model Bundle độc lập, kiểm tra sai số số học $< 10^{-4}$. | `ONNXBundleExporter`, `validate_numerical_precision()`, `FeatureSchemaContract` | `onnx`, `onnxruntime`, `common` |
-| `backtest` | Mô phỏng danh mục thực tế có tính phí giao dịch, trượt giá và dải đệm trễ để nghiệm thu độc lập trên OOS. | `FrictionCostModel`, `HysteresisBuffer`, `evaluate_oos_performance()`, `OOSBacktestRunner` | `numpy`, `pandas`, `common`, `metrics` |
+| `features` | Triển khai 8 tầng lọc tính năng thông minh (kèm dual-gate barrier-regime), cam kết chỉ `fit()` trên Train và `transform()` trên các tập còn lại. | `BaseFeatureFilter`, `FeatureFunnel`, `BarrierRegimeScorer`, các bộ lọc `triage`, `variance`, `stationarity`, `collinearity`... | `numpy`, `scipy`, `sklearn`, `common`, `metrics` |
+| `models` | Quản lý pool mô hình GBDT Trio (và `FactorizedGBDCandidate`), tổ chức đấu loại 30 trials và tối ưu siêu tham số bằng Optuna. | `GBDTTrioPool`, `FactorizedGBDCandidate`, `ModelTournament`, `EnsembleDecisionEngine`, `DeepOptunaTuner` | `lightgbm`, `catboost`, `xgboost`, `optuna`, `common`, `metrics` |
+| `ensemble` | Tối ưu hóa trọng số lồi SLSQP khả vi $C^2$, hiệu chuẩn xác suất Temperature Scaling (kèm ECE guard) và prior-power class decoding. | `SmoothSLSQPOptimizer`, `BootstrapShrinkageEnsemble`, `TemperatureCalibrator` | `scipy.optimize`, `numpy`, `common`, `metrics` |
+| `packaging` | Xuất toàn bộ mô hình (đơn/đa đầu factorized) và tiền xử lý thành ONNX Model Bundle độc lập, kiểm tra sai số số học $< 10^{-4}$. | `ONNXBundleExporter`, `validate_numerical_precision()`, `FeatureSchemaContract` | `onnx`, `onnxruntime`, `common` |
+| `execution` | Chuyển xác suất dự báo thành kế hoạch tỷ trọng vị thế (Predict-to-Order), chọn policy trên Cal/Val chống refit leakage và xuất `order_engine.py` độc lập. | `ExpectedReturnEdge`, `PolicySelector`, `OrderEngine`, `ExecutionRunner`, `export_order_engine()` | `numpy`, `common`, `packaging` |
+| `backtest` | Mô phỏng danh mục thực tế có tính phí giao dịch, trượt giá và dải đệm trễ (Tier 1 & Tier 2 `tempusonebt`) để nghiệm thu độc lập trên OOS. | `FrictionCostModel`, `HysteresisBuffer`, `evaluate_oos_performance()`, `OOSBacktestRunner`, `RealWorldBacktestRunner` | `numpy`, `pandas`, `tempusonebt`, `common`, `metrics`, `packaging` |
 
 ---
 
 ## 4. Quy Tắc Ranh Giới & Phụ Thuộc (Boundaries & Coupling Rules)
 
 1. **Ranh giới phụ thuộc một chiều (No Cyclic Dependencies):**
-   - Tầng `common` và `metrics` là nền móng, không được phép import bất kỳ module nào thuộc các tầng bên trên (`data`, `features`, `models`, `ensemble`, `packaging`, `backtest`).
-   - Tầng `packaging` và `backtest` là tầng cuối cùng, chỉ sử dụng artifacts và interface của các tầng trước.
-2. **Quy tắc cô lập Engine suy luận (Inference Decoupling):**
-   - File template `src/quantautoml/packaging/templates/predictor_template.py` khi xuất ra thành `predictor.py` phải **hoàn toàn độc lập** với toàn bộ thư viện `quantautoml`. Nó chỉ phụ thuộc vào `numpy` và `onnxruntime` để đảm bảo có thể copy sang bất kỳ production service nào mà không cần cài đặt toàn bộ pipeline.
+   - Tầng `common` và `metrics` là nền móng, không được phép import bất kỳ module nào thuộc các tầng bên trên (`data`, `features`, `models`, `ensemble`, `packaging`, `execution`, `backtest`).
+   - Tầng `packaging`, `execution` và `backtest` là các tầng cuối, chỉ sử dụng artifacts và interface của các tầng trước.
+2. **Quy tắc cô lập Engine suy luận & khớp lệnh (Inference & Execution Decoupling):**
+   - File template `src/quantautoml/packaging/templates/predictor_template.py` (xuất thành `predictor.py`) chỉ phụ thuộc vào `numpy` và `onnxruntime`; file `src/quantautoml/execution/templates/order_engine_template.py` (xuất thành `order_engine.py`) chỉ phụ thuộc thuần `numpy`. Cả hai **hoàn toàn độc lập** với thư viện `quantautoml` để có thể triển khai trực tiếp trên production service.
 3. **Quy tắc bất biến rò rỉ dữ liệu:**
    - Mọi phương thức `fit()` trong `src/quantautoml/features/` và `src/quantautoml/models/` chỉ được nhận dữ liệu của tập `Train`. Bất kỳ hành vi truyền dữ liệu của `Val`, `Cal`, hoặc `OOS` vào `fit()` đều là lỗi kiến trúc nghiêm trọng.
