@@ -66,7 +66,7 @@ wheels = [
 [[package]]
 name = "autofcholv"
 version = "0.3.0"
-source = { git = "https://github.com/tempusoneps/autofcholv.git?branch=develop#7c4ecd992e0b6e4aa2ed03cea95380d0eed9a05f" }
+source = { git = "https://github.com/tempusoneps/autofcholv.git?rev=7c4ecd992e0b6e4aa2ed03cea95380d0eed9a05f#7c4ecd992e0b6e4aa2ed03cea95380d0eed9a05f" }
 dependencies = [
     { name = "pandas", version = "2.3.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.14'" },
     { name = "pandas", version = "3.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.14'" },
@@ -714,7 +714,7 @@ wheels = [
 [[package]]
 name = "labelohlcv"
 version = "0.1.0"
-source = { git = "https://github.com/tempusoneps/labelohlcv.git?branch=develop#a915f1a90fde4854ca86cfcd94c8413515a11756" }
+source = { git = "https://github.com/tempusoneps/labelohlcv.git?rev=a915f1a90fde4854ca86cfcd94c8413515a11756#a915f1a90fde4854ca86cfcd94c8413515a11756" }
 dependencies = [
     { name = "pandas", version = "2.3.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.14'" },
     { name = "pandas", version = "3.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.14'" },
@@ -1949,7 +1949,7 @@ wheels = [
 
 [[package]]
 name = "quantautoml"
-version = "1.0"
+version = "1.1"
 source = { editable = "." }
 dependencies = [
     { name = "autofcholv" },
@@ -1981,10 +1981,10 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "autofcholv", git = "https://github.com/tempusoneps/autofcholv.git?branch=develop" },
+    { name = "autofcholv", git = "https://github.com/tempusoneps/autofcholv.git?rev=7c4ecd992e0b6e4aa2ed03cea95380d0eed9a05f" },
     { name = "catboost", specifier = ">=1.2.0" },
     { name = "dcor", specifier = ">=0.7" },
-    { name = "labelohlcv", git = "https://github.com/tempusoneps/labelohlcv.git?branch=develop" },
+    { name = "labelohlcv", git = "https://github.com/tempusoneps/labelohlcv.git?rev=a915f1a90fde4854ca86cfcd94c8413515a11756" },
     { name = "lightgbm", specifier = ">=4.3.0" },
     { name = "numpy", specifier = ">=1.26.0" },
     { name = "onnx", specifier = ">=1.23.2" },
@@ -2005,7 +2005,7 @@ dev = [
     { name = "ipykernel", specifier = ">=6.29.0" },
     { name = "matplotlib", specifier = ">=3.8.0" },
     { name = "pytest", specifier = ">=8.0.0" },
-    { name = "tempusonebt", git = "https://github.com/tempusoneps/tempusonebt.git" },
+    { name = "tempusonebt", git = "https://github.com/tempusoneps/tempusonebt.git?rev=ac16196cb83cbd7a23133304c20257b9497f238f" },
 ]
 
 [[package]]
@@ -2252,7 +2252,7 @@ sdist = { url = "https://files.pythonhosted.org/packages/e0/9a/37d92a6b470dc9088
 [[package]]
 name = "tempusonebt"
 version = "0.1.dev19+gac16196cb"
-source = { git = "https://github.com/tempusoneps/tempusonebt.git#ac16196cb83cbd7a23133304c20257b9497f238f" }
+source = { git = "https://github.com/tempusoneps/tempusonebt.git?rev=ac16196cb83cbd7a23133304c20257b9497f238f#ac16196cb83cbd7a23133304c20257b9497f238f" }
 dependencies = [
     { name = "bokeh" },
     { name = "numpy" },
