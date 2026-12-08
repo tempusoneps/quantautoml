@@ -12,9 +12,13 @@ import pytest
 
 from quantautoml.common.config import ExecutionConfig
 from quantautoml.common.exceptions import DataLeakageError
-from quantautoml.execution.contracts import ExecutionContext
+from quantautoml.execution.contracts import ExecutionContext, ExecutionMetricsSummary
 from quantautoml.execution.exporter import build_engine_from_artifact, export_order_engine
-from quantautoml.execution.selector import PolicySelector
+from quantautoml.execution.selector import (
+    PolicyCandidateResult,
+    PolicySelector,
+    _val_selection_score,
+)
 
 
 def _synthetic_segment(n: int, seed: int, start_offset: int) -> tuple[ExecutionContext, np.ndarray, np.ndarray]:
@@ -150,3 +154,58 @@ np.save({str(out_npy)!r}, w)
     # Verify JSON artifact is valid and readable
     parsed = json.loads(artifact_path.read_text(encoding="utf-8"))
     assert parsed["policy_name"] == artifact.policy_name
+
+
+def _make_metrics(net_sharpe: float, mdd: float = 0.05, n_trades: int = 100) -> ExecutionMetricsSummary:
+    return ExecutionMetricsSummary(
+        gross_sharpe=net_sharpe + 0.5,
+        net_sharpe=net_sharpe,
+        gross_return_pct=20.0,
+        net_return_pct=15.0,
+        cost_drag_pct=5.0,
+        max_drawdown=mdd,
+        mean_turnover=0.03,
+        n_trades=n_trades,
+        avg_hold_bars=15.0,
+        active_ratio=0.6,
+    )
+
+
+def _make_candidate(
+    name: str, cal_a: float, cal_b: float, val: float, *, val_mdd: float = 0.05, val_trades: int = 100
+) -> PolicyCandidateResult:
+    val_m = _make_metrics(val, mdd=val_mdd, n_trades=val_trades)
+    return PolicyCandidateResult(
+        policy_name=name,
+        policy_params={},
+        rebalance_delta=0.0,
+        cal_score=0.5 * (cal_a + cal_b),
+        cal_net_sharpe=0.5 * (cal_a + cal_b),
+        val_net_sharpe=val,
+        val_net_return_pct=val_m.net_return_pct,
+        val_mdd=val_mdd,
+        val_n_trades=val_trades,
+        cal_metrics={"cal_a": _make_metrics(cal_a), "cal_b": _make_metrics(cal_b)},
+        val_metrics=val_m,
+    )
+
+
+def test_val_selection_score_prefers_consistent_candidate_over_val_spike() -> None:
+    cfg = ExecutionConfig(min_trades_per_segment=20, max_mdd_penalty_threshold=0.18, mdd_penalty_weight=5.0)
+    # Mirrors dec08v1/dec08v2 dynamics: consistent candidate vs Val-spike with weak cal_b
+    consistent = _make_candidate("cost_aware_deadzone", cal_a=2.34, cal_b=2.74, val=3.06)
+    val_spike = _make_candidate("neutral_cross", cal_a=3.64, cal_b=1.61, val=3.47)
+
+    assert _val_selection_score(consistent, cfg) == pytest.approx(0.5 * 3.06 + 0.5 * 2.34)
+    assert _val_selection_score(val_spike, cfg) == pytest.approx(0.5 * 3.47 + 0.5 * 1.61)
+    assert _val_selection_score(consistent, cfg) > _val_selection_score(val_spike, cfg)
+
+
+def test_val_selection_score_penalizes_val_mdd_and_low_trades() -> None:
+    cfg = ExecutionConfig(min_trades_per_segment=20, max_mdd_penalty_threshold=0.18, mdd_penalty_weight=5.0)
+    clean = _make_candidate("cost_aware_deadzone", cal_a=2.0, cal_b=2.0, val=2.0, val_mdd=0.10, val_trades=50)
+    high_mdd = _make_candidate("cost_aware_deadzone", cal_a=2.0, cal_b=2.0, val=2.0, val_mdd=0.28, val_trades=50)
+    low_trades = _make_candidate("cost_aware_deadzone", cal_a=2.0, cal_b=2.0, val=2.0, val_mdd=0.10, val_trades=5)
+
+    assert _val_selection_score(clean, cfg) - _val_selection_score(high_mdd, cfg) == pytest.approx(5.0 * 0.10)
+    assert _val_selection_score(clean, cfg) - _val_selection_score(low_trades, cfg) == pytest.approx(2.0)
