@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "quantautoml"
-version = "1.1"
+version = "1.2"
 description = "Quantitative AutoML Trading"
 readme = "README.md"
 requires-python = ">=3.12"

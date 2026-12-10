@@ -28,7 +28,18 @@ quantautoml/
 │       ├── __init__.py               # Package root
 │       ├── __main__.py               # Entry-point `python -m quantautoml`
 │       ├── cli.py                    # CLI (`run`, `diagnose`, `execution`)
-│       ├── pipeline.py               # Bộ điều phối end-to-end 7 giai đoạn
+│       ├── pipeline.py               # run_pipeline(): điều phối 7 stage + PipelineResult + alias tên cũ
+│       ├── artifacts.py              # Ghi artifact dùng chung (dump_json, save_segment, phase_record...)
+│       ├── stages/                   # Một hàm công khai run_<pha>_stage cho mỗi pha (+ RunContext, helper ứng viên)
+│       │   ├── context.py            # RunContext(cfg, out)
+│       │   ├── candidates.py         # fit_oof_candidates, candidate_scores/probs, model_classes
+│       │   ├── data.py               # Pha 01
+│       │   ├── features.py           # Pha 02
+│       │   ├── models.py             # Pha 03
+│       │   ├── ensemble.py           # Pha 04 (prepare_calibration_inputs + run_ensemble_stage)
+│       │   ├── packaging.py          # Pha 05
+│       │   ├── execution.py          # Pha 06a (tùy chọn)
+│       │   └── backtest.py           # Pha 07
 │       ├── common/                   # Kiểu dữ liệu, cấu hình và ngoại lệ dùng chung
 │       │   ├── __init__.py
 │       │   ├── config.py             # Pydantic PipelineConfig (Data, Features, Models, Ensemble, Packaging, Execution, Backtest)
@@ -159,6 +170,7 @@ flowchart TD
 
 1. **Ranh giới phụ thuộc một chiều (No Cyclic Dependencies):**
    - Tầng `common` và `metrics` là nền móng, không được phép import bất kỳ module nào thuộc các tầng bên trên (`data`, `features`, `models`, `ensemble`, `packaging`, `execution`, `backtest`).
+   - Các package tầng không được import `quantautoml.stages` hay `quantautoml.pipeline`; chỉ `pipeline.py` và `stages/` được phép ghép các tầng lại (xem `docs/EXTENDING.md`).
    - Tầng `packaging`, `execution` và `backtest` là các tầng cuối, chỉ sử dụng artifacts và interface của các tầng trước.
 2. **Quy tắc cô lập Engine suy luận & khớp lệnh (Inference & Execution Decoupling):**
    - File template `src/quantautoml/packaging/templates/predictor_template.py` (xuất thành `predictor.py`) chỉ phụ thuộc vào `numpy` và `onnxruntime`; file `src/quantautoml/execution/templates/order_engine_template.py` (xuất thành `order_engine.py`) chỉ phụ thuộc thuần `numpy`. Cả hai **hoàn toàn độc lập** với thư viện `quantautoml` để có thể triển khai trực tiếp trên production service.
