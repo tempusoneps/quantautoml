@@ -27,42 +27,28 @@ Tài liệu này định hình vai trò, tư duy kỹ thuật và các quy chu�
 
 ```mermaid
 flowchart TD
-    Init["0. Session Onboarding: Xác định Git Branch, Phase & Task [ ]"] --> A["1. Đọc docs/plan/ (SCOPE, STRUCTURE, PLAN, TRADE-OFF)"]
-    A --> B["2. Xác định Task cụ thể chưa xong [ ] trong PLAN.md"]
+    Init["0. Session Onboarding: xác định Git Branch & ngữ cảnh"] --> A["1. Đọc docs/ (STRUCTURE, specs/, CONFIGURATION)"]
+    A --> B["2. Xác định phạm vi task từ yêu cầu của người dùng"]
     B --> C["3. Viết Unit Test trong tests/unit/ (Failing Test)"]
     C --> D["4. Hiện thực hóa mã nguồn tối thiểu trong src/quantautoml/"]
     D --> E["5. Chạy pytest để xác nhận PASS 100%"]
-    E --> F["6. Kiểm tra Leakage & Numerical Precision Contract"]
-    F --> G["7. Cập nhật checkbox [x] trong PLAN.md & Commit"]
+    E --> F["6. Kiểm tra Leakage & Numerical Precision"]
+    F --> G["7. Cập nhật tài liệu liên quan & Commit"]
 ```
 
-### 2.1. Giao Thức Khởi Động Phiên Làm Việc (Session Onboarding & State Discovery Protocol)
-Do AI Agent không có bộ nhớ vĩnh viễn giữa các phiên hội thoại khác nhau, **mọi phiên làm việc mới BẮT BUỘC phải thực hiện 4 bước tự nhận biết trạng thái** trước khi trả lời hoặc code:
-1. **Kiểm tra Git Branch:** Chạy `git branch --show-current` để xác định luồng phiên bản hiện tại (ví dụ: `develop/v1.0`, `develop/v1.1`, hoặc `master`).
-2. **Kiểm tra Phase hiện tại:** Đọc file [`docs/plan/PHASES.md`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/plan/PHASES.md) để tìm Phase đang có trạng thái `In Progress` (hoặc Phase đầu tiên chưa hoàn thành).
-3. **Kiểm tra Task đang dở:** Đọc file [`docs/plan/PLAN.md`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/plan/PLAN.md) và quét danh sách checklist để tìm **Task đầu tiên còn đánh dấu `[ ]` (chưa xong)**.
-4. **Báo cáo định hướng chủ động:** Khi người dùng mở đầu phiên hoặc yêu cầu "tiếp tục", agent chủ động báo cáo ngắn gọn:
-   > *"Dự án đang ở nhánh `[branch]`, `[Phase X: In Progress]`. Task tiếp theo cần thực hiện là `[Task N: Tên task]`. Tôi sẽ bắt đầu với task này nhé?"*
+### 2.1. Giao Thức Khởi Động Phiên Làm Việc (Session Onboarding)
+Do AI Agent không có bộ nhớ vĩnh viễn giữa các phiên, **mỗi phiên mới phải thực hiện các bước sau** trước khi code:
+1. **Kiểm tra Git Branch:** Chạy `git branch --show-current` để xác định luồng phiên bản hiện tại (ví dụ: `develop/v1.1`, `develop/v1.2`, hoặc `master`).
+2. **Kiểm tra lịch sử gần đây:** Chạy `git log --oneline -10` và `git status` để nắm tiến độ và thay đổi đang dở.
+3. **Đọc tài liệu liên quan:** [`docs/STRUCTURE.md`](../STRUCTURE.md) để đặt đúng file/package, và spec tương ứng trong [`docs/specs/`](../specs/) cho giai đoạn đang làm.
+4. **Báo cáo định hướng:** Tóm tắt ngắn gọn nhánh hiện tại, trạng thái repo và phạm vi công việc dự kiến, rồi xác nhận với người dùng trước khi bắt đầu.
 
-### 2.2. Giao Thức Quản Lý Vòng Đời Trạng Thái (State Lifecycle Management)
-1. **Hoàn thành Task (Bite-sized):** Ngay sau khi test PASS 100% và commit code, agent bắt buộc phải cập nhật checkbox từ `- [ ] Task N` thành `- [x] Task N` trong `docs/plan/PLAN.md`.
-2. **Chuyển giao Phase (Phase Handoff):** Khi toàn bộ task của Phase hiện tại đã `[x]`:
-   - Đổi `Status: In Progress` $\to$ `Status: Done` trong `docs/plan/PHASES.md`.
-   - Đổi Phase tiếp theo $\to$ `Status: In Progress`.
-   - Kích hoạt cập nhật `docs/plan/PLAN.md` bằng cách nạp danh sách task của phase mới (dùng skill `create-plan`).
-3. **Phát hành & Nâng cấp Version (v1.0 $\to$ v1.1):**
-   - Khi hoàn thành tất cả phase của v1.0: Lưu trữ kế hoạch cũ vào `docs/plan/archive/v1.0/`.
-   - Checkout sang nhánh `develop/v1.1` và chạy `create-plan` để lập bộ tài liệu cho version mới.
-
----
-
-### 2.3. Các bước bắt buộc khi thực hiện task:
-1. **Luôn tham chiếu tài liệu quy hoạch trước khi code:**
-   - Đọc [`docs/plan/PLAN.md`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/plan/PLAN.md) để biết task hiện tại.
-   - Đọc [`docs/plan/STRUCTURE.md`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/plan/STRUCTURE.md) để đặt đúng file, đúng package.
-   - Đọc [`docs/plan/TRADE-OFF.md`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/plan/TRADE-OFF.md) để hiểu tại sao kiến trúc lại chọn giải pháp đó (không tự ý quay lại các hướng tiếp cận đã bị loại bỏ như Isotonic Regression hay Direct Rank SLSQP).
+### 2.2. Các bước bắt buộc khi thực hiện task:
+1. **Tham chiếu tài liệu trước khi code:**
+   - Đọc [`docs/STRUCTURE.md`](../STRUCTURE.md) để đặt đúng file, đúng package.
+   - Đọc spec của giai đoạn liên quan trong [`docs/specs/`](../specs/) để hiểu hợp đồng hiện có và lý do chọn giải pháp (không tự ý quay lại các hướng tiếp cận đã bị loại bỏ như Isotonic Regression hay Direct Rank SLSQP).
 2. **Không tự ý mở rộng phạm vi (Zero Scope Creep):**
-   - Chỉ giải quyết đúng task được giao. Không viết thêm code dự phòng cho tương lai nếu không có trong `PLAN.md` (Tuân thủ nguyên tắc YAGNI - You Aren't Gonna Need It).
+   - Chỉ giải quyết đúng task được giao. Không viết thêm code dự phòng cho tương lai (nguyên tắc YAGNI - You Aren't Gonna Need It).
 3. **Evidence Before Assertions (Bằng chứng thực nghiệm):**
    - Không bao giờ tuyên bố tính năng đã hoàn thành nếu chưa chạy lệnh kiểm thử thực tế và xác nhận output thành công.
 
@@ -90,7 +76,9 @@ Khi gặp lỗi test thất bại hoặc ngoại lệ:
 
 # Project Rules & Invariants — Quant AutoML Pipeline
 
-Tài liệu này tập hợp các quy tắc bất biến (Invariants / Hard Gates) bắt buộc mọi lập trình viên và AI Agent phải tuân thủ tuyệt đối khi phát triển mã nguồn trong dự án **Quant AutoML Pipeline**.
+Tài liệu này tập hợp các quy tắc bất biến (Invariants / Hard Gates) bắt buộc mọi lập trình viên và AI Agent phải tuân thủ khi phát triển mã nguồn trong dự án **Quant AutoML Pipeline**.
+
+Các ngưỡng, bộ lọc và cổng chất lượng khác (FDR, hurdle ensemble, ECE guard, precision tolerance, ...) là **quyết định thiết kế có thể cấu hình** trong `config.toml`, được mô tả trong `docs/specs/` và `docs/CONFIGURATION.md`; chúng không phải là rule bất biến.
 
 ---
 
@@ -98,16 +86,9 @@ Tài liệu này tập hợp các quy tắc bất biến (Invariants / Hard Gate
 
 | Mã Quy Tắc | Tên Quy Tắc | Bản Chất Kỹ Thuật / Ngưỡng Ràng Buộc | Chế Tài / Hậu Quả Vi Phạm |
 | :--- | :--- | :--- | :--- |
-| **RULE-01** | **Zero Look-Ahead Leakage** | `fit()` chỉ được gọi trên tập Train. Cấm xáo trộn dữ liệu (`shuffle=False`). Áp dụng Purging & Embargo $h$ nến giữa các ranh giới thời gian. | Pipeline lập tức dừng, ném `DataLeakageError`. Code không được merge. |
-| **RULE-02** | **Rank Metric Consistency** | Mọi đánh giá tối ưu xuyên suốt các giai đoạn (Feature Selection, Tournament, Optuna, Ensemble) phải căn cứ vào **Spearman Rank IC & IC Sharpe**. | Không chấp nhận đánh giá bằng MSE hay Raw Accuracy đơn thuần. |
-| **RULE-03** | **Rank Invariance trong Calibration** | Hiệu chuẩn xác suất phải dùng **Temperature Scaling** ($T > 0$) hoặc Platt Scaling. Tuyệt đối **CẤM dùng Isotonic Regression** vì gây hiện tượng bậc thang làm mất độ phân giải thứ hạng (ties). | Code vi phạm sẽ bị từ chối; test kiểm tra tính đơn điệu thứ hạng sẽ fail. |
-| **RULE-04** | **Tính Khả Vi $C^2$ trong SLSQP** | Thuật toán `SLSQP` trên Cal-B bắt buộc nhận hàm mục tiêu là **Pearson Correlation trên dữ liệu đã Rank-Transform** ($\tilde{Y} \in [0, 1]$). Cấm truyền trực tiếp hàm Spearman Rank IC vào SLSQP. | Tránh bế tắc đạo hàm (Zero Gradient) và lỗi không hội tụ của solver. |
-| **RULE-05** | **Earn Its Place (Hurdle Ensemble)** | Ensemble chỉ được kích hoạt khi vượt qua Single Best Model và baseline Equal Weights ($1/K$) ít nhất $5\%$ IC Sharpe. Ngược lại, tự động fallback về Single Best Model hoặc $W = [1/K, \dots, 1/K]$. | Ngăn chặn hiện tượng lạm phát độ phức tạp vô ích. |
-| **RULE-06** | **Numerical Precision Contract** | Mọi mảng số học dùng chuẩn `np.float32`. Sai số giữa Python gốc và ONNX Runtime phải thỏa mãn: $\max \|\hat{y}_{py} - \hat{y}_{onnx}\| < 10^{-4}$ trên tập Validation. | Ném lỗi `PrecisionValidationError` và chặn xuất xưởng model bundle. |
-| **RULE-07** | **Decoupled Inference Engine** | Script suy luận `predictor.py` xuất ra trong Model Bundle **không được phép `import quantautoml`**, PyTorch, LightGBM, Scikit-Learn hay Optuna. Chỉ dùng `numpy` và `onnxruntime`. | Đảm bảo tính siêu nhẹ, độc lập nền tảng và độ trễ suy luận $< 5.0\text{ ms/row}$. |
-| **RULE-08** | **Kiểm Soát Đa Giả Thuyết (FDR)** | Bộ lọc F3+7 bắt buộc kiểm soát **Benjamini-Hochberg (FDR $\le 0.05$)** và kiểm tra tính đơn điệu suy giảm của IC qua các kỳ hạn $\{1, 5, 10, 21\}$. | Ngăn chặn hiện tượng Data Snooping Bias / False Discovery. |
-| **RULE-09** | **Nghiệm Thu Sau Chi Phí Ma Sát** | Nghiệm thu OOS (Giai đoạn 6) bắt buộc tính toán **Net Sharpe sau khi trừ chi phí giao dịch (Fees + Slippage)** và tích hợp dải đệm trễ **Hysteresis Buffer Bands** để kiểm soát vòng quay danh mục. | Loại bỏ các chiến lược "lãi ảo trên giấy" nhưng lỗ nặng trong thực tế vì phí sàn. |
-| **RULE-10** | **Duy Trì Trạng Thái (State Continuity)** | Mọi Agent khi bắt đầu phiên bắt buộc phải kiểm tra `git branch`, `PHASES.md` và `PLAN.md`. Khi hoàn thành task, BẮT BUỘC cập nhật `- [x]` vào `docs/plan/PLAN.md`. | Ngăn ngừa đứt gãy ngữ cảnh giữa các phiên làm việc; đảm bảo agent sau luôn tiếp nối chính xác agent trước. |
+| **RULE-1** | **Zero Look-Ahead Leakage** | `fit()` chỉ được gọi trên tập Train. Cấm xáo trộn dữ liệu (`shuffle=False`). Áp dụng Purging & Embargo $h$ nến giữa các ranh giới thời gian. | Pipeline lập tức dừng, ném `DataLeakageError`. Code không được merge. |
+| **RULE-2** | **Decoupled Inference Engine** | Script suy luận `predictor.py` xuất ra trong Model Bundle **không được phép `import quantautoml`**, PyTorch, LightGBM, Scikit-Learn hay Optuna. Chỉ dùng `numpy` và `onnxruntime`. `order_engine.py` chỉ dùng `numpy` và thư viện chuẩn. | Đảm bảo tính siêu nhẹ, độc lập nền tảng và độ trễ suy luận $< 5.0\text{ ms/row}$. |
+| **RULE-3** | **Nghiệm Thu Sau Chi Phí Ma Sát** | Nghiệm thu OOS (Giai đoạn 6) bắt buộc tính toán **Net Sharpe sau khi trừ chi phí giao dịch (Fees + Slippage)** và có cơ chế kiểm soát vòng quay danh mục (Hysteresis Buffer Bands hoặc turnover governor của tầng Execution). | Loại bỏ các chiến lược "lãi ảo trên giấy" nhưng lỗ nặng trong thực tế vì phí sàn. |
 
 ---
 
@@ -120,7 +101,7 @@ Tài liệu này tập hợp các quy tắc bất biến (Invariants / Hard Gate
    - Sử dụng các lớp ngoại lệ chuyên biệt kế thừa từ `quantautoml.common.exceptions.QuantAutoMLError`.
    - Không dùng `try ... except Exception: pass` nuốt lỗi.
 3. **Tuân thủ ranh giới thư mục:**
-   - Tuân thủ nghiêm ngặt bảng phân chia trách nhiệm trong [`docs/STRUCTURE.md`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/STRUCTURE.md).
+   - Tuân thủ nghiêm ngặt bảng phân chia trách nhiệm trong [`docs/STRUCTURE.md`](../STRUCTURE.md).
    - Module tầng dưới không được phép phụ thuộc ngược (reverse dependency) lên module tầng trên.
 
 # Repository & Codebase Structure: Quant AutoML Pipeline
@@ -215,7 +196,7 @@ quantautoml/
 │       │   ├── risk.py               # Quản trị rủi ro vị thế (vol targeting, EOD flat, leverage/caps)
 │       │   ├── turnover.py           # Rebalance deadband & cost-aware turnover governor
 │       │   ├── engine.py             # OrderEngine hợp nhất edge -> policy -> risk -> turnover
-│       │   ├── selector.py           # PolicySelector (Cal-A/Cal-B tournament + stability-aware Val score + RULE-05)
+│       │   ├── selector.py           # PolicySelector (Cal-A/Cal-B tournament + stability-aware Val score + hurdle)
 │       │   ├── exporter.py           # Xuất order_engine.py độc lập thuần numpy & build_engine_from_artifact()
 │       │   ├── runner.py             # ExecutionRunner nạp pre-refit OOS cal cache chống refit leakage
 │       │   └── templates/

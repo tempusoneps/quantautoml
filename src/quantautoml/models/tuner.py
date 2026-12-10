@@ -105,7 +105,7 @@ class DeepOptunaTuner:
         """Run deep tuning for each model in models_to_tune.
 
         Evaluates on walk-forward folds, applies Hyperband pruning, and refits the
-        best model on the full training segment (RULE-01).
+        best model on the full training segment.
         """
         if not models_to_tune:
             raise InvalidDataError("models_to_tune cannot be empty")

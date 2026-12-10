@@ -147,7 +147,7 @@ class ModelTournament:
     ) -> TournamentResult:
         """Run tournament across enabled models on X and y.
 
-        X and y must belong strictly to the training segment (RULE-01).
+        X and y must belong strictly to the training segment.
         """
         n_samples = len(X)
         if n_samples < 20:

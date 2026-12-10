@@ -29,7 +29,7 @@ def fast_dcor(x: NDArray[np.float32], y: NDArray[np.float32]) -> float:
 
     Pairs where either value is NaN or +-inf are dropped. Fewer than 4 valid pairs
     (AVL requires n > 3) or a constant side -> ``0.0``. Inputs are cast to ``float64``
-    right before the call (RULE-06 exception: with float32 ``dcor`` falls back to an
+    right before the call (float32 exception: with float32 ``dcor`` falls back to an
     uncompiled path and emits a ``UserWarning``); the cast copy is not kept.
 
     Raises:

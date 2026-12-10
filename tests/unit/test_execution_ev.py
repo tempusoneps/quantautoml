@@ -144,7 +144,7 @@ def test_batch_streaming_and_standalone_order_engine_parity_and_rule07(tmp_path:
     )
     np.testing.assert_allclose(batch_w, stream_w, atol=1e-12)
 
-    # Standalone order_engine.py parity & RULE-07 AST check
+    # Standalone order_engine.py parity & decoupled-inference AST check
     art_path, eng_path = export_order_engine(artifact, tmp_path / "exec")
     OrderEngine = _load_standalone_order_engine(eng_path)
     standalone = OrderEngine(art_path)

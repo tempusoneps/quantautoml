@@ -7,7 +7,7 @@
 Giai đoạn 2 (`02_features`) triển khai **Phễu lọc đặc trưng 8 tầng tuần tự** (`FeatureFunnel`: `F1 -> F2a -> F2b -> F3+7 -> F4 -> F5 -> F6 -> F8`) nhằm loại bỏ nhiễu, đặc trưng không dừng, tín hiệu giả (data snooping), đa cộng tuyến phi tuyến và đặc trưng dư thừa trước khi huấn luyện mô hình GBDT ở Giai đoạn 3.
 
 Nguyên tắc thiết kế cốt lõi:
-- **Zero Look-Ahead Leakage (`RULE-01`):** Toàn bộ 8 bộ lọc chỉ được phép gọi `fit()` duy nhất trên tập **`split.train`** (dữ liệu `X`, `y`, `labels_aux`, `index`). Các tập `Cal-A`, `Cal-B`, `Val`, `OOS` chỉ được gọi `transform()` bằng trạng thái đã cố định từ `Train`.
+- **Zero Look-Ahead Leakage (`RULE-1`):** Toàn bộ 8 bộ lọc chỉ được phép gọi `fit()` duy nhất trên tập **`split.train`** (dữ liệu `X`, `y`, `labels_aux`, `index`). Các tập `Cal-A`, `Cal-B`, `Val`, `OOS` chỉ được gọi `transform()` bằng trạng thái đã cố định từ `Train`.
 - **Chỉ chạy cho bài toán có giám sát:** Bắt buộc `dataset.task_type` là `BINARY_CLASSIFICATION` hoặc `MULTICLASS_CLASSIFICATION` và `split.train.y is not None`.
 - **Khả năng xuất ONNX (`PreprocessorSpec`):** Toàn bộ phép biến đổi của phễu (`±Inf -> NaN`, điền cờ boolean 1 chiều, thêm cột chỉ báo `is_nan_*`, chọn tập cột cuối cùng) được tổng hợp thành `PreprocessorSpec` để Giai đoạn 5 đóng gói trực tiếp vào đồ thị tiền xử lý ONNX.
 
@@ -54,7 +54,7 @@ Section `[features]` được định nghĩa bởi `FeaturesConfig(_Strict)` tro
 | `stationarity_blocks` | `int` | `4` | `>= 2`. Số khối thời gian liên tiếp dùng tính `temporal_drift` ở **F2b**. |
 | `rolling_window` | `int` | `63` | `>= 2`. Kích thước cửa sổ trượt (bars) dùng chung cho **F2a**, **F3+7**, **F5**, **F6**. |
 | `icir_min` | `float` | `0.30` | Ngưỡng tối thiểu cho `|ICIR(target_horizon)|` ở **F3+7**. |
-| `fdr_alpha` | `float` | `0.05` | `(0.0, 0.05]`. Mức kiểm soát FDR Benjamini-Hochberg ở **F3+7** (`RULE-08`). |
+| `fdr_alpha` | `float` | `0.05` | `(0.0, 0.05]`. Mức kiểm soát FDR Benjamini-Hochberg ở **F3+7**. |
 | `monotonic_tolerance` | `float` | `0.05` | `>= 0.0`. Dung sai cho phép khi kiểm tra suy giảm đơn điệu `|ICIR|` qua các kỳ hạn ở **F3+7**. |
 | `dcor_threshold` | `float` | `0.85` | `(0.0, 1.0]`. Ngưỡng Distance Correlation tối đa giữa hai đặc trưng ở **F4**. |
 | `cluster_distance` | `float` | `0.30` | `(0.0, 1.0)`. Ngưỡng khoảng cách cắt cây phân cụm ở **F5**. |
@@ -119,7 +119,7 @@ Section `[features]` được định nghĩa bởi `FeaturesConfig(_Strict)` tro
   4. **Suy giảm đơn điệu (Monotonic):** Từ `target_horizon` trở đi ($k \ge t$), $|\text{ICIR}(h_k)| \ge |\text{ICIR}(h_{k+1})| - \text{monotonic\_tolerance}$ (các kỳ hạn ngắn hơn `target_horizon` được phép nhiễu).
 
 #### Tầng 4 — `FastNonlinearCollinearityFilter` (`f4_collinearity`, `collinearity.py`)
-- Hàm `fast_dcor(x, y)`: loại cặp không hữu hạn; yêu cầu $\ge 4$ cặp hợp lệ (`_MIN_PAIRS = 4`) và cả hai vế không hằng số; chuẩn hóa z-score rồi gọi `dcor.distance_correlation(..., method="AVL")` với độ phức tạp $O(N \log N)$ (ép tạm `float64` ngay trước khi gọi để tránh nhánh chưa biên dịch trên `float32` của thư viện `dcor`, sau đó không lưu bản copy — ngoại lệ có kiểm soát của `RULE-06`); kết quả cắt trong `[0.0, 1.0]`.
+- Hàm `fast_dcor(x, y)`: loại cặp không hữu hạn; yêu cầu $\ge 4$ cặp hợp lệ (`_MIN_PAIRS = 4`) và cả hai vế không hằng số; chuẩn hóa z-score rồi gọi `dcor.distance_correlation(..., method="AVL")` với độ phức tạp $O(N \log N)$ (ép tạm `float64` ngay trước khi gọi để tránh nhánh chưa biên dịch trên `float32` của thư viện `dcor`, sau đó không lưu bản copy — ngoại lệ có kiểm soát của ``); kết quả cắt trong `[0.0, 1.0]`.
 - Tính `rank_ic_` (Spearman) của từng cột với `labels_aux[ic_horizons[target_horizon]]`, sắp xếp giảm dần theo `|IC|` (`kind="stable"`, hòa giữ thứ tự cột gốc).
 - Duyệt tham lam: chỉ so sánh đặc trưng ứng viên với các đặc trưng đã giữ ($O(F \cdot K)$ cặp, không dựng ma trận $F \times F$). Loại nếu tồn tại đặc trưng đã giữ có `fast_dcor > cfg.dcor_threshold`. `output_names_` khôi phục đúng thứ tự cột gốc.
 
@@ -179,10 +179,10 @@ Khi `cfg.features is not None`, Giai đoạn 2 ghi các tệp sau dưới `runs/
 
 | Quy tắc / Ngoại lệ | Cơ chế thực thi trong mã nguồn | Hành vi khi vi phạm |
 | :--- | :--- | :--- |
-| **RULE-01 (Zero Look-Ahead Leakage)** | `_check_train_index(split)` trong `FeatureFunnel.fit()` xác minh `split.train.index` tăng nghiêm ngặt và rời nhau hoàn toàn với `val`, `oos`, `cal_a`, `cal_b`. Mọi thống kê (median, quantile edges, rolling IC, dCor, clustering, regime expanding std) chỉ tính trên `Train`; `label_regimes` dùng cửa sổ dịch 1 thanh hoàn toàn nhân quả. | Ném `DataLeakageError`. |
-| **RULE-02 (Rank Metric Consistency)** | Các tầng đánh giá tín hiệu (`F3+7`, `F4`, `F5`) sử dụng Spearman Rank IC / Rolling IC / ICIR làm thước đo nhất quán. | Cắt bỏ các đặc trưng không đạt chuẩn Rank IC / ICIR. |
-| **RULE-06 (Float32 Contract)** | `BaseFeatureFilter.fit()` yêu cầu `X.dtype == np.float32`; `transform()` kiểm tra đầu ra bắt buộc là 2-D `np.float32` khớp `len(output_names_)`. | Ném `InvalidDataError` (khi `fit`) hoặc `FeatureSelectionError` (khi `transform`). |
-| **RULE-08 (FDR & Term Structure)** | `FeaturesConfig.fdr_alpha <= 0.05`; `ICStabilityFilter` chạy Benjamini-Hochberg một lần trên toàn bộ đặc trưng và kiểm tra tính suy giảm đơn điệu `|ICIR|` từ `target_horizon` trở đi. | Loại bỏ các đặc trưng không vượt qua cổng FDR hoặc vi phạm cấu trúc kỳ hạn. |
+| **RULE-1 (Zero Look-Ahead Leakage)** | `_check_train_index(split)` trong `FeatureFunnel.fit()` xác minh `split.train.index` tăng nghiêm ngặt và rời nhau hoàn toàn với `val`, `oos`, `cal_a`, `cal_b`. Mọi thống kê (median, quantile edges, rolling IC, dCor, clustering, regime expanding std) chỉ tính trên `Train`; `label_regimes` dùng cửa sổ dịch 1 thanh hoàn toàn nhân quả. | Ném `DataLeakageError`. |
+| **Rank Metric Consistency** | Các tầng đánh giá tín hiệu (`F3+7`, `F4`, `F5`) sử dụng Spearman Rank IC / Rolling IC / ICIR làm thước đo nhất quán. | Cắt bỏ các đặc trưng không đạt chuẩn Rank IC / ICIR. |
+| **Float32 Contract** | `BaseFeatureFilter.fit()` yêu cầu `X.dtype == np.float32`; `transform()` kiểm tra đầu ra bắt buộc là 2-D `np.float32` khớp `len(output_names_)`. | Ném `InvalidDataError` (khi `fit`) hoặc `FeatureSelectionError` (khi `transform`). |
+| **FDR & Term Structure** | `FeaturesConfig.fdr_alpha <= 0.05`; `ICStabilityFilter` chạy Benjamini-Hochberg một lần trên toàn bộ đặc trưng và kiểm tra tính suy giảm đơn điệu `|ICIR|` từ `target_horizon` trở đi. | Loại bỏ các đặc trưng không vượt qua cổng FDR hoặc vi phạm cấu trúc kỳ hạn. |
 | **Filter Lifecycle & Schema Errors** | Gọi `transform()` hoặc `preprocessor_spec()` trước `fit()`, sai số lượng cột đầu vào, hoặc ma trận khoảng cách / `dcor` không hữu hạn. | Ném `FeatureSelectionError`. |
 | **Supervised & Window Data Errors** | Chạy phễu trên bài toán `UNSUPERVISED`, `train.y is None`, thiếu cột `ic_horizons` trong `labels_aux`, hoặc `Train` ngắn hơn `rolling_window` (F2a) / `2 * rolling_window` (F3+7, F5). | Ném `InvalidDataError`. |
 
@@ -230,7 +230,7 @@ Khi `cfg.features is not None`, Giai đoạn 2 ghi các tệp sau dưới `runs/
 
 ## 8. Bổ sung v1.1 (Dual-Gate Barrier-Regime Track)
 
-- **Nhánh Barrier-Regime (`src/quantautoml/features/barrier_regime.py`):** Bổ sung bộ chấm điểm `BarrierRegimeScorer` cho bài toán đa lớp (5-class triple barrier) với **debiased MI-IR** (Miller-Madow correction) và **G-test Benjamini-Hochberg FDR** trên nhãn regime biên/trung tâm (`z`), hoạt động hoàn toàn trên tập `Train` (RULE-01).
+- **Nhánh Barrier-Regime (`src/quantautoml/features/barrier_regime.py`):** Bổ sung bộ chấm điểm `BarrierRegimeScorer` cho bài toán đa lớp (5-class triple barrier) với **debiased MI-IR** (Miller-Madow correction) và **G-test Benjamini-Hochberg FDR** trên nhãn regime biên/trung tâm (`z`), hoạt động hoàn toàn trên tập `Train` (RULE-1).
 - **Tích hợp F3, F4, F8:**
   - **F3 (`ic_stability.py`):** Dual-gate giữ đặc trưng đạt cổng hướng (`directional`) hoặc cổng `barrier_regime`, giới hạn số đặc trưng regime-only bằng `features.regime_f3_top_k`.
   - **F4 (`collinearity.py`):** Ưu tiên giữ đặc trưng theo rank-percentile hợp nhất giữa directional và regime score khi loại đa cộng tuyến.

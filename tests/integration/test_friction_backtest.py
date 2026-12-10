@@ -1,4 +1,4 @@
-"""Friction + Hysteresis behave as RULE-09 requires on a real bundle (blind OOS run)."""
+"""Friction + Hysteresis behave as friction-aware acceptance requires on a real bundle (blind OOS run)."""
 
 from __future__ import annotations
 

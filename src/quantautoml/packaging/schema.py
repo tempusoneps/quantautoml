@@ -17,7 +17,7 @@ class FeatureSchemaContract(BaseModel):
     """Contract between the training pipeline and the standalone predictor.
 
     ``train_mean`` / ``train_std`` describe the preprocessor *output* (``model_features``)
-    on the Train segment only (RULE-01) and feed the drift check.
+    on the Train segment only and feed the drift check.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

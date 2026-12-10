@@ -135,8 +135,8 @@ def run_execution_on_run_dir(
     """Run independent Predict-to-Order Step 06 on a completed QuantAutoML run directory.
 
     Fits edge means on Train (or Cal-A fallback), searches policies on Cal-A/Cal-B,
-    selects with RULE-05 hurdle on Val, exports standalone pure-numpy ``order_engine.py``
-    (RULE-07), and evaluates once blind on OOS (RULE-01).
+    selects with hurdle gate on Val, exports standalone pure-numpy ``order_engine.py``,
+    and evaluates once blind on OOS.
     """
     rdir = Path(run_dir)
     bundle_dir = rdir / "05_packaging" / "bundle"

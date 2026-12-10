@@ -1,4 +1,4 @@
-"""validate_numerical_precision enforces RULE-06: max|y_py - y_onnx| < tol."""
+"""validate_numerical_precision enforces max|y_py - y_onnx| < tol."""
 
 import numpy as np
 import pytest

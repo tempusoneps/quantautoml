@@ -1,4 +1,4 @@
-"""Spearman Rank IC, non-overlapping rolling IC (per column / matrix) and ICIR (RULE-02)."""
+"""Spearman Rank IC, non-overlapping rolling IC (per column / matrix) and ICIR."""
 
 import numpy as np
 from numpy.typing import NDArray

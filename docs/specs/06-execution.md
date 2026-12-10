@@ -12,11 +12,11 @@ Tầng **Predict-to-Order Execution (`src/quantautoml/execution/`)** chịu trá
 
 1. **Độc lập hoàn toàn với huấn luyện mô hình**: Có thể chạy tự động trong `run_pipeline()` (Phase `06_execution`, khi `cfg.execution.enabled == True`) hoặc chạy độc lập trên bất kỳ thư mục run nào đã hoàn thành bằng `run_execution_on_run_dir()`.
 2. **Kiến trúc 4 tầng nhân quả với Batch == Streaming Parity**: `ComposedOrderEngine` và `StreamingOrderEngine` sử dụng chung chính xác một máy trạng thái từng nến (`step_precomputed`), đảm bảo kết quả backtest batch trùng khớp tuyệt đối với triển khai streaming thời gian thực.
-3. **Chống rò rỉ OOS (`RULE-01`) & Kiểm soát độ phức tạp (`RULE-05`)**:
+3. **Chống rò rỉ OOS (`RULE-1`) & Kiểm soát độ phức tạp**:
    - Ước lượng lợi nhuận kỳ vọng theo lớp (`ExpectedReturnEdge`) trên `train.npz` (fallback `cal_a.npz`).
-   - Tìm kiếm lưới siêu tham số ứng viên trên `cal_a`/`cal_b`, chọn ứng viên tổng quát tốt nhất trên `val.npz` có áp dụng cổng `RULE-05` (*Earn Its Place*).
+   - Tìm kiếm lưới siêu tham số ứng viên trên `cal_a`/`cal_b`, chọn ứng viên tổng quát tốt nhất trên `val.npz` có áp dụng cổng *Earn Its Place*.
    - Tập `oos.npz` bị cấm tuyệt đối trong giai đoạn fit/chọn, chỉ được chạy suy luận đúng một lần duy nhất sau khi `PolicyArtifact` đã đóng băng.
-4. **Xuất engine suy luận độc lập (`RULE-07`)**: Đóng gói `02_policy_artifact.json` cùng script `order_engine.py` (chỉ dùng Python stdlib + `numpy`, không import `quantautoml`).
+4. **Xuất engine suy luận độc lập (`RULE-2`)**: Đóng gói `02_policy_artifact.json` cùng script `order_engine.py` (chỉ dùng Python stdlib + `numpy`, không import `quantautoml`).
 
 ---
 
@@ -31,7 +31,7 @@ flowchart TD
         S1["ExpectedReturnEdge.fit()\ntrên train.npz (fallback cal_a.npz)"]
         S2["PolicySelector._build_candidates()\ncost_aware_deadzone / neutral_cross / continuous_vol_target"]
         S3["Đánh giá trên cal_a, cal_b\nTính cal_score (NetSharpe - MDD/Trade/Complexity Penalty)"]
-        S4["Chọn top-5 theo cal_score -> Đánh giá trên val\nÁp dụng RULE-05 Hurdle vs baseline đơn giản nhất"]
+        S4["Chọn top-5 theo cal_score -> Đánh giá trên val\nÁp dụng Hurdle vs baseline đơn giản nhất"]
         S1 --> S2 --> S3 --> S4
     end
 
@@ -44,7 +44,7 @@ flowchart TD
     end
 
     subgraph ExportOOS["Đóng gói & Suy luận mù OOS"]
-        X1["export_order_engine()\n02_policy_artifact.json + order_engine.py (RULE-07)"]
+        X1["export_order_engine()\n02_policy_artifact.json + order_engine.py (RULE-2)"]
         X2["build_engine_from_artifact().generate_batch(oos_ctx)\n-> 03_oos_order_plan.npz"]
         X3["01_policy_tournament.json\n04_oos_execution_report.json"]
         X1 --> X2 --> X3
@@ -85,7 +85,7 @@ Cấu hình `[execution]` được định nghĩa bởi `ExecutionConfig` (`froz
 | `max_mdd_penalty_threshold` | `float` | `0.18` | `> 0.0` | Ngưỡng MDD trên Cal bắt đầu áp dụng phạt tuyến tính. |
 | `mdd_penalty_weight` | `float` | `5.0` | `>= 0.0` | Trọng số phạt cho phần MDD vượt ngưỡng trên Cal. |
 | `complexity_penalty` | `float` | `0.05` | `>= 0.0` | Trọng số phạt độ phức tạp `policy.complexity` trong `cal_score`. |
-| `hurdle_ratio` | `float` | `0.05` | `>= 0.0` | Ngưỡng cải thiện tối thiểu trên Val (`RULE-05`) để policy phức tạp hơn vượt qua baseline. |
+| `hurdle_ratio` | `float` | `0.05` | `>= 0.0` | Ngưỡng cải thiện tối thiểu trên Val để policy phức tạp hơn vượt qua baseline. |
 
 ---
 
@@ -143,7 +143,7 @@ Trong `StreamingOrderEngine.step_precomputed()`:
 
 ### 4.5. `PolicySelector` (`src/quantautoml/execution/selector.py`)
 
-1. **Khởi tạo & Kiểm tra `RULE-01`**:
+1. **Khởi tạo & Kiểm tra `RULE-1`**:
    - Yêu cầu `cal_contexts` không rỗng. Nếu truyền `oos_index`, kiểm tra `np.intersect1d(oos_index, seg_idx).size == 0` với mọi segment trong `cal_contexts` và `val_context`; vi phạm ném `DataLeakageError`.
    - Fit `ExpectedReturnEdge(horizon=cfg.edge_horizon)` trên `(fit_y, fit_close, val_ctx.classes)`.
    - Tính `periods_per_year` từ `val_ctx.timestamps` (fallback `12000.0` nếu `span <= 0`).
@@ -155,7 +155,7 @@ Trong `StreamingOrderEngine.step_precomputed()`:
      $$\text{cal\_score} = \overline{\text{NetSharpe}}_{\text{cal}} - w_{\text{mdd}}\cdot\max\!\left(0,\; \text{MDD}_{\max,\text{cal}} - \text{MDD}_{\text{thr}}\right) - \mathbb{I}(\text{min\_cal\_trades} < N_{\min})\cdot 2.0 - \lambda_{\text{comp}}\cdot\text{complexity}$$
    - Sắp xếp giảm dần theo `cal_score`, lấy top $K = \min(5, N_{\text{cand}})$, rồi chọn `best_val` tối đa hóa:
      $$\text{val\_net\_sharpe} - \mathbb{I}(\text{val\_n\_trades} < N_{\min})\cdot 2.0$$
-4. **Cổng `RULE-05` (*Earn Its Place*)**:
+4. **Cổng `` (*Earn Its Place*)**:
    - Tìm `baseline`: ứng viên có `_policy_complexity` nhỏ nhất (`cost_aware_deadzone`: 1.0, `neutral_cross`: 1.5, `continuous_vol_target`: 2.0; hòa thì ưu tiên `cal_score` cao hơn).
    - Nếu `complexity(best_val) > complexity(baseline)` và `baseline.val_net_sharpe > 0` và `best_val.val_net_sharpe < baseline.val_net_sharpe * (1.0 + cfg.hurdle_ratio)`: chọn `baseline` và đặt `hurdle_applied = True`.
 
@@ -163,7 +163,7 @@ Trong `StreamingOrderEngine.step_precomputed()`:
 
 - `build_engine_from_artifact(artifact)` tái dựng chính xác `ComposedOrderEngine` từ `PolicyArtifact`.
 - `export_order_engine(artifact, out_dir)` ghi `02_policy_artifact.json` và sao chép `templates/order_engine_template.py` thành `order_engine.py`.
-- Class `OrderEngine` trong `order_engine.py` chỉ sử dụng Python stdlib (`json`, `bisect`, `collections.deque`, `pathlib`) và `numpy` (`RULE-07`), cung cấp cả `step(proba_t, score_t, close_t, cost_bps, minute_of_day)` và `generate_batch(proba, scores, close_px, cost_bps, timestamps)` tương đương 1-1 với `ComposedOrderEngine`.
+- Class `OrderEngine` trong `order_engine.py` chỉ sử dụng Python stdlib (`json`, `bisect`, `collections.deque`, `pathlib`) và `numpy` (`RULE-2`), cung cấp cả `step(proba_t, score_t, close_t, cost_bps, minute_of_day)` và `generate_batch(proba, scores, close_px, cost_bps, timestamps)` tương đương 1-1 với `ComposedOrderEngine`.
 - `run_execution_on_run_dir(run_dir, config_path=None, out_dir=None)` tự nạp bundle & segments (`train`/`cal_a`/`cal_b`/`val`/`oos`), chạy `PolicySelector`, xuất artifact & `order_engine.py`, sinh `oos_plan` một lần duy nhất và ghi đầy đủ 5 artifact vào `06_execution/`.
 
 ---
@@ -200,10 +200,10 @@ Trong `StreamingOrderEngine.step_precomputed()`:
 
 | Quy tắc | Cách thực thi trong mã nguồn |
 | :--- | :--- |
-| **RULE-01 (Zero Look-Ahead Leakage)** | - `ExpectedReturnEdge.fit()` chỉ dùng `train.npz` (hoặc `cal_a.npz` fallback).<br>- `PolicySelector.select()` ném `DataLeakageError` nếu `oos_index` giao với `cal_contexts` hoặc `val_context`.<br>- Mọi tầng xử lý (`ExpectedReturnEdge`, 3 policy, `VolatilityTargetOverlay`, `EntropyGateOverlay`, `NoTradeBandController`) đều nhân quả tuyệt đối ($\le t$) và đảm bảo Batch == Streaming parity. |
-| **RULE-05 (Earn Its Place)** | `PolicySelector.select()` chỉ chấp nhận policy có độ phức tạp cao hơn baseline nếu `val_net_sharpe >= baseline.val_net_sharpe * (1 + hurdle_ratio)` khi `baseline.val_net_sharpe > 0`; ngược lại tự động fallback về baseline. |
-| **RULE-07 (Decoupled Inference Engine)** | `06_execution/order_engine.py` sinh từ `order_engine_template.py` chỉ phụ thuộc Python stdlib + `numpy`, hoàn toàn không import `quantautoml` hay framework huấn luyện. |
-| **RULE-09 (Friction-Aware Evaluation)** | `evaluate_weights_summary()` trừ chi phí `0.5 * |w_t - w_{t-1}| * cost_bps / 1e4` với `cost_bps = fee_bps + slippage_bps` trong cả vòng chọn Cal/Val lẫn báo cáo OOS. |
+| **RULE-1 (Zero Look-Ahead Leakage)** | - `ExpectedReturnEdge.fit()` chỉ dùng `train.npz` (hoặc `cal_a.npz` fallback).<br>- `PolicySelector.select()` ném `DataLeakageError` nếu `oos_index` giao với `cal_contexts` hoặc `val_context`.<br>- Mọi tầng xử lý (`ExpectedReturnEdge`, 3 policy, `VolatilityTargetOverlay`, `EntropyGateOverlay`, `NoTradeBandController`) đều nhân quả tuyệt đối ($\le t$) và đảm bảo Batch == Streaming parity. |
+| **Earn Its Place** | `PolicySelector.select()` chỉ chấp nhận policy có độ phức tạp cao hơn baseline nếu `val_net_sharpe >= baseline.val_net_sharpe * (1 + hurdle_ratio)` khi `baseline.val_net_sharpe > 0`; ngược lại tự động fallback về baseline. |
+| **RULE-2 (Decoupled Inference Engine)** | `06_execution/order_engine.py` sinh từ `order_engine_template.py` chỉ phụ thuộc Python stdlib + `numpy`, hoàn toàn không import `quantautoml` hay framework huấn luyện. |
+| **RULE-3 (Friction-Aware Evaluation)** | `evaluate_weights_summary()` trừ chi phí `0.5 * |w_t - w_{t-1}| * cost_bps / 1e4` với `cost_bps = fee_bps + slippage_bps` trong cả vòng chọn Cal/Val lẫn báo cáo OOS. |
 
 ### 6.2. Các Ngoại lệ chuyên biệt (`src/quantautoml/common/exceptions.py`)
 
@@ -241,13 +241,13 @@ Trong `StreamingOrderEngine.step_precomputed()`:
 | :--- | :--- | :--- |
 | Unit | `tests/unit/test_execution_config.py` | Xác thực `ExecutionConfig` và các validator lưới tham số. |
 | Unit | `tests/unit/test_execution_engine.py` | `ExpectedReturnEdge`, `entropy_confidence`, 3 policy, `NoTradeBandController`, Risk Overlays, Session Flat Guard, và Batch == Streaming parity. |
-| Unit | `tests/unit/test_execution_selector_exporter.py` | `PolicySelector` (`RULE-01`, `RULE-05`), `build_engine_from_artifact()`, `export_order_engine()` (`RULE-07`), `OrderEngine` parity, và `run_execution_on_run_dir()`. |
+| Unit | `tests/unit/test_execution_selector_exporter.py` | `PolicySelector` (`RULE-1`), `build_engine_from_artifact()`, `export_order_engine()` (`RULE-2`), `OrderEngine` parity, và `run_execution_on_run_dir()`. |
 
 ---
 
 ## 8. Bổ sung v1.1 (2nd-Moment EV, Pre-Refit Cache & Stability-Aware Selection)
 
 - **2nd-Moment Edge & `RiskAdjustedEVPolicy` (`edge.py`, `policies.py`):** Mở rộng `ExpectedReturnEdge` tính đồng thời kỳ vọng và phương sai/độ lệch chuẩn bậc 2 có co giãn khuếch tán theo phiên (`diffusion_session_scaling`), bổ sung `RiskAdjustedEVPolicy` định cỡ vị thế theo tỷ số EV điều chỉnh rủi ro.
-- **Chống Refit Leakage (`runner.py`):** `run_execution_on_run_dir()` ưu tiên nạp cache pre-refit `04_ensemble/03_cal_oos_predictions.npz` và xác thực khớp `index` với `cal_a.npz`/`cal_b.npz` trước khi chạy `PolicySelector` (RULE-01).
+- **Chống Refit Leakage (`runner.py`):** `run_execution_on_run_dir()` ưu tiên nạp cache pre-refit `04_ensemble/03_cal_oos_predictions.npz` và xác thực khớp `index` với `cal_a.npz`/`cal_b.npz` trước khi chạy `PolicySelector` (RULE-1).
 - **Stability-Aware Selection (`selector.py`):** `_val_selection_score()` kết hợp `0.5 * val_net_sharpe + 0.5 * min(cal_a, cal_b, val)` trừ phạt MDD vượt ngưỡng và phạt số lệnh thấp, hạn chế chọn nhầm policy tăng đột biến cục bộ trên Val.
 - **Kiểm thử bổ sung:** [`tests/unit/test_execution_ev.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_execution_ev.py), [`tests/integration/test_refit_execution_leakage.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/integration/test_refit_execution_leakage.py).

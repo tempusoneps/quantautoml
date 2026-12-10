@@ -1,6 +1,6 @@
 # Đặc tả Kỹ thuật: Ensemble Optimization & Probability Calibration (Phase 04)
 
-Tài liệu này đặc tả chi tiết giai đoạn **04_ensemble** của pipeline **Quant AutoML**, bao gồm tối ưu hóa trọng số lồi khả vi $C^2$ (Smooth SLSQP), ước lượng phân phối trọng số bằng Moving Block Bootstrap & Shrinkage, cổng kiểm định Hurdle (RULE-05), hiệu chuẩn xác suất bảo toàn thứ hạng bằng Temperature Scaling (RULE-03), và đo lường Expected Calibration Error (ECE).
+Tài liệu này đặc tả chi tiết giai đoạn **04_ensemble** của pipeline **Quant AutoML**, bao gồm tối ưu hóa trọng số lồi khả vi $C^2$ (Smooth SLSQP), ước lượng phân phối trọng số bằng Moving Block Bootstrap & Shrinkage, cổng kiểm định Hurdle, hiệu chuẩn xác suất bảo toàn thứ hạng bằng Temperature Scaling, và đo lường Expected Calibration Error (ECE).
 
 ---
 
@@ -8,8 +8,8 @@ Tài liệu này đặc tả chi tiết giai đoạn **04_ensemble** của pipel
 
 ### Mục tiêu
 1. **Kết hợp đa mô hình an toàn (Convex Ensemble):** Tìm vector trọng số $w \in \Delta^{K-1}$ tối đa hóa tương quan thứ hạng (Rank IC) thông qua hàm mục tiêu thay thế khả vi $C^2$ (Pearson trên dữ liệu đã Rank-Transform) bằng thuật toán `SLSQP`.
-2. **Chống quá khớp trọng số & Đánh giá Out-of-Bag:** Sử dụng **Moving Block Bootstrap** (bảo toàn tương quan chuỗi thời gian) kết hợp trung vị (median), co rút (shrinkage) về trọng số đều $1/K$, và kiểm định **Hurdle +5% IC Sharpe** (RULE-05) trên dự đoán **Out-of-Bag (OOB)** để tránh thiên lệch lạc quan trong mẫu (in-sample optimism bias).
-3. **Hiệu chuẩn xác suất bảo toàn thứ hạng (Rank-Invariant Calibration):** Áp dụng **Temperature Scaling** ($T > 0$) để tối thiểu hóa Negative Log-Likelihood (NLL) và cải thiện ECE mà vẫn đảm bảo 100% tính bất biến thứ hạng (RULE-03).
+2. **Chống quá khớp trọng số & Đánh giá Out-of-Bag:** Sử dụng **Moving Block Bootstrap** (bảo toàn tương quan chuỗi thời gian) kết hợp trung vị (median), co rút (shrinkage) về trọng số đều $1/K$, và kiểm định **Hurdle +5% IC Sharpe** trên dự đoán **Out-of-Bag (OOB)** để tránh thiên lệch lạc quan trong mẫu (in-sample optimism bias).
+3. **Hiệu chuẩn xác suất bảo toàn thứ hạng (Rank-Invariant Calibration):** Áp dụng **Temperature Scaling** ($T > 0$) để tối thiểu hóa Negative Log-Likelihood (NLL) và cải thiện ECE mà vẫn đảm bảo 100% tính bất biến thứ hạng.
 
 ### Phân vai tập dữ liệu Cal-A và Cal-B trong mã nguồn hiện tại
 > [!IMPORTANT]
@@ -41,7 +41,7 @@ flowchart TD
     PredA --> Boot["BootstrapShrinkageEngine.fit(cal_a_preds, cal_a.y)"]
     Boot --> MBB["Moving Block Bootstrap (n_bootstrap lần): SmoothSLSQPOptimizer.optimize() + tích lũy OOB preds"]
     MBB --> Shrink["Trung vị trọng số raw_med -> chuẩn hóa -> Shrinkage (1-lam)*raw_med + lam*(1/K)"]
-    Shrink --> Hurdle{"Kiểm định OOB Hurdle (RULE-05): hurdle_achieved >= hurdle_ratio?"}
+    Shrink --> Hurdle{"Kiểm định OOB Hurdle: hurdle_achieved >= hurdle_ratio?"}
 
     Hurdle -->|"Đạt (is_ensemble_accepted=True)"| KeepW["weights = shrunk_weights"]
     Hurdle -->|"Không đạt (Fallback)"| FallbackW["Fallback: Single Best (one-hot) nếu best_single >= equal, ngược lại 1/K"]
@@ -71,7 +71,7 @@ flowchart TD
 | `bootstrap_sample_ratio` | `float` | `0.80` | `gt=0.0, le=1.0` | Tỷ lệ kích thước mẫu con mỗi lần bootstrap (`max(int(N * ratio), 10)`). |
 | `bootstrap_block_size` | `int` | `20` | `ge=1` | Độ dài mỗi khối liên tiếp (bars) trong Moving Block Bootstrap. |
 | `shrinkage_factor` | `float` | `0.10` | `ge=0.0, le=1.0` | Hệ số co rút $\lambda$ kéo trọng số trung vị về trọng số đều $1/K$. |
-| `hurdle_ratio` | `float` | `0.05` | `ge=0.0` | Ngưỡng vượt trội tối thiểu về IC Sharpe (+5%) so với baseline (RULE-05). |
+| `hurdle_ratio` | `float` | `0.05` | `ge=0.0` | Ngưỡng vượt trội tối thiểu về IC Sharpe (+5%) so với baseline. |
 | `max_ece_threshold` | `float` | `0.05` | `gt=0.0, le=1.0` | Ngưỡng tham chiếu ECE tối đa chấp nhận được cho calibration. *(Lưu ý: được validate ở tầng config; `TemperatureCalibrator` hiện ghi nhận `uncalibrated_ece` và `calibrated_ece` vào báo cáo mà không ném ngoại lệ chặn pipeline theo ngưỡng này.)* |
 | `ic_window` | `int \| None` | `None` | `ge=20` (khi khác `None`) | Độ dài cửa sổ rolling IC để tính IC Sharpe; `None` kích hoạt chế độ tự thích ứng. |
 | `random_state` | `int` | `42` | — | Seed cho `np.random.default_rng`, `SmoothSLSQPOptimizer` và `TemperatureCalibrator`. |
@@ -95,7 +95,7 @@ Trong [`run_pipeline()`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/qua
     - `tr_a, cal_a_idx = split.oof_folds[-2]`
     - `tr_b, cal_b_idx = split.oof_folds[-1]`
   - Gọi [`_fit_oof_candidates()`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/pipeline.py#L500-L521) để tạo bản sao mới (`create_candidate(...)`) với `best_params` của từng ứng viên và fit **riêng biệt** trên `tr_a` (cho `cal_a_cands`) và `tr_b` (cho `cal_b_cands`).
-  - **Cam kết chống rò rỉ (RULE-01):** Tuyệt đối không dùng mô hình đã refit trên toàn bộ `Train` để dự đoán lên `cal_a_idx` hay `cal_b_idx`.
+  - **Cam kết chống rò rỉ (RULE-1):** Tuyệt đối không dùng mô hình đã refit trên toàn bộ `Train` để dự đoán lên `cal_a_idx` hay `cal_b_idx`.
   - Tạo hai `Segment` tương ứng từ `train_transformed[cal_a_idx]` và `train_transformed[cal_b_idx]`.
 - **Thu thập đầu vào dự đoán:**
   - Trên `Cal-A`: `_get_candidate_scores(cand, cal_a_seg.X, task_type)` gọi `cand.fitted_model.predict(X).astype(np.float32)` tạo ma trận `cal_a_preds` kích thước $(N_A, K)$.
@@ -110,7 +110,7 @@ Triển khai tại [`src/quantautoml/ensemble/slsqp.py`](file:///mnt/Shares/GIT/
    - Yêu cầu `predictions` là mảng 2D `(N, K)`, không rỗng, khớp số dòng với `y_true`.
    - Nếu $K = 1$: trả ngay `np.array([1.0], dtype=np.float32)`.
    - Định nghĩa vector dự phòng `equal_w = np.full(K, 1.0 / K, dtype=np.float32)`.
-2. **Rank-Transformation sang $[0, 1]$ (RULE-04):**
+2. **Rank-Transformation sang $[0, 1]$:**
    $$\tilde{y} = \frac{\text{rankdata}(y, \text{method}=\text{"average"})}{N}, \qquad \tilde{M}_{:,j} = \frac{\text{rankdata}(\hat{y}_{:,j}, \text{method}=\text{"average"})}{N}$$
 3. **Chuẩn hóa tâm & Ma trận hiệp phương sai:**
    - $\tilde{y}_c = \tilde{y} - \bar{\tilde{y}}$, $\sigma_y = \text{std}(\tilde{y}_c)$. Nếu $\sigma_y < 10^{-9}$ $\to$ trả `equal_w`.
@@ -154,7 +154,7 @@ Triển khai tại [`src/quantautoml/ensemble/bootstrap.py`](file:///mnt/Shares/
    - `boot_std = np.std(weights_matrix, axis=0)`.
    - Co rút về trọng số đều với $\lambda = \text{shrinkage\_factor}$:
      $$w_{\text{shrunk}} = \frac{(1 - \lambda) w_{\text{raw\_med}} + \lambda \cdot \mathbf{1}/K}{\sum_k \left[(1 - \lambda) w_{\text{raw\_med}, k} + \lambda / K\right]}$$
-6. **Kiểm định OOB Hurdle Gate (RULE-05):**
+6. **Kiểm định OOB Hurdle Gate:**
    - Tính `single_scores` (dùng `single_model_scores` truyền vào nếu đủ độ dài $K$, ngược lại tính `_calc_series_ic_sharpe` cho từng mô hình) $\to$ `best_single_score = max(single_scores)`.
    - Tính `equal_score` trên `preds @ equal_w`.
    - Tính `ens_score` trên vector dự đoán OOB: với các vị trí có `oob_cnt > 0` lấy `oob_sum / oob_cnt`, các vị trí chưa từng vào OOB lấy `preds @ shrunk_w`.
@@ -248,11 +248,11 @@ Tại [`pipeline.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quanta
 
 | Quy tắc | Yêu cầu bất biến | Cách thực thi trong mã nguồn |
 | :--- | :--- | :--- |
-| **RULE-01** | Zero Look-Ahead Leakage | Trong `STATIC_5WAY`, `Cal-A` và `Cal-B` tách biệt hoàn toàn với `Train`, `Val`, `OOS`. Trong `OOF_ASSISTED`, mô hình dự đoán trên `Cal-A`/`Cal-B` được fit riêng bằng `_fit_oof_candidates` chỉ trên `tr_a`/`tr_b` (không bao giờ dùng mô hình full-Train). `refit_on_train_cal` chỉ chạy sau khi trọng số và $T$ đã khóa. |
-| **RULE-02** | Rank Metric Consistency | Mọi bước tối ưu trọng số, so sánh single/equal baseline và đánh giá Hurdle đều dựa trên **Rank IC** và **Rolling IC Sharpe**. |
-| **RULE-03** | Rank Invariance trong Calibration | Bắt buộc dùng **Temperature Scaling** ($T > 0$, hàm đơn điệu nghiêm ngặt trên logit), cấm Isotonic Regression. Kiểm chứng bằng `verify_rank_invariance()`. |
-| **RULE-04** | Tính khả vi $C^2$ trong SLSQP | `SmoothSLSQPOptimizer` tối ưu Pearson correlation trên dữ liệu đã Rank-Transform với đạo hàm giải tích $C^2$, không truyền trực tiếp Spearman rank vào SLSQP. |
-| **RULE-05** | Earn Its Place (Hurdle Ensemble) | `BootstrapShrinkageEngine` đánh giá OOB IC Sharpe so với `max(best_single, equal_weights)`. Chỉ kích hoạt trọng số ensemble khi `hurdle_achieved >= hurdle_ratio` (mặc định `+5%`), ngược lại tự động fallback về Single Best hoặc Equal Weights. |
+| **RULE-1** | Zero Look-Ahead Leakage | Trong `STATIC_5WAY`, `Cal-A` và `Cal-B` tách biệt hoàn toàn với `Train`, `Val`, `OOS`. Trong `OOF_ASSISTED`, mô hình dự đoán trên `Cal-A`/`Cal-B` được fit riêng bằng `_fit_oof_candidates` chỉ trên `tr_a`/`tr_b` (không bao giờ dùng mô hình full-Train). `refit_on_train_cal` chỉ chạy sau khi trọng số và $T$ đã khóa. |
+| Thiết kế | Rank Metric Consistency | Mọi bước tối ưu trọng số, so sánh single/equal baseline và đánh giá Hurdle đều dựa trên **Rank IC** và **Rolling IC Sharpe**. |
+| Thiết kế | Rank Invariance trong Calibration | Bắt buộc dùng **Temperature Scaling** ($T > 0$, hàm đơn điệu nghiêm ngặt trên logit), cấm Isotonic Regression. Kiểm chứng bằng `verify_rank_invariance()`. |
+| Thiết kế | Tính khả vi $C^2$ trong SLSQP | `SmoothSLSQPOptimizer` tối ưu Pearson correlation trên dữ liệu đã Rank-Transform với đạo hàm giải tích $C^2$, không truyền trực tiếp Spearman rank vào SLSQP. |
+| Thiết kế | Earn Its Place (Hurdle Ensemble) | `BootstrapShrinkageEngine` đánh giá OOB IC Sharpe so với `max(best_single, equal_weights)`. Chỉ kích hoạt trọng số ensemble khi `hurdle_achieved >= hurdle_ratio` (mặc định `+5%`), ngược lại tự động fallback về Single Best hoặc Equal Weights. |
 
 ### Ngoại lệ (Exceptions)
 Định nghĩa tại [`src/quantautoml/common/exceptions.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/common/exceptions.py#L36-L46):
@@ -281,15 +281,15 @@ Tại [`pipeline.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quanta
 | :--- | :--- |
 | [`tests/unit/test_ensemble_config.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_ensemble_config.py) | Validation của `EnsembleConfig` (`min_weight < max_weight`, bounds, defaults). |
 | [`tests/unit/test_slsqp_smooth.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_slsqp_smooth.py) | Tính khả vi, hội tụ, ràng buộc simplex và fallback của `SmoothSLSQPOptimizer`. |
-| [`tests/unit/test_bootstrap_shrinkage.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_bootstrap_shrinkage.py) | Moving Block Bootstrap, shrinkage, OOB Hurdle Gate (RULE-05) và fallback. |
-| [`tests/unit/test_temperature_calibration.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_temperature_calibration.py) | `TemperatureCalibrator` cho Binary/Multiclass, giảm ECE, và bất biến thứ hạng (RULE-03). |
+| [`tests/unit/test_bootstrap_shrinkage.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_bootstrap_shrinkage.py) | Moving Block Bootstrap, shrinkage, OOB Hurdle Gate và fallback. |
+| [`tests/unit/test_temperature_calibration.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_temperature_calibration.py) | `TemperatureCalibrator` cho Binary/Multiclass, giảm ECE, và bất biến thứ hạng. |
 | [`tests/unit/test_metrics_calibration.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_metrics_calibration.py) | Độ chính xác và edge cases của `calc_ece()`. |
-| [`tests/integration/test_zero_leakage_ensemble.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/integration/test_zero_leakage_ensemble.py) | Kiểm thử tích hợp Zero Leakage (RULE-01) cho Phase 04 ở cả `STATIC_5WAY` và `OOF_ASSISTED`. |
+| [`tests/integration/test_zero_leakage_ensemble.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/integration/test_zero_leakage_ensemble.py) | Kiểm thử tích hợp Zero Leakage (RULE-1) cho Phase 04 ở cả `STATIC_5WAY` và `OOF_ASSISTED`. |
 
 ---
 
 ## 8. Bổ sung v1.1 (ECE Guard, Prior-Power Decoder & Pre-Refit Cal Cache)
 
-- **ECE Calibration Guard (`calibration.py`):** Chỉ chấp nhận nhiệt độ $T$ tối ưu nếu làm giảm ECE trên tập `Cal` (nếu không, fallback về $T = 1.0$) nhằm bảo vệ xác suất trước hiện tượng over-sharpening mà vẫn giữ nguyên RULE-03 (`rank_ic_preserved = true`).
+- **ECE Calibration Guard (`calibration.py`):** Chỉ chấp nhận nhiệt độ $T$ tối ưu nếu làm giảm ECE trên tập `Cal` (nếu không, fallback về $T = 1.0$) nhằm bảo vệ xác suất trước hiện tượng over-sharpening mà vẫn  (`rank_ic_preserved = true`).
 - **Prior-Power Class Decoder (`calibration.py`):** Tính `class_multipliers` theo tham số `ensemble.prior_power_beta` (lưu vào `02_calibration_report.json` và `ensemble_meta.json`) để cải thiện giải mã nhãn cho các lớp thiểu số mà không làm thay đổi xác suất đã hiệu chuẩn.
 - **Pre-Refit OOS Calibration Cache (`04_ensemble/03_cal_oos_predictions.npz`):** Lưu sẵn xác suất dự báo trước khi refit (`refit_on_train_cal`) trên `Cal-A`/`Cal-B` kèm `index` để Phase `06_execution` nạp lại không bị refit leakage.

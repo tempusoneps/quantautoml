@@ -1,4 +1,4 @@
-"""Unit tests for PolicySelector (RULE-01, RULE-05) and standalone OrderEngine exporter (RULE-07)."""
+"""Unit tests for PolicySelector and standalone OrderEngine exporter."""
 
 from __future__ import annotations
 
@@ -113,7 +113,7 @@ def test_selector_fits_on_cal_selects_on_val_and_exports_standalone(tmp_path: Pa
     assert artifact.selected_on_segment == "val"
     assert len(result.candidates) >= 3
 
-    # Export standalone pure-numpy order_engine.py (RULE-07)
+    # Export standalone pure-numpy order_engine.py
     artifact_path, engine_path = export_order_engine(artifact, tmp_path)
     assert artifact_path.is_file()
     assert engine_path.is_file()
@@ -131,7 +131,7 @@ import importlib.util, sys
 from pathlib import Path
 import numpy as np
 
-# Ensure quantautoml is NOT importable in this isolated test (RULE-07)
+# Ensure quantautoml is NOT importable in this isolated test
 sys.path = [p for p in sys.path if "quantautoml" not in p]
 spec = importlib.util.spec_from_file_location("order_engine", {str(engine_path)!r})
 mod = importlib.util.module_from_spec(spec)

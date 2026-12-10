@@ -90,7 +90,7 @@ quantautoml/
 │       │   ├── risk.py               # Quản trị rủi ro vị thế (vol targeting, EOD flat, leverage/caps)
 │       │   ├── turnover.py           # Rebalance deadband & cost-aware turnover governor
 │       │   ├── engine.py             # OrderEngine hợp nhất edge -> policy -> risk -> turnover
-│       │   ├── selector.py           # PolicySelector (Cal-A/Cal-B tournament + stability-aware Val score + RULE-05)
+│       │   ├── selector.py           # PolicySelector (Cal-A/Cal-B tournament + stability-aware Val score + hurdle)
 │       │   ├── exporter.py           # Xuất order_engine.py độc lập thuần numpy & build_engine_from_artifact()
 │       │   ├── runner.py             # ExecutionRunner nạp pre-refit OOS cal cache chống refit leakage
 │       │   └── templates/

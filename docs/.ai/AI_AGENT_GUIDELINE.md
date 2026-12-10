@@ -22,42 +22,28 @@ Tài liệu này định hình vai trò, tư duy kỹ thuật và các quy chu�
 
 ```mermaid
 flowchart TD
-    Init["0. Session Onboarding: Xác định Git Branch, Phase & Task [ ]"] --> A["1. Đọc docs/plan/ (SCOPE, STRUCTURE, PLAN, TRADE-OFF)"]
-    A --> B["2. Xác định Task cụ thể chưa xong [ ] trong PLAN.md"]
+    Init["0. Session Onboarding: xác định Git Branch & ngữ cảnh"] --> A["1. Đọc docs/ (STRUCTURE, specs/, CONFIGURATION)"]
+    A --> B["2. Xác định phạm vi task từ yêu cầu của người dùng"]
     B --> C["3. Viết Unit Test trong tests/unit/ (Failing Test)"]
     C --> D["4. Hiện thực hóa mã nguồn tối thiểu trong src/quantautoml/"]
     D --> E["5. Chạy pytest để xác nhận PASS 100%"]
-    E --> F["6. Kiểm tra Leakage & Numerical Precision Contract"]
-    F --> G["7. Cập nhật checkbox [x] trong PLAN.md & Commit"]
+    E --> F["6. Kiểm tra Leakage & Numerical Precision"]
+    F --> G["7. Cập nhật tài liệu liên quan & Commit"]
 ```
 
-### 2.1. Giao Thức Khởi Động Phiên Làm Việc (Session Onboarding & State Discovery Protocol)
-Do AI Agent không có bộ nhớ vĩnh viễn giữa các phiên hội thoại khác nhau, **mọi phiên làm việc mới BẮT BUỘC phải thực hiện 4 bước tự nhận biết trạng thái** trước khi trả lời hoặc code:
-1. **Kiểm tra Git Branch:** Chạy `git branch --show-current` để xác định luồng phiên bản hiện tại (ví dụ: `develop/v1.0`, `develop/v1.1`, hoặc `master`).
-2. **Kiểm tra Phase hiện tại:** Đọc file [`docs/plan/PHASES.md`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/plan/PHASES.md) để tìm Phase đang có trạng thái `In Progress` (hoặc Phase đầu tiên chưa hoàn thành).
-3. **Kiểm tra Task đang dở:** Đọc file [`docs/plan/PLAN.md`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/plan/PLAN.md) và quét danh sách checklist để tìm **Task đầu tiên còn đánh dấu `[ ]` (chưa xong)**.
-4. **Báo cáo định hướng chủ động:** Khi người dùng mở đầu phiên hoặc yêu cầu "tiếp tục", agent chủ động báo cáo ngắn gọn:
-   > *"Dự án đang ở nhánh `[branch]`, `[Phase X: In Progress]`. Task tiếp theo cần thực hiện là `[Task N: Tên task]`. Tôi sẽ bắt đầu với task này nhé?"*
+### 2.1. Giao Thức Khởi Động Phiên Làm Việc (Session Onboarding)
+Do AI Agent không có bộ nhớ vĩnh viễn giữa các phiên, **mỗi phiên mới phải thực hiện các bước sau** trước khi code:
+1. **Kiểm tra Git Branch:** Chạy `git branch --show-current` để xác định luồng phiên bản hiện tại (ví dụ: `develop/v1.1`, `develop/v1.2`, hoặc `master`).
+2. **Kiểm tra lịch sử gần đây:** Chạy `git log --oneline -10` và `git status` để nắm tiến độ và thay đổi đang dở.
+3. **Đọc tài liệu liên quan:** [`docs/STRUCTURE.md`](../STRUCTURE.md) để đặt đúng file/package, và spec tương ứng trong [`docs/specs/`](../specs/) cho giai đoạn đang làm.
+4. **Báo cáo định hướng:** Tóm tắt ngắn gọn nhánh hiện tại, trạng thái repo và phạm vi công việc dự kiến, rồi xác nhận với người dùng trước khi bắt đầu.
 
-### 2.2. Giao Thức Quản Lý Vòng Đời Trạng Thái (State Lifecycle Management)
-1. **Hoàn thành Task (Bite-sized):** Ngay sau khi test PASS 100% và commit code, agent bắt buộc phải cập nhật checkbox từ `- [ ] Task N` thành `- [x] Task N` trong `docs/plan/PLAN.md`.
-2. **Chuyển giao Phase (Phase Handoff):** Khi toàn bộ task của Phase hiện tại đã `[x]`:
-   - Đổi `Status: In Progress` $\to$ `Status: Done` trong `docs/plan/PHASES.md`.
-   - Đổi Phase tiếp theo $\to$ `Status: In Progress`.
-   - Kích hoạt cập nhật `docs/plan/PLAN.md` bằng cách nạp danh sách task của phase mới (dùng skill `create-plan`).
-3. **Phát hành & Nâng cấp Version (v1.0 $\to$ v1.1):**
-   - Khi hoàn thành tất cả phase của v1.0: Lưu trữ kế hoạch cũ vào `docs/plan/archive/v1.0/`.
-   - Checkout sang nhánh `develop/v1.1` và chạy `create-plan` để lập bộ tài liệu cho version mới.
-
----
-
-### 2.3. Các bước bắt buộc khi thực hiện task:
-1. **Luôn tham chiếu tài liệu quy hoạch trước khi code:**
-   - Đọc [`docs/plan/PLAN.md`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/plan/PLAN.md) để biết task hiện tại.
-   - Đọc [`docs/plan/STRUCTURE.md`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/plan/STRUCTURE.md) để đặt đúng file, đúng package.
-   - Đọc [`docs/plan/TRADE-OFF.md`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/plan/TRADE-OFF.md) để hiểu tại sao kiến trúc lại chọn giải pháp đó (không tự ý quay lại các hướng tiếp cận đã bị loại bỏ như Isotonic Regression hay Direct Rank SLSQP).
+### 2.2. Các bước bắt buộc khi thực hiện task:
+1. **Tham chiếu tài liệu trước khi code:**
+   - Đọc [`docs/STRUCTURE.md`](../STRUCTURE.md) để đặt đúng file, đúng package.
+   - Đọc spec của giai đoạn liên quan trong [`docs/specs/`](../specs/) để hiểu hợp đồng hiện có và lý do chọn giải pháp (không tự ý quay lại các hướng tiếp cận đã bị loại bỏ như Isotonic Regression hay Direct Rank SLSQP).
 2. **Không tự ý mở rộng phạm vi (Zero Scope Creep):**
-   - Chỉ giải quyết đúng task được giao. Không viết thêm code dự phòng cho tương lai nếu không có trong `PLAN.md` (Tuân thủ nguyên tắc YAGNI - You Aren't Gonna Need It).
+   - Chỉ giải quyết đúng task được giao. Không viết thêm code dự phòng cho tương lai (nguyên tắc YAGNI - You Aren't Gonna Need It).
 3. **Evidence Before Assertions (Bằng chứng thực nghiệm):**
    - Không bao giờ tuyên bố tính năng đã hoàn thành nếu chưa chạy lệnh kiểm thử thực tế và xác nhận output thành công.
 

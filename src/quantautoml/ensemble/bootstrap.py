@@ -1,4 +1,4 @@
-"""Bootstrap Shrinkage Engine and Hurdle Fallback Gate (RULE-05)."""
+"""Bootstrap Shrinkage Engine and Hurdle Fallback Gate."""
 
 from __future__ import annotations
 
@@ -199,7 +199,7 @@ class BootstrapShrinkageEngine:
         shrunk_w = (1.0 - lam) * raw_med + lam * equal_w
         shrunk_w = shrunk_w / np.sum(shrunk_w)
 
-        # 4. Out-of-Bag Hurdle Evaluation (RULE-05, avoids in-sample optimism bias)
+        # 4. Out-of-Bag Hurdle Evaluation (avoids in-sample optimism bias)
         if single_model_scores is not None and len(single_model_scores) == n_models:
             single_scores = [float(s) for s in single_model_scores]
         else:

@@ -71,9 +71,9 @@ def score_barrier_regime_features(
 ) -> BarrierRegimeResult:
     """Evaluate non-directional barrier-regime dependence & Miller-Madow debiased MI-IR.
 
-    Strictly operates on Train rows (RULE-01):
+    Strictly operates on Train rows:
       1. Computes pairwise-finite quantile bin edges (<= n_bins) per column on Train.
-      2. Runs analytical G-test (G = 2 * N_valid * MI ~ chi2((B_eff-1)(K_eff-1))) + BH-FDR (RULE-08).
+      2. Runs analytical G-test (G = 2 * N_valid * MI ~ chi2((B_eff-1)(K_eff-1))) + BH-FDR.
       3. Computes Miller-Madow debiased MI in non-overlapping rolling_window slices:
          delta_MI_w = MI_w - (B_w - 1)(K_w - 1) / (2 * N_w),
          requiring >= 2 valid windows, mean(delta_MI_w) > 0, std > 1e-12, and

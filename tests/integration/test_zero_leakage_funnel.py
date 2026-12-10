@@ -180,7 +180,7 @@ def test_noise_in_val_oos_cal_does_not_change_selection(
 
 
 # --------------------------------------------------------------------------- #
-# (b) spy: every stage is fitted on exactly the Train rows (RULE-01)
+# (b) spy: every stage is fitted on exactly the Train rows
 # --------------------------------------------------------------------------- #
 def test_every_stage_fits_on_train_rows_only(
     small_case: Case, monkeypatch: pytest.MonkeyPatch

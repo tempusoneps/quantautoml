@@ -1,4 +1,4 @@
-"""Benjamini-Hochberg FDR control (RULE-08)."""
+"""Benjamini-Hochberg FDR control."""
 
 import numpy as np
 from numpy.typing import NDArray

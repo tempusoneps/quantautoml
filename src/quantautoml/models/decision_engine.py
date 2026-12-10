@@ -77,7 +77,7 @@ def _prune_correlated_candidates(
 
 
 class ModelDecisionEngine:
-    """Evaluates tournament candidates against 3 hurdle ensemble conditions (RULE-05)."""
+    """Evaluates tournament candidates against 3 hurdle ensemble conditions."""
 
     def __init__(self, cfg: ModelsConfig) -> None:
         self.cfg = cfg

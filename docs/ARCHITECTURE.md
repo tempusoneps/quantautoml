@@ -71,7 +71,7 @@ flowchart LR
         RF["Features & Targets (.parquet)"]
     end
 
-    subgraph TemporalSplit["Adaptive Splitter (RULE-01)"]
+    subgraph TemporalSplit["Adaptive Splitter (RULE-1)"]
         direction TB
         SP["Purging & Embargo (h bars)"]
         TR["Train (60%)"]
@@ -116,7 +116,7 @@ $$\min_{w} \quad f(w) = - \frac{\text{Cov}(\hat{Y}_{ens}(w), \tilde{Y}_{target})
 Thỏa mãn hệ ràng buộc:
 $$\sum_{i=1}^K w_i = 1, \quad 0.05 \le w_i \le 0.60 \quad (\forall i \in [1, K])$$
 
-### 4.2. Temperature Scaling & 100% Rank Invariance Contract (RULE-03)
+### 4.2. Temperature Scaling & 100% Rank Invariance Contract
 Hiệu chuẩn xác suất thực hiện trên tập `Cal-A` qua tham số nhiệt độ duy nhất $T > 0$:
 $$\hat{P}_i = \sigma\left(\frac{z_i}{T}\right) = \frac{1}{1 + e^{-z_i / T}}$$
 Do $g(z) = z/T$ và hàm sigmoid $\sigma(u)$ đồng biến nghiêm ngặt trên $\mathbb{R}$:
@@ -124,14 +124,14 @@ $$\forall a, b: \quad z_a > z_b \iff \sigma\left(\frac{z_a}{T}\right) > \sigma\l
 $\implies$ **Rank IC trước và sau khi hiệu chuẩn xác suất là đồng nhất $100\%$:**
 $$\text{Rank IC}(\hat{P}, Y) \equiv \text{Rank IC}(z, Y)$$
 
-### 4.3. Multi-Horizon Term Structure & FDR Control (RULE-08)
+### 4.3. Multi-Horizon Term Structure & FDR Control
 Với $M$ features ứng viên, p-values kiểm định giả thuyết được sắp xếp tăng dần: $p_{(1)} \le p_{(2)} \le \dots \le p_{(M)}$.  
 Ngưỡng phát hiện sai Benjamini-Hochberg tại mức ý nghĩa $\alpha = 0.05$:
 $$k = \max \left\{ i : p_{(i)} \le \frac{i}{M} \alpha \right\}$$
 Ràng buộc đơn điệu cấu trúc kỳ hạn (Term Structure Monotonicity):
 $$\text{ICIR}(h=1) \ge \text{ICIR}(h=5) \ge \text{ICIR}(h=10) \ge \text{ICIR}(h=21) - \epsilon_{tolerance}$$
 
-### 4.4. Friction Cost Matrix & Hysteresis Buffer (RULE-09)
+### 4.4. Friction Cost Matrix & Hysteresis Buffer (RULE-3)
 Lợi nhuận ròng của danh mục sau ma sát thị trường:
 $$R_{net, t} = R_{gross, t} - \text{Turnover}_t \times (\text{Fee}_{bps} + \text{Slippage}_{bps})$$
 Trong đó $\text{Turnover}_t = \frac{1}{2} \sum_j |w_{j, t} - w_{j, t^-}|$.  

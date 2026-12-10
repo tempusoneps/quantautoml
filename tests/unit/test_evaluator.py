@@ -1,4 +1,4 @@
-"""evaluate_oos_performance: RULE-09 net-of-friction acceptance gates."""
+"""evaluate_oos_performance: net-of-friction acceptance gates."""
 
 from __future__ import annotations
 

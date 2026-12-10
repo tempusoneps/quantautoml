@@ -236,7 +236,7 @@ def test_decision_engine_prunes_weaker_correlated_model_and_selects_2model_ensem
 
 
 def test_decision_engine_prunes_but_still_falls_back_on_low_marginal_gain() -> None:
-    """Pruning a redundant model does not bypass RULE-05 marginal gain / WF consistency gates."""
+    """Pruning a redundant model does not bypass marginal gain / WF consistency gates."""
     cfg = ModelsConfig(
         diversity_threshold=0.88,
         marginal_gain_threshold=0.10,

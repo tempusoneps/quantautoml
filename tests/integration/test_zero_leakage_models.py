@@ -1,4 +1,4 @@
-"""Integration test for Phase 3 models: verifying Zero Look-Ahead Leakage (RULE-01).
+"""Integration test for Phase 3 models: verifying Zero Look-Ahead Leakage.
 
 The *source files* are rewritten so that every row after the last Train timestamp
 (purge gap, Cal-A, Cal-B, Val, OOS) carries different features AND labels, then the

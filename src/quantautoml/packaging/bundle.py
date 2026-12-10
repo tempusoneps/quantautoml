@@ -1,4 +1,4 @@
-"""ONNXBundleExporter: write the model bundle and gate it on the RULE-06 precision contract."""
+"""ONNXBundleExporter: write the model bundle and gate it on the numerical precision contract."""
 
 from __future__ import annotations
 

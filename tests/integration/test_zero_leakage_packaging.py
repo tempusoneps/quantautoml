@@ -1,4 +1,4 @@
-"""RULE-01 for Phase 5: packaging/backtest never fit, and OOS cannot influence the bundle."""
+"""Zero-leakage for Phase 5: packaging/backtest never fit, and OOS cannot influence the bundle."""
 
 from __future__ import annotations
 
@@ -101,7 +101,7 @@ def test_packaging_and_backtest_never_call_fit(tmp_path: Path, monkeypatch) -> N
     fx = make_bundle(tmp_path)
 
     def boom(*a, **k):
-        raise AssertionError("fit() called after training (RULE-01)")
+        raise AssertionError("fit() called after training")
 
     for cls in (LightGBMCandidate, XGBoostCandidate, CatBoostCandidate, TemperatureCalibrator,
                 BaseFeatureFilter):

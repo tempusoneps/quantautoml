@@ -1,4 +1,4 @@
-"""Unit tests for TemperatureCalibrator and strict Rank Invariance (RULE-03)."""
+"""Unit tests for TemperatureCalibrator and strict Rank Invariance."""
 
 import numpy as np
 import pytest
@@ -39,7 +39,7 @@ def test_temperature_calibration_binary_overconfident() -> None:
 
 
 def test_strict_rank_invariance_contract_rule_03() -> None:
-    """RULE-03: Temperature Scaling must preserve 100% of Rank IC with 0 ties created."""
+    """Temperature Scaling must preserve 100% of Rank IC with 0 ties created."""
     rng = np.random.default_rng(123)
     N = 2000
     raw_p = rng.uniform(0.01, 0.99, size=N).astype(np.float32)

@@ -1,4 +1,4 @@
-"""Temperature Scaling Probability Calibration with Strict Rank Invariance (RULE-03)."""
+"""Temperature Scaling Probability Calibration with Strict Rank Invariance."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def tune_prior_power_multipliers(
     """Tune deterministic prior-power multipliers m_c(beta) ~ pi_c^(-beta) on Cal-B.
 
     Only affects hard class decoding (predict_class), leaving predict_proba and Rank IC
-    strictly untouched (RULE-03).
+    strictly untouched.
     """
     probs = np.asarray(probs_cal, dtype=np.float32)
     if probs.ndim != 2 or probs.shape[1] < 3:

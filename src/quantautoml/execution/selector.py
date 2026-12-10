@@ -62,7 +62,7 @@ class PolicySelectionResult:
 
 
 def _val_selection_score(cand: PolicyCandidateResult, cfg: ExecutionConfig) -> float:
-    """Stability-aware selection score across Cal segments and Val (RULE-01, RULE-09).
+    """Stability-aware selection score across Cal segments and Val.
 
     Combines Val Net Sharpe with worst-case Net Sharpe across all Cal+Val slices and
     penalizes excessive Val drawdown and insufficient trade counts, preventing
@@ -81,7 +81,7 @@ def evaluate_weights_summary(
     ctx: ExecutionContext,
     execution_price: str,
 ) -> ExecutionMetricsSummary:
-    """Pure-numpy friction-aware summary matching FrictionCostModel (RULE-09)."""
+    """Pure-numpy friction-aware summary matching FrictionCostModel."""
     if execution_price == "next_open":
         market = ctx.open_px[2:] / ctx.open_px[1:-1] - 1.0
         pos = weights[:-2]
@@ -139,12 +139,12 @@ class PolicySelector:
             raise ExecutionError("cal_contexts must not be empty")
         val_name, val_ctx, val_idx = val_context
 
-        # RULE-01 hard gate: OOS indices must NEVER appear in cal or val
+        # Leakage gate: OOS indices must NEVER appear in cal or val
         if oos_index is not None:
             for seg_name, _, seg_idx in [*cal_contexts, val_context]:
                 if np.intersect1d(oos_index, seg_idx).size > 0:
                     raise DataLeakageError(
-                        f"OOS rows overlap '{seg_name}' segment during policy selection (RULE-01)"
+                        f"OOS rows overlap '{seg_name}' segment during policy selection"
                     )
 
         edge_est = ExpectedReturnEdge(horizon=self.cfg.edge_horizon).fit(
@@ -216,7 +216,7 @@ class PolicySelector:
         top_k = by_cal[: max(1, min(5, len(by_cal)))]
         best_val = max(top_k, key=lambda r: _val_selection_score(r, self.cfg))
 
-        # RULE-05 Earn Its Place: simplest baseline (lowest complexity) vs best_val
+        # Earn Its Place: simplest baseline (lowest complexity) vs best_val
         baseline = min(results, key=lambda r: (self._policy_complexity(r.policy_name), -r.cal_score))
         hurdle_applied = False
         chosen = best_val

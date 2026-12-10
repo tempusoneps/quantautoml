@@ -1,7 +1,7 @@
 """Tier 2 realistic execution: replays Tier 1 positions through tempusonebt.
 
 ``tempusonebt`` is an optional dev dependency, so it is imported lazily inside ``run()``.
-Nothing is fitted here (RULE-01); positions come from Tier 1 and are never recomputed.
+Nothing is fitted here; positions come from Tier 1 and are never recomputed.
 """
 
 from __future__ import annotations

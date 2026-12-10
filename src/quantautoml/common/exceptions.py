@@ -14,7 +14,7 @@ class TimestampAlignmentError(QuantAutoMLError):
 
 
 class DataLeakageError(QuantAutoMLError):
-    """A look-ahead leakage invariant was violated (RULE-01)."""
+    """A look-ahead leakage invariant was violated."""
 
 
 class FeatureSelectionError(QuantAutoMLError):
@@ -50,7 +50,7 @@ class PackagingError(QuantAutoMLError):
 
 
 class PrecisionValidationError(PackagingError):
-    """Python vs ONNX outputs differ by >= the numerical precision tolerance (RULE-06)."""
+    """Python vs ONNX outputs differ by >= the numerical precision tolerance."""
 
 
 class SchemaMismatchError(PackagingError):
