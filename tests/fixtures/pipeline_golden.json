@@ -1,0 +1,84 @@
+{
+ "oof": {
+  "files": [
+   "00_run_manifest.json",
+   "01_data/01_ingestion_report.json",
+   "01_data/02_task.json",
+   "01_data/03_split_report.json",
+   "01_data/segments/oos.npz",
+   "01_data/segments/train.npz",
+   "01_data/segments/val.npz",
+   "03_models/01_tournament_report.json",
+   "03_models/02_decision_report.json",
+   "03_models/03_tuning_report.json",
+   "04_ensemble/01_ensemble_report.json",
+   "04_ensemble/02_calibration_report.json",
+   "04_ensemble/03_cal_oos_predictions.npz",
+   "05_packaging/bundle/bundle_manifest.json",
+   "05_packaging/bundle/ensemble_meta.json",
+   "05_packaging/bundle/features_schema.json",
+   "05_packaging/bundle/model_0.onnx",
+   "05_packaging/bundle/predictor.py",
+   "05_packaging/bundle/preprocessor.onnx"
+  ],
+  "max_abs_diff": 0.0,
+  "phases": [
+   {
+    "artifacts": {
+     "ingestion_report": "01_data/01_ingestion_report.json",
+     "segments_dir": "01_data/segments",
+     "split_report": "01_data/03_split_report.json",
+     "task": "01_data/02_task.json"
+    },
+    "phase": "01_data",
+    "status": "completed"
+   },
+   {
+    "artifacts": {},
+    "phase": "02_features",
+    "status": "skipped"
+   },
+   {
+    "artifacts": {
+     "decision_report": "03_models/02_decision_report.json",
+     "tournament_report": "03_models/01_tournament_report.json",
+     "tuning_report": "03_models/03_tuning_report.json"
+    },
+    "phase": "03_models",
+    "status": "completed"
+   },
+   {
+    "artifacts": {
+     "cal_oos_predictions": "04_ensemble/03_cal_oos_predictions.npz",
+     "calibration_report": "04_ensemble/02_calibration_report.json",
+     "ensemble_report": "04_ensemble/01_ensemble_report.json"
+    },
+    "phase": "04_ensemble",
+    "status": "completed"
+   },
+   {
+    "artifacts": {
+     "bundle_dir": "05_packaging/bundle",
+     "bundle_manifest": "05_packaging/bundle/bundle_manifest.json"
+    },
+    "phase": "05_packaging",
+    "status": "completed"
+   },
+   {
+    "artifacts": {},
+    "phase": "07_backtest",
+    "status": "skipped"
+   }
+  ],
+  "temperature": 1.541823,
+  "tuned": [
+   {
+    "best_ic_sharpe": 2.154373,
+    "model_name": "lightgbm"
+   }
+  ],
+  "weights": [
+   1.0
+  ]
+ }
+}
