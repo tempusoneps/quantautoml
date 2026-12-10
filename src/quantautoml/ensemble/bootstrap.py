@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import numpy as np
 from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field
@@ -84,6 +86,21 @@ def _calc_series_ic_sharpe(
     return float(score)
 
 
+def _default_optimizer(cfg: EnsembleConfig) -> SmoothSLSQPOptimizer:
+    return SmoothSLSQPOptimizer(
+        min_weight=cfg.min_weight, max_weight=cfg.max_weight, random_state=cfg.random_state
+    )
+
+
+class _Optimizer:  # documentation-only shape; any object with ``optimize`` works
+    def optimize(
+        self, predictions: NDArray[np.float32], y_true: NDArray[np.float32 | np.int32]
+    ) -> NDArray[np.float32]: ...
+
+
+OptimizerFactory = Callable[[EnsembleConfig], "_Optimizer"]
+
+
 class BootstrapShrinkageEngine:
     """Bootstrap weight distribution estimator with shrinkage and hurdle guard rail.
 
@@ -92,10 +109,14 @@ class BootstrapShrinkageEngine:
     cfg : EnsembleConfig
         Ensemble configuration specifying bootstrap parameters, shrinkage factor,
         and hurdle ratio (+5% IC Sharpe requirement).
+    optimizer_factory : Callable[[EnsembleConfig], object] | None
+        Builds the per-bootstrap weight solver (an object with
+        ``optimize(predictions, y_true) -> weights``). Defaults to ``SmoothSLSQPOptimizer``.
     """
 
-    def __init__(self, cfg: EnsembleConfig) -> None:
+    def __init__(self, cfg: EnsembleConfig, optimizer_factory: OptimizerFactory | None = None) -> None:
         self.cfg = cfg
+        self._optimizer_factory: OptimizerFactory = optimizer_factory or _default_optimizer
 
     def fit(
         self,
@@ -163,11 +184,7 @@ class BootstrapShrinkageEngine:
         subsample_size = min(subsample_size, n_samples)
         block_size = self.cfg.bootstrap_block_size
 
-        optimizer = SmoothSLSQPOptimizer(
-            min_weight=self.cfg.min_weight,
-            max_weight=self.cfg.max_weight,
-            random_state=self.cfg.random_state,
-        )
+        optimizer = self._optimizer_factory(self.cfg)
 
         weights_matrix = np.zeros((self.cfg.n_bootstrap, n_models), dtype=np.float32)
         oob_sum = np.zeros(n_samples, dtype=np.float64)
