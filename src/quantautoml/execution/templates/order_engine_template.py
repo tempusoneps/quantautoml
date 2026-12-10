@@ -1,4 +1,4 @@
-"""Standalone Predict-to-Order engine (pure Python stdlib + numpy only, RULE-07)."""
+"""Standalone Predict-to-Order engine (pure Python stdlib + numpy only)."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 """Blind OOS backtest: the bundle's predictor scores OOS, Hysteresis sizes it, friction charges it.
 
-Nothing is fitted here. ``oos`` must be index-disjoint from every other segment (RULE-01).
+Nothing is fitted here. ``oos`` must be index-disjoint from every other segment.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ class OOSBacktestRunner:
         cfg = self.cfg
         for seg in other_segments:
             if np.intersect1d(oos.index, seg.index).size:
-                raise DataLeakageError("OOS rows overlap another segment (RULE-01)")
+                raise DataLeakageError("OOS rows overlap another segment")
         if oos.y is None:
             raise BacktestError("OOS segment has no labels; Rank IC cannot be computed")
         n = len(oos.X)

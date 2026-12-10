@@ -116,7 +116,7 @@ synergy_delta = 0.01
 | `features.max_peak_var_ratio` | `None` | `> 0.0` hoặc `None` | **F2 (Variance)** | Tùy chọn: tỷ số tối đa giữa phân vị 90 của phương sai trượt (`rolling_window`) và phương sai toàn tập Train (mặc định tắt). |
 | `features.rolling_window` | `63` | `>= 2` | **F2, F3+7, F5, F6** | Kích thước cửa sổ cuộn (nến) để tính Rolling Variance, Rolling Rank IC và phân loại Regime. |
 | `features.icir_min` | `0.30` | float | **F3+7 (IC Stability)** | Ngưỡng $|\text{ICIR}(h_{\text{target}})|$ tối thiểu để đặc trưng được giữ lại. |
-| `features.fdr_alpha` | `0.05` | `(0.0, 0.05]` | **F3+7 (FDR Gate)** | Mức ý nghĩa kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (RULE-08, tối đa 5%). |
+| `features.fdr_alpha` | `0.05` | `(0.0, 0.05]` | **F3+7 (FDR Gate)** | Mức ý nghĩa kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (tối đa 5%). |
 | `features.monotonic_tolerance` | `0.05` | `>= 0.0` | **F3+7 (Term Struct)** | Dung sai cho phép khi kiểm tra tính đơn điệu suy giảm $|\text{ICIR}(h_i)| \ge |\text{ICIR}(h_{i+1})| - \epsilon$ qua các kỳ hạn $\{1, 5, 10, 21\}$. |
 | `features.dcor_threshold` | `0.85` | `(0.0, 1.0]` | **F4 (Collinearity)** | Ngưỡng Fast Distance Correlation tối đa giữa 2 đặc trưng; nếu $\text{dCor} > 0.85$, loại đặc trưng có $|\text{Rank IC}|$ thấp hơn. |
 | `features.cluster_distance` | `0.30` | `(0.0, 1.0)` | **F5 (Clustering)** | Ngưỡng khoảng cách gom cụm phân cấp $d = 1 - |\text{corr}(\text{Rolling IC}_i, \text{Rolling IC}_j)|$; mỗi cụm chỉ giữ 1 đại diện có Mutual Information (MI) cao nhất. |
@@ -188,9 +188,9 @@ random_state           = 42
 | `ensemble.bootstrap_sample_ratio` | `0.80` | `(0.0, 1.0]` | Tỷ lệ kích thước mẫu trong mỗi lần lấy mẫu Moving Block Bootstrap trên `Cal-A` (80% số dòng). |
 | `ensemble.bootstrap_block_size` | `20` | `>= 1` | Độ dài khối liên tiếp (bars) cho Moving Block Bootstrap nhằm bảo toàn cấu trúc tự tương quan thời gian. |
 | `ensemble.shrinkage_factor` | `0.10` | `[0.0, 1.0]` | Hệ số co cụm $\lambda$ kéo trọng số trung vị về trọng số đều $1/K$: $w_{\text{shrunk}} = (1-\lambda)w_{\text{med}} + \lambda (1/K)$. |
-| `ensemble.hurdle_ratio` | `0.05` | `>= 0.0` | **RULE-05 Hurdle Gate (Out-of-Bag):** Dự đoán OOB của SLSQP phải vượt qua cả Single Best Model và Equal Weights ($1/K$) ít nhất $+5\%$ IC Sharpe; nếu không đạt sẽ tự động fallback. |
+| `ensemble.hurdle_ratio` | `0.05` | `>= 0.0` | **Hurdle Gate (Out-of-Bag):** Dự đoán OOB của SLSQP phải vượt qua cả Single Best Model và Equal Weights ($1/K$) ít nhất $+5\%$ IC Sharpe; nếu không đạt sẽ tự động fallback. |
 | `ensemble.max_ece_threshold` | `0.05` | `(0.0, 1.0]` | Ngưỡng sai số hiệu chuẩn kỳ vọng tối đa (Expected Calibration Error $< 0.05$) sau khi tối ưu Temperature Scaling ($T > 0$) trên tập `Cal-B`. |
-| `ensemble.ic_window` | `None` | `>= 20` hoặc `None` | Cửa sổ rolling IC không chồng lấn khi chấm `IC Sharpe` và kiểm tra cổng `RULE-05` trong `BootstrapShrinkageEngine` (`Cal-A` / OOF). Khi `None`, tự động thích ứng `max(10, min(500, n // 10))`; khi chỉ định tường minh, clamp theo `n // 4` trên lát cắt nhỏ. |
+| `ensemble.ic_window` | `None` | `>= 20` hoặc `None` | Cửa sổ rolling IC không chồng lấn khi chấm `IC Sharpe` và kiểm tra cổng hurdle trong `BootstrapShrinkageEngine` (`Cal-A` / OOF). Khi `None`, tự động thích ứng `max(10, min(500, n // 10))`; khi chỉ định tường minh, clamp theo `n // 4` trên lát cắt nhỏ. |
 | `ensemble.random_state` | `42` | `int` | Hạt giống ngẫu nhiên cho quá trình lấy mẫu Bootstrap. |
 
 ---
@@ -230,7 +230,7 @@ min_downside_ic   = 0.0
 
 | Khóa | Mặc định | Ràng buộc | Mô tả chi tiết |
 | :--- | :--- | :--- | :--- |
-| `packaging.precision_tol` | `1e-4` | `> 0.0` | **RULE-06 Gate:** Độ lệch tuyệt đối tối đa cho phép $\max |\hat{y}_{\text{py}} - \hat{y}_{\text{onnx}}|$ trên toàn bộ tập `Val`. Nếu vượt ngưỡng, pipeline ném `PrecisionValidationError` và hủy xuất bundle. |
+| `packaging.precision_tol` | `1e-4` | `> 0.0` | **Precision Gate:** Độ lệch tuyệt đối tối đa cho phép $\max |\hat{y}_{\text{py}} - \hat{y}_{\text{onnx}}|$ trên toàn bộ tập `Val`. Nếu vượt ngưỡng, pipeline ném `PrecisionValidationError` và hủy xuất bundle. |
 | `packaging.drift_z_threshold` | `3.0` | `> 0.0` | Ngưỡng $|z\text{-score}|$ (so với `train_mean` và `train_std` lưu trong `features_schema.json`) để `predictor.py` phát cảnh báo `DistributionShiftWarning` khi suy luận. |
 | `packaging.latency_budget_ms` | `5.0` | `> 0.0` | Ngân sách độ trễ suy luận tối đa cho phép (ms/dòng) đối với batch 1 dòng. |
 | `packaging.std_floor` | `1e-8` | `> 0.0` | Giá trị sàn cho độ lệch chuẩn `train_std` nhằm tránh lỗi chia cho 0 đối với các đặc trưng có phương sai cực nhỏ. |
@@ -247,13 +247,13 @@ min_downside_ic   = 0.0
 | `backtest.slippage_bps` | `1.0` | `>= 0.0` | Độ trượt giá khớp lệnh (Slippage) tính theo **Basis Points**. Tổng chi phí mỗi đơn vị turnover là `(fee_bps + slippage_bps) / 10000`. |
 | `backtest.top_pct` | `0.20` | `(0.0, 0.5)` | **Ngưỡng mở vị thế (Entry Percentile):** Mở Long (`+1`) khi phân vị tín hiệu $\ge 1 - \text{top\_pct}$ (`0.80`, tức Top 20%); mở Short (`-1`) khi phân vị $\le \text{top\_pct}$ (`0.20`, tức Bottom 20%). |
 | `backtest.exit_pct` | `0.30` | `[top_pct, 0.5)` | **Ngưỡng đóng vị thế (Hysteresis Exit Percentile):** Đang Long chỉ đóng về Flat (`0`) khi phân vị tụt xuống $< 1 - \text{exit\_pct}$ (`0.70`); đang Short chỉ đóng khi phân vị vượt lên $> \text{exit\_pct}$ (`0.30`). Khoảng đệm `[0.20, 0.30]` giúp triệt tiêu nhiễu đảo lệnh liên tục quanh ngưỡng. |
-| `backtest.signal_ema_span` | `1` | `>= 1` | **Làm mượt tín hiệu nhân quả (Causal EMA):** Hệ số $\alpha = 2 / (\text{span} + 1)$ áp lên điểm tín hiệu trước khi tính phân vị trong `HysteresisBuffer` (`1` = giữ nguyên bản; an toàn với `NaN`/`±inf`). Đánh giá `Rank IC`/`ICIR`/`Downside IC` vẫn dùng raw score gốc (`RULE-02`). |
+| `backtest.signal_ema_span` | `1` | `>= 1` | **Làm mượt tín hiệu nhân quả (Causal EMA):** Hệ số $\alpha = 2 / (\text{span} + 1)$ áp lên điểm tín hiệu trước khi tính phân vị trong `HysteresisBuffer` (`1` = giữ nguyên bản; an toàn với `NaN`/`±inf`). Đánh giá `Rank IC`/`ICIR`/`Downside IC` vẫn dùng raw score gốc. |
 | `backtest.min_hold_bars` | `0` | `>= 0` | **Thời gian nắm giữ tối thiểu:** Khi mở vị thế (`0 → ±1`), bắt buộc giữ tối thiểu `min_hold_bars` nến liên tiếp trước khi cho phép thoát/đảo lệnh (`0` = tắt; gặp `NaN` vẫn thoát về phẳng an toàn). |
 | `backtest.rank_window` | `2000` | `>= 20` | Số cây nến quá khứ trong cửa sổ trượt nhân quả dùng để tính phân vị tín hiệu cho `HysteresisBuffer`. |
 | `backtest.ic_window` | `500` | `>= 20` | Cửa sổ trượt (số nến) trên tập OOS để tính chuỗi Rolling Rank IC (cho `ICIR`) và lợi suất thị trường trượt (cho `Downside IC`). |
 | `backtest.min_rank_ic` | `0.035` | float | **Hard Gate 1:** Rank IC tối thiểu trên toàn tập OOS (`rank_ic > 0.035`). |
 | `backtest.min_icir` | `0.40` | float | **Hard Gate 2:** ICIR tối thiểu trên tập OOS (`icir > 0.40`). |
-| `backtest.min_net_sharpe` | `1.20` | float | **Hard Gate 3 (RULE-09):** Net Sharpe thường niên hóa tối thiểu sau khi đã trừ phí giao dịch và trượt giá (`net_sharpe > 1.20`). |
+| `backtest.min_net_sharpe` | `1.20` | float | **Hard Gate 3 (RULE-3):** Net Sharpe thường niên hóa tối thiểu sau khi đã trừ phí giao dịch và trượt giá (`net_sharpe > 1.20`). |
 | `backtest.max_mdd` | `0.18` | `> 0.0` | **Hard Gate 4:** Mức sụt giảm vốn tối đa (Max Drawdown) cho phép trên đường cong vốn ròng (`max_drawdown < 0.18` tức $< 18\%$). |
 | `backtest.downside_quantile` | `0.20` | `(0.0, 0.5)` | Phân vị xác định các cây nến thị trường sụt giảm mạnh (20% các kỳ có lợi suất trượt `ic_window` thấp nhất). |
 | `backtest.min_downside_ic` | `0.0` | float | **Hard Gate 5:** Rank IC tối thiểu trong các kỳ thị trường sụt giảm (`downside_ic >= 0.0`), đảm bảo mô hình không gãy khi thị trường stress. |

@@ -125,7 +125,7 @@ def test_factorized_onnx_bundle_precision_predict_class_and_rule07(tmp_path: Pat
     expected_cls = np.argmax(proba * np.asarray(mults, dtype=np.float32), axis=1).astype(np.int32)
     np.testing.assert_array_equal(cls_pred, expected_cls)
 
-    # RULE-07 AST check on standalone predictor.py
+    # Decoupled-inference AST check on standalone predictor.py
     tree = ast.parse((out_dir / "predictor.py").read_text(encoding="utf-8"))
     allowed = {"__future__", "json", "warnings", "pathlib", "numpy", "onnxruntime"}
     for node in ast.walk(tree):

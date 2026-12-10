@@ -1,4 +1,4 @@
-"""Reconstruct ComposedOrderEngine from PolicyArtifact and export standalone order_engine.py (RULE-07)."""
+"""Reconstruct ComposedOrderEngine from PolicyArtifact and export standalone order_engine.py."""
 
 from __future__ import annotations
 
@@ -81,7 +81,7 @@ def build_engine_from_artifact(artifact: PolicyArtifact) -> ComposedOrderEngine:
 
 
 def export_order_engine(artifact: PolicyArtifact, out_dir: Path) -> tuple[Path, Path]:
-    """Write ``02_policy_artifact.json`` and standalone ``order_engine.py`` (RULE-07)."""
+    """Write ``02_policy_artifact.json`` and standalone ``order_engine.py``."""
     out_dir.mkdir(parents=True, exist_ok=True)
     artifact_path = out_dir / "02_policy_artifact.json"
     engine_path = out_dir / "order_engine.py"

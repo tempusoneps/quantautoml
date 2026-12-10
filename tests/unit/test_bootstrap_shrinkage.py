@@ -1,4 +1,4 @@
-"""Unit tests for BootstrapShrinkageEngine and Hurdle Fallback (RULE-05)."""
+"""Unit tests for BootstrapShrinkageEngine and Hurdle Fallback."""
 
 import numpy as np
 import pytest

@@ -105,7 +105,7 @@ Khi suy luận liên tục qua nhiều nến trong ngày, việc dùng một ng�
 - Đang giữ **Long** $\to$ chỉ đóng về **Flat** khi $S < \tau_{\text{exit}}$ (và đảo chiều sang **Short** khi $S < -\tau_{\text{enter}}$).
 - Đang giữ **Short** $\to$ chỉ đóng về **Flat** khi $S > -\tau_{\text{exit}}$ (và đảo chiều sang **Long** khi $S > \tau_{\text{enter}}$).
 
-*(Cơ chế này tương thích trực tiếp với tầng `backtest/buffer.py` theo quy tắc **RULE-09** của `quantautoml`).*
+*(Cơ chế này tương thích trực tiếp với tầng `backtest/buffer.py` theo quy tắc **RULE-3** của `quantautoml`).*
 
 ---
 
@@ -132,8 +132,8 @@ $$v_{L,TP} \ge v_{L,EOD} \ge 0, \qquad v_{S,TP} \le v_{S,EOD} \le 0$$
 
 ## 4. Nguyên Tắc An Toàn Định Lượng Khi Triển Khai
 
-1. **Hiệu chuẩn xác suất (Calibration) là điều kiện tiên quyết:** Các công thức EV và Risk-Adjusted EV chỉ có ý nghĩa toán học khi $\mathbf{p}$ phản ánh đúng tần suất thực tế. Bắt buộc hiệu chuẩn bằng **Temperature Scaling** trên tập `Cal-A` (tuân thủ **RULE-03**, không dùng Isotonic Regression để bảo toàn thứ hạng).
-2. **Zero Look-Ahead Leakage (RULE-01):** Toàn bộ ma trận payoff ($\bar{r}, \bar{l}$), ngưỡng $\tau_{\text{enter}}/\tau_{\text{exit}}$, ngưỡng entropy $H_{\max}$, và vector $\mathbf{v}$ chỉ được `fit()` trên tập Train/Cal; tuyệt đối không tinh chỉnh trên Validation hoặc OOS.
+1. **Hiệu chuẩn xác suất (Calibration) là điều kiện tiên quyết:** Các công thức EV và Risk-Adjusted EV chỉ có ý nghĩa toán học khi $\mathbf{p}$ phản ánh đúng tần suất thực tế. Bắt buộc hiệu chuẩn bằng **Temperature Scaling** trên tập `Cal-A` (không dùng Isotonic Regression để bảo toàn thứ hạng).
+2. **Zero Look-Ahead Leakage (RULE-1):** Toàn bộ ma trận payoff ($\bar{r}, \bar{l}$), ngưỡng $\tau_{\text{enter}}/\tau_{\text{exit}}$, ngưỡng entropy $H_{\max}$, và vector $\mathbf{v}$ chỉ được `fit()` trên tập Train/Cal; tuyệt đối không tinh chỉnh trên Validation hoặc OOS.
 3. **Lộ trình triển khai khuyến nghị:**
    - **Bước 1 (Baseline):** Kết hợp **Phương pháp 2 (Payoff Matrix EV)** + **Phương pháp 5 (Hysteresis Buffer Bands)** để có ý nghĩa tài chính minh bạch, ít overfit và đo được ngay Net Sharpe sau phí.
    - **Bước 2 (Nâng cấp):** Bổ sung **Phương pháp 3 (Risk-Adjusted EV / Fractional Kelly)** hoặc **Phương pháp 4 (Entropy Gate)** và chỉ giữ lại nếu cải thiện rõ rệt Net Sharpe trên tập đánh giá (tuân thủ tư duy *Earn Its Place*).

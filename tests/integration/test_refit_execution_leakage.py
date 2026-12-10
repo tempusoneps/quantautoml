@@ -1,4 +1,4 @@
-"""Integration tests for Task 7: Zero-Leakage Pre-Refit Bridge in execution/runner.py (RULE-01)."""
+"""Integration tests for Task 7: Zero-Leakage Pre-Refit Bridge in execution/runner.py."""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def test_execution_runner_uses_pre_refit_oos_cal_cache_and_rejects_index_mismatc
     np.testing.assert_allclose(seen_cal["cal_a"], sentinel_a, atol=1e-6)
     np.testing.assert_allclose(seen_cal["cal_b"], sentinel_b, atol=1e-6)
 
-    # Tampered index in cache must raise ExecutionError (RULE-01 safety gate)
+    # Tampered index in cache must raise ExecutionError (leakage safety gate)
     np.savez(
         ens_dir / "03_cal_oos_predictions.npz",
         cal_a_proba=sentinel_a,

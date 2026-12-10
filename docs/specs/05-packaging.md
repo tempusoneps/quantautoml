@@ -1,17 +1,17 @@
 # Đặc tả Kỹ thuật: ONNX Model Bundle Packaging (Phase 05)
 
-Tài liệu này đặc tả chi tiết giai đoạn **05_packaging** của pipeline **Quant AutoML**, chịu trách nhiệm đóng gói toàn bộ bộ tiền xử lý (`FeatureFunnel`), các mô hình GBDT đã huấn luyện, trọng số ensemble, hệ số hiệu chuẩn nhiệt độ và hợp đồng dữ liệu thành một **ONNX Model Bundle** độc lập hoàn toàn với môi trường huấn luyện, đồng thời nghiệm thu nghiêm ngặt sai số số học `float32` (RULE-06) và kiến trúc suy luận siêu nhẹ (RULE-07).
+Tài liệu này đặc tả chi tiết giai đoạn **05_packaging** của pipeline **Quant AutoML**, chịu trách nhiệm đóng gói toàn bộ bộ tiền xử lý (`FeatureFunnel`), các mô hình GBDT đã huấn luyện, trọng số ensemble, hệ số hiệu chuẩn nhiệt độ và hợp đồng dữ liệu thành một **ONNX Model Bundle** độc lập hoàn toàn với môi trường huấn luyện, đồng thời nghiệm thu nghiêm ngặt sai số số học `float32` và kiến trúc suy luận siêu nhẹ (RULE-2).
 
 ---
 
 ## 1. Tổng quan & Phạm vi (Overview & Scope)
 
 ### Mục tiêu
-1. **Export thuần túy (Zero Fitting):** `ONNXBundleExporter` tuyệt đối không fit lại bất kỳ bộ tiền xử lý hay mô hình nào; thống kê kiểm tra drift (`train_mean`, `train_std`, `is_binary`) được tính duy nhất trên `X_train_raw` sau khi đi qua `preprocessor.onnx` (RULE-01).
+1. **Export thuần túy (Zero Fitting):** `ONNXBundleExporter` tuyệt đối không fit lại bất kỳ bộ tiền xử lý hay mô hình nào; thống kê kiểm tra drift (`train_mean`, `train_std`, `is_binary`) được tính duy nhất trên `X_train_raw` sau khi đi qua `preprocessor.onnx` (RULE-1).
 2. **Đóng gói nguyên tử (Atomic Export):** Toàn bộ bundle được dựng trong thư mục tạm `.bundle-build-*` nằm cùng thư mục cha với `out_dir`, sau đó mới di chuyển từng tệp bằng `os.replace` khi mọi bước kiểm định đều đạt. Nếu thất bại, thư mục đích không bị ghi đè dở dang.
 3. **Hợp đồng I/O ONNX đồng nhất:** Mọi mô hình GBDT (`lightgbm`, `xgboost`, `catboost`) đều được chuẩn hóa về cùng một giao diện ONNX: đầu vào `X` (`float32[N, n_features]`) $\to$ đầu ra `probabilities` (`float32[N, C]`), loại bỏ hoàn toàn nút `ZipMap` và đầu ra `label`.
-4. **Kiểm định sai số số học (RULE-06):** So sánh trực tiếp đầu ra giữa suy luận Python gốc (`_python_reference`) và `predictor.py` chạy trên ONNX Runtime trên tập `Val`; yêu cầu $\max |\hat{y}_{\text{py}} - \hat{y}_{\text{onnx}}| < \text{precision\_tol}$ (mặc định $10^{-4}$).
-5. **Engine suy luận độc lập (RULE-07):** Tệp `predictor.py` xuất vào bundle chỉ phụ thuộc thư viện chuẩn Python (`json`, `warnings`, `pathlib`), `numpy` và `onnxruntime` — không `import quantautoml` hay bất kỳ thư viện huấn luyện nào.
+4. **Kiểm định sai số số học:** So sánh trực tiếp đầu ra giữa suy luận Python gốc (`_python_reference`) và `predictor.py` chạy trên ONNX Runtime trên tập `Val`; yêu cầu $\max |\hat{y}_{\text{py}} - \hat{y}_{\text{onnx}}| < \text{precision\_tol}$ (mặc định $10^{-4}$).
+5. **Engine suy luận độc lập (RULE-2):** Tệp `predictor.py` xuất vào bundle chỉ phụ thuộc thư viện chuẩn Python (`json`, `warnings`, `pathlib`), `numpy` và `onnxruntime` — không `import quantautoml` hay bất kỳ thư viện huấn luyện nào.
 
 ### Phạm vi kích hoạt trong Pipeline
 Phase `05_packaging` chỉ chạy khi đồng thời có:
@@ -42,7 +42,7 @@ flowchart TD
 
     Meta --> RefPy["Tính reference = _python_reference(X_val_model)"]
     RefPy --> LoadPred["load_predictor(predictor.py) (tắt bytecode) -> predictor.predict_proba(X_val_raw)"]
-    LoadPred --> Gate{"validate_numerical_precision(reference, got, tol) < precision_tol? (RULE-06)"}
+    LoadPred --> Gate{"validate_numerical_precision(reference, got, tol) < precision_tol?"}
 
     Gate -->|"Không đạt"| Fail["Ném PrecisionValidationError; xóa thư mục build tạm"]
     Gate -->|"Đạt"| Manifest["Ghi bundle_manifest.json; os.replace() từng tệp vào 05_packaging/bundle/"]
@@ -56,9 +56,9 @@ flowchart TD
 
 | Khóa cấu hình | Kiểu dữ liệu | Mặc định | Ràng buộc (Pydantic) | Mô tả & Nơi sử dụng |
 | :--- | :--- | :--- | :--- | :--- |
-| `precision_tol` | `float` | `1e-4` | `gt=0.0` | Ngưỡng sai số tuyệt đối tối đa $\max \|\hat{y}_{\text{py}} - \hat{y}_{\text{onnx}}\|$ trên `Val` (RULE-06). |
+| `precision_tol` | `float` | `1e-4` | `gt=0.0` | Ngưỡng sai số tuyệt đối tối đa $\max \|\hat{y}_{\text{py}} - \hat{y}_{\text{onnx}}\|$ trên `Val`. |
 | `drift_z_threshold` | `float` | `3.0` | `gt=0.0` | Ngưỡng $\|z\|$-score kích hoạt `DistributionShiftWarning` trong `Predictor._check_drift()`. |
-| `latency_budget_ms` | `float` | `5.0` | `gt=0.0` | Ngân sách độ trễ suy luận (ms/row) theo RULE-07; được `pipeline.py` truyền xuống Phase 07 (`OOSBacktestRunner.run`) để nghiệm thu độ trễ. |
+| `latency_budget_ms` | `float` | `5.0` | `gt=0.0` | Ngân sách độ trễ suy luận (ms/row) theo RULE-2; được `pipeline.py` truyền xuống Phase 07 (`OOSBacktestRunner.run`) để nghiệm thu độ trễ. |
 | `std_floor` | `float` | `1e-8` | `gt=0.0` | Giá trị sàn cho `train_std` trong `FeatureSchemaContract.from_train()` tránh chia cho 0 khi tính $z$-score. |
 | `latency_repeats` | `int` | `200` | `ge=1` | Số lần lặp đo độ trễ suy luận của bundle; truyền xuống `OOSBacktestRunner.run` ở Phase 07. |
 
@@ -178,14 +178,14 @@ Triển khai tại [`src/quantautoml/packaging/templates/predictor_template.py`]
 
 | Quy tắc | Yêu cầu bất biến | Cách thực thi trong mã nguồn |
 | :--- | :--- | :--- |
-| **RULE-01** | Zero Look-Ahead Leakage | Thống kê `train_mean`/`train_std`/`is_binary` chỉ tính từ `split.train.X`. `split.val` chỉ dùng để đối chiếu sai số số học; `split.oos` hoàn toàn không được truyền vào `ONNXBundleExporter`. |
-| **RULE-06** | Numerical Precision Contract | Toàn bộ đầu vào/đầu ra ở chuẩn `np.float32`. `validate_numerical_precision()` bắt buộc $\max \|\hat{y}_{\text{py}} - \hat{y}_{\text{onnx}}\| < \text{precision\_tol}$ ($10^{-4}$); vi phạm sẽ ném `PrecisionValidationError` và hủy xuất bundle nhờ cơ chế atomic build. |
-| **RULE-07** | Decoupled Inference Engine | `predictor.py` chỉ import `json`, `warnings`, `pathlib`, `numpy`, `onnxruntime` — tuyệt đối không import `quantautoml`, `lightgbm`, `xgboost`, `catboost`, `sklearn`, `optuna` hay `torch`. Độ trễ $< 5.0\text{ ms/row}$ (`latency_budget_ms`) được nghiệm thu ở Phase 07. |
+| **RULE-1** | Zero Look-Ahead Leakage | Thống kê `train_mean`/`train_std`/`is_binary` chỉ tính từ `split.train.X`. `split.val` chỉ dùng để đối chiếu sai số số học; `split.oos` hoàn toàn không được truyền vào `ONNXBundleExporter`. |
+| Thiết kế | Numerical Precision Contract | Toàn bộ đầu vào/đầu ra ở chuẩn `np.float32`. `validate_numerical_precision()` bắt buộc $\max \|\hat{y}_{\text{py}} - \hat{y}_{\text{onnx}}\| < \text{precision\_tol}$ ($10^{-4}$); vi phạm sẽ ném `PrecisionValidationError` và hủy xuất bundle nhờ cơ chế atomic build. |
+| **RULE-2** | Decoupled Inference Engine | `predictor.py` chỉ import `json`, `warnings`, `pathlib`, `numpy`, `onnxruntime` — tuyệt đối không import `quantautoml`, `lightgbm`, `xgboost`, `catboost`, `sklearn`, `optuna` hay `torch`. Độ trễ $< 5.0\text{ ms/row}$ (`latency_budget_ms`) được nghiệm thu ở Phase 07. |
 
 ### Ngoại lệ (Exceptions)
 Định nghĩa tại [`src/quantautoml/common/exceptions.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/common/exceptions.py#L48-L58):
 - `PackagingError(QuantAutoMLError)`: Lỗi đóng gói chung (lệch số `candidates` và `ensemble.weights`, không có converter cho tên mô hình, graph ONNX thiếu đầu ra `probabilities`, không load được `predictor.py`).
-- `PrecisionValidationError(PackagingError)`: Vi phạm RULE-06 (sai `dtype`, lệch `shape`, chứa `NaN`/`Inf`, hoặc `max_abs_diff >= tol`).
+- `PrecisionValidationError(PackagingError)`:  (sai `dtype`, lệch `shape`, chứa `NaN`/`Inf`, hoặc `max_abs_diff >= tol`).
 - `SchemaMismatchError(PackagingError)`: Vi phạm hợp đồng `features_schema.json` (sai số cột, sai `dtype`, sai tên/thứ tự cột).
 - `ModelError(QuantAutoMLError)`: Cố gắng export ứng viên chưa được `fit()` (`estimator_ is None`).
 - `DistributionShiftWarning(UserWarning)`: Cảnh báo runtime trong `predictor.py` khi có đặc trưng liên tục vượt ngưỡng $|z| > \text{drift\_z\_threshold}$ (không làm dừng suy luận).
@@ -202,9 +202,9 @@ Triển khai tại [`src/quantautoml/packaging/templates/predictor_template.py`]
 | [`src/quantautoml/packaging/converters.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/packaging/converters.py) | `export_candidate_onnx()` cho LightGBM/XGBoost/CatBoost và `_normalize_io()`. |
 | [`src/quantautoml/packaging/preprocessor.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/packaging/preprocessor.py) | `build_preprocessor_onnx()`, `run_preprocessor_onnx()`. |
 | [`src/quantautoml/packaging/schema.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/packaging/schema.py) | `FeatureSchemaContract` (`from_train`, `check_input`, JSON serialization). |
-| [`src/quantautoml/packaging/validator.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/packaging/validator.py) | `validate_numerical_precision()` thực thi RULE-06. |
+| [`src/quantautoml/packaging/validator.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/packaging/validator.py) | `validate_numerical_precision()` . |
 | [`src/quantautoml/packaging/predictor_loader.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/packaging/predictor_loader.py) | `load_predictor()` nạp `predictor.py` mà không sinh `__pycache__`. |
-| [`src/quantautoml/packaging/templates/predictor_template.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/packaging/templates/predictor_template.py) | Mã nguồn `Predictor` siêu nhẹ và `DistributionShiftWarning` (RULE-07). |
+| [`src/quantautoml/packaging/templates/predictor_template.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/packaging/templates/predictor_template.py) | Mã nguồn `Predictor` siêu nhẹ và `DistributionShiftWarning` (RULE-2). |
 | [`src/quantautoml/packaging/__init__.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/packaging/__init__.py) | Public exports của package `quantautoml.packaging`. |
 | [`src/quantautoml/pipeline.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/pipeline.py#L312-L378) | Điều phối Phase `05_packaging`, `refit_on_train_cal`, `_identity_spec`, `_model_classes`. |
 
@@ -216,16 +216,16 @@ Triển khai tại [`src/quantautoml/packaging/templates/predictor_template.py`]
 | [`tests/unit/test_preprocessor_onnx.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_preprocessor_onnx.py) | Đồ thị `preprocessor.onnx` khớp chính xác `FeatureFunnel.transform`. |
 | [`tests/unit/test_packaging_converters.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_packaging_converters.py) | Chuyển đổi LightGBM/XGBoost/CatBoost và chuẩn hóa I/O không ZipMap. |
 | [`tests/unit/test_packaging_schema.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_packaging_schema.py) | `FeatureSchemaContract`, `std_floor`, `is_binary`, `check_input`. |
-| [`tests/unit/test_packaging_validator.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_packaging_validator.py) | `validate_numerical_precision()` và `PrecisionValidationError` (RULE-06). |
-| [`tests/unit/test_predictor_template.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_predictor_template.py) | `Predictor` độc lập (RULE-07), `DistributionShiftWarning`, Binary & Multiclass. |
+| [`tests/unit/test_packaging_validator.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_packaging_validator.py) | `validate_numerical_precision()` và `PrecisionValidationError`. |
+| [`tests/unit/test_predictor_template.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_predictor_template.py) | `Predictor` độc lập (RULE-2), `DistributionShiftWarning`, Binary & Multiclass. |
 | [`tests/unit/test_packaging_bundle.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_packaging_bundle.py) | `ONNXBundleExporter`, atomic export, `BundleManifest`. |
 | [`tests/unit/test_pipeline_packaging.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_pipeline_packaging.py) | Tích hợp Phase `05_packaging` trong `run_pipeline()` và `refit_on_train_cal`. |
-| [`tests/integration/test_zero_leakage_packaging.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/integration/test_zero_leakage_packaging.py) | Kiểm thử tích hợp Zero Leakage (RULE-01) cho đóng gói bundle. |
+| [`tests/integration/test_zero_leakage_packaging.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/integration/test_zero_leakage_packaging.py) | Kiểm thử tích hợp Zero Leakage (RULE-1) cho đóng gói bundle. |
 
 ---
 
 ## 8. Bổ sung v1.1 (Factorized Multi-Head ONNX & `predict_class()`)
 
-- **Đóng gói Multi-Head Factorized (`bundle.py`):** Khi mô hình là `FactorizedGBDCandidate`, `ONNXBundleExporter` xuất cặp đồ thị `model_{i}_dir.onnx` và `model_{i}_regime.onnx`, lưu metadata ánh xạ đầu ra vào `ensemble_meta.json`, và kiểm định sai số số học `max_abs_diff < 1e-4` (RULE-06) trên toàn bộ đường suy luận hợp nhất.
-- **Hàm `predict_class()` trong `predictor_template.py`:** Bổ sung `Predictor.predict_class(X) -> np.ndarray[int32]` áp dụng `class_multipliers` (nếu có) thuần `numpy + onnxruntime` (đảm bảo RULE-07).
+- **Đóng gói Multi-Head Factorized (`bundle.py`):** Khi mô hình là `FactorizedGBDCandidate`, `ONNXBundleExporter` xuất cặp đồ thị `model_{i}_dir.onnx` và `model_{i}_regime.onnx`, lưu metadata ánh xạ đầu ra vào `ensemble_meta.json`, và kiểm định sai số số học `max_abs_diff < 1e-4` trên toàn bộ đường suy luận hợp nhất.
+- **Hàm `predict_class()` trong `predictor_template.py`:** Bổ sung `Predictor.predict_class(X) -> np.ndarray[int32]` áp dụng `class_multipliers` (nếu có) thuần `numpy + onnxruntime` (đảm bảo RULE-2).
 - **Kiểm thử bổ sung:** [`tests/unit/test_factorized_packaging.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_factorized_packaging.py).

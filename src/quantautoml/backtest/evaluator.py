@@ -1,4 +1,4 @@
-"""OOS acceptance gates (RULE-02 rank metrics, RULE-09 Net Sharpe after friction)."""
+"""OOS acceptance gates (rank metrics, Net Sharpe after friction)."""
 
 from __future__ import annotations
 

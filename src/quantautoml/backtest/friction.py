@@ -1,4 +1,4 @@
-"""Friction cost model (RULE-09): R_net = R_gross - Turnover * (fee + slippage)."""
+"""Friction cost model: R_net = R_gross - Turnover * (fee + slippage)."""
 
 from __future__ import annotations
 

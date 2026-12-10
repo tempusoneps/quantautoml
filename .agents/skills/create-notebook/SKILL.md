@@ -21,10 +21,10 @@ Supports two modes:
    - In **`pipeline`** mode: call the exact `quantautoml` phase APIs (`DataIngestion`, `AdaptiveTimeSeriesSplitter`, `FeatureFunnel`, `ModelTournament`, `ModelDecisionEngine`, `DeepOptunaTuner`, `BootstrapShrinkageEngine`, `TemperatureCalibrator`, `ONNXBundleExporter`, `run_execution_on_run_dir`, `OOSBacktestRunner`) and persist every report, `.npz`, `config.toml` snapshot, and `00_run_manifest.json` identically to `src/quantautoml/pipeline.py`.
 3. **Phase folders get renumbered** (`06_backtest` -> `07_backtest`, `06_execution` added). In `analysis` mode, always locate them via `find_phase_dir("0*_backtest")`, never a hard-coded number.
 4. **Quant metrics, per project rules.**
-   - Rank IC (Spearman) and IC Sharpe via `quantautoml.metrics.ic`, never MSE or raw accuracy (RULE-02).
-   - Compare Train vs Val for anything fitted on Train; never tune or choose on OOS (RULE-01).
-   - Acceptance numbers are **net** of fees + slippage (RULE-09), plus Tier-2 realworld summary (`02_realworld_report.json`) when enabled.
-   - Show the hard-gate checks: temperature scaling preserves rank (RULE-03), ensemble hurdle (RULE-05), ONNX `max_abs_diff < 1e-4` (RULE-06), `predictor.py` imports only numpy/onnxruntime (RULE-07).
+   - Rank IC (Spearman) and IC Sharpe via `quantautoml.metrics.ic`, never MSE or raw accuracy.
+   - Compare Train vs Val for anything fitted on Train; never tune or choose on OOS (RULE-1).
+   - Acceptance numbers are **net** of fees + slippage (RULE-3), plus Tier-2 realworld summary (`02_realworld_report.json`) when enabled.
+   - Show the hard-gate checks: temperature scaling preserves rank, ensemble hurdle, ONNX `max_abs_diff < 1e-4`, `predictor.py` imports only numpy/onnxruntime (RULE-2).
 5. **Charts.** At least one clear chart per phase section (bar, box, line, or image of the saved equity curve). Label axes, titles, and keep figures readable (`viridis`, `coolwarm`).
 6. **Clean top-to-bottom execution.** No hidden state, no absolute paths; the repo root is found by walking up to `pyproject.toml`.
 

@@ -239,7 +239,7 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
             and split.train.y is not None
             and dataset.task_type is not None
         ):
-            # True out-of-fold models for Cal-A and Cal-B (RULE-01: never use refitted_model on Train).
+            # True out-of-fold models for Cal-A and Cal-B (never use refitted_model on Train).
             tr_a, cal_a_idx = split.oof_folds[-2]
             tr_b, cal_b_idx = split.oof_folds[-1]
             train_transformed = funnel.transform(split.train) if funnel is not None else split.train
@@ -415,7 +415,7 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
             and dataset.task_type is not None
         ):
             # Opt-in Train+Cal refit (v1.1-fix2 Phase 2): params, weights, and temperature
-            # are already locked; Val and OOS remain strictly untouched (RULE-01).
+            # are already locked; Val and OOS remain strictly untouched.
             train_t = funnel.transform(split.train) if funnel is not None else split.train
             cal_a_t = funnel.transform(split.cal_a) if funnel is not None else split.cal_a
             cal_b_t = funnel.transform(split.cal_b) if funnel is not None else split.cal_b

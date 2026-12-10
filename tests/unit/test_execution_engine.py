@@ -109,7 +109,7 @@ def test_no_trade_band_suppresses_small_changes() -> None:
     ],
 )
 def test_strict_causality_rule_01(policy: object) -> None:
-    """Mutating future bars t+1..N-1 MUST NOT change target_weights[:t+1] (RULE-01)."""
+    """Mutating future bars t+1..N-1 MUST NOT change target_weights[:t+1]."""
     ctx = _make_context(250, seed=7)
     edge_est = ExpectedReturnEdge.from_means((-25.0, -10.0, 0.0, 10.0, 25.0))
     engine = ComposedOrderEngine(

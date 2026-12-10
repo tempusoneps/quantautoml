@@ -1,4 +1,4 @@
-"""ONNXBundleExporter: files, precision gate (RULE-06), train-only stats, no fit()."""
+"""ONNXBundleExporter: files, precision gate, train-only stats, no fit()."""
 
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ def test_precision_failure_raises_and_leaves_no_bundle(tmp_path: Path, fx) -> No
 
 def test_exporter_never_calls_fit(tmp_path: Path, fx, monkeypatch) -> None:
     def boom(*a, **k):
-        raise AssertionError("fit() must not be called during packaging (RULE-01)")
+        raise AssertionError("fit() must not be called during packaging")
 
     from quantautoml.ensemble import TemperatureCalibrator
     from quantautoml.models.candidates import LightGBMCandidate, XGBoostCandidate

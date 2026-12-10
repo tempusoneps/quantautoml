@@ -1,4 +1,4 @@
-"""Multi-Window Walk-Forward OOS evaluator with strict Purging & Embargo (RULE-01)."""
+"""Multi-Window Walk-Forward OOS evaluator with strict Purging & Embargo."""
 
 from __future__ import annotations
 
@@ -118,7 +118,7 @@ def generate_walkforward_windows(
             )
         if oos_start - train_end != horizon_h:
             raise DataLeakageError(
-                f"window {k}: gap {oos_start - train_end} != horizon_h={horizon_h} (RULE-01)"
+                f"window {k}: gap {oos_start - train_end} != horizon_h={horizon_h}"
             )
         windows.append(
             WalkForwardWindowSpec(
@@ -132,7 +132,7 @@ def generate_walkforward_windows(
 
 
 class WalkForwardOOSRunner:
-    """Evaluates a strategy across multiple sequential OOS windows with purging (RULE-01)."""
+    """Evaluates a strategy across multiple sequential OOS windows with purging."""
 
     def __init__(
         self,
@@ -157,7 +157,7 @@ class WalkForwardOOSRunner:
         """Slice ``dataset`` chronologically, enforce zero-leakage invariants, and aggregate metrics."""
         ts = dataset.timestamps
         if ts.size < 2 or np.any(np.diff(ts) <= np.timedelta64(0, "ns")):
-            raise DataLeakageError("Dataset timestamps must be strictly increasing (RULE-01)")
+            raise DataLeakageError("Dataset timestamps must be strictly increasing")
 
         specs = generate_walkforward_windows(
             n_rows=len(ts),
@@ -171,7 +171,7 @@ class WalkForwardOOSRunner:
         for spec in specs:
             if not ts[spec.train_end - 1] < ts[spec.oos_start]:
                 raise DataLeakageError(
-                    f"window {spec.window_id}: training prefix timestamp overlaps OOS (RULE-01)"
+                    f"window {spec.window_id}: training prefix timestamp overlaps OOS"
                 )
             prefix_ds = _slice_dataset(dataset, spec.train_end)
             oos_idx = np.arange(spec.oos_start, spec.oos_end, dtype=np.int64)

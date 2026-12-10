@@ -124,7 +124,7 @@ def test_walkforward_runner_aggregates_windows_and_writes_report(tmp_path: Path)
 def test_walkforward_runner_rejects_overlapping_timestamps() -> None:
     ds = _dummy_dataset(n=1000)
     bad_ts = ds.timestamps.copy()
-    bad_ts[600] = bad_ts[400]  # non-monotonic timestamp violates RULE-01
+    bad_ts[600] = bad_ts[400]  # non-monotonic timestamp violates the leakage invariant
     bad_ds = Dataset(
         X=ds.X,
         y=ds.y,

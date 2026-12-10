@@ -1,4 +1,4 @@
-"""Integration test: Zero Look-Ahead Leakage for Phase 4 Ensemble & Calibration (RULE-01)."""
+"""Integration test: Zero Look-Ahead Leakage for Phase 4 Ensemble & Calibration."""
 
 from pathlib import Path
 import numpy as np
@@ -51,7 +51,7 @@ def _make_dummy_dataset(n: int = 12000, p: int = 10) -> Dataset:
 
 
 def test_zero_lookahead_leakage_val_and_oos_independence() -> None:
-    """RULE-01: Mutating split.val or split.oos MUST NOT affect ensemble weights or calibration."""
+    """Mutating split.val or split.oos MUST NOT affect ensemble weights or calibration."""
     rng = np.random.default_rng(101)
     N_cal_b = 1000
     N_cal_a = 1000
@@ -346,7 +346,7 @@ def test_refit_on_train_cal_uses_train_cal_only_and_is_invariant_to_val_oos(tmp_
     val_X = res_refit.split.val.X
     assert not np.allclose(pred_base.predict(val_X), pred_refit.predict(val_X), atol=1e-5)
 
-    # Zero-Leakage (RULE-01): mutating Val & OOS labels MUST NOT change refitted bundle predictions
+    # Zero-Leakage: mutating Val & OOS labels MUST NOT change refitted bundle predictions
     y_mut = y.copy()
     y_mut[res_refit.split.val.index] = 1 - y_mut[res_refit.split.val.index]
     y_mut[res_refit.split.oos.index] = 1 - y_mut[res_refit.split.oos.index]

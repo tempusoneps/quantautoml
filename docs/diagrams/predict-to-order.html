@@ -297,7 +297,7 @@
         <text x="130" y="264" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">ONNX · GBDT TRIO</text>
         <text x="76" y="286" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">Ensemble &amp; Calibration</text>
         <text x="76" y="304" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">sum(w_k * p_k) -&gt; Temp Scaling T &gt; 0</text>
-        <text x="76" y="320" fill="#5a6580" font-size="9" font-family="'Geist Mono', monospace">Rank-invariant proba (RULE-03)</text>
+        <text x="76" y="320" fill="#5a6580" font-size="9" font-family="'Geist Mono', monospace">Rank-invariant proba</text>
 
         <!-- N3: Ranking Score -->
         <rect x="64" y="400" width="272" height="88" rx="6" fill="#f5f5f5"/>
@@ -387,7 +387,7 @@
         </div>
         <ul>
           <li><strong>Schema &amp; Drift Guard:</strong> Kiểm tra đúng thứ tự cột <code>float32</code> theo <code>features_schema.json</code> và cảnh báo drift khi <code>|z| &gt; 3.0</code>.</li>
-          <li><strong>Rank-Invariant Calibration:</strong> Temperature Scaling (<code>T &gt; 0</code>) hiệu chuẩn xác suất mà không làm gãy thứ hạng (RULE-03).</li>
+          <li><strong>Rank-Invariant Calibration:</strong> Temperature Scaling (<code>T &gt; 0</code>) hiệu chuẩn xác suất mà không làm gãy thứ hạng.</li>
           <li><strong>Single Score:</strong> Rút gọn về 1 số thực duy nhất <code>score_t</code> để xếp hạng ở chặng kế tiếp.</li>
         </ul>
       </div>

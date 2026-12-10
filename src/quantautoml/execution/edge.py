@@ -28,7 +28,7 @@ def entropy_confidence(proba: NDArray[np.float32] | NDArray[np.float64]) -> NDAr
 class ExpectedReturnEdge:
     """Maps ``predict_proba`` to expected forward return in bps: ``sum_c p_c * mu_c``.
 
-    ``mu_c`` is fitted strictly on Train/Cal (RULE-01), never on Val/OOS.
+    ``mu_c`` is fitted strictly on Train/Cal, never on Val/OOS.
     """
 
     def __init__(self, horizon: int = 21) -> None:

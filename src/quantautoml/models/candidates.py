@@ -180,7 +180,7 @@ class LightGBMCandidate(BaseGBDCandidate):
         LightGBM stores tree split thresholds in float64 by default while ONNX's
         ``TreeEnsembleClassifier`` represents ``nodes_values`` in float32. Quantizing
         the booster immediately after ``fit()`` guarantees that Python ``predict_proba``
-        and ONNX Runtime take identical branch decisions on boundary samples (RULE-06).
+        and ONNX Runtime take identical branch decisions on boundary samples.
         """
         import lightgbm as lgb
 

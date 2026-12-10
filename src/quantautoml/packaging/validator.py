@@ -1,4 +1,4 @@
-"""Numerical Precision Contract (RULE-06): max|y_py - y_onnx| < tol on float32 outputs."""
+"""Numerical Precision Contract: max|y_py - y_onnx| < tol on float32 outputs."""
 
 from __future__ import annotations
 

@@ -127,7 +127,7 @@ Khi trial hoàn tất toàn bộ fold không bị prune, tuner ghi `ic_sharpe` v
 
 ### 4.4. Các Cơ chế Refit (Train Refit, OOF Refit & `refit_on_train_cal`)
 
-Hệ thống phân tách chặt chẽ 3 ngữ cảnh refit để tối ưu hóa lượng dữ liệu sử dụng mà vẫn giữ tuyệt đối bất biến chống rò rỉ (RULE-01):
+Hệ thống phân tách chặt chẽ 3 ngữ cảnh refit để tối ưu hóa lượng dữ liệu sử dụng mà vẫn giữ tuyệt đối bất biến chống rò rỉ (RULE-1):
 
 1. **Refit trên toàn bộ tập Train (cuối Phase 03b — `DeepOptunaTuner.tune`):**
    - Ngay sau khi `study.optimize()` kết thúc, tuner tạo một `BaseGBDCandidate` mới với `study.best_params` và gọi `refitted_model.fit(X, y)` trên toàn bộ `train_seg`.
@@ -173,9 +173,9 @@ Mỗi mục trong `study_summaries[model_name]` là một dictionary gồm 4 kh�
 
 | Quy tắc / Ngoại lệ | Cơ chế thực thi trong mã nguồn |
 | :--- | :--- |
-| **RULE-01 (Zero Look-Ahead Leakage)** | `DeepOptunaTuner.tune()` chỉ chạy trên `train_seg` với `embargo_bars = cfg.split.horizon_h`. Ở chế độ OOF, Phase 04 tạo bản sao fit riêng trên `tr_a`/`tr_b` qua `_fit_oof_candidates()`. Khi bật `refit_on_train_cal=True`, quá trình refit chỉ dùng `Train + Cal-A + Cal-B` sau khi toàn bộ tham số đã khóa; `Val` và `OOS` tuyệt đối không tham gia fit. |
-| **RULE-02 (Rank Metric Consistency)** | Hàm mục tiêu của Optuna tối đa hóa `calc_ic_sharpe(sub_ics)` dựa trên Spearman Rank IC theo cửa sổ con, trừ đi `complexity_penalty * complexity_score`. |
-| **RULE-06 (Numerical Precision Contract)** | Mọi mô hình refit đi qua `create_candidate()` với `X` ép kiểu `np.float32`; riêng `LightGBMCandidate` tự động chạy `_quantize_booster_to_float32()` sau mỗi lần `fit()` (cả trong tuning lẫn refit) để đảm bảo sai số Python vs ONNX $< 10^{-4}$. |
+| **RULE-1 (Zero Look-Ahead Leakage)** | `DeepOptunaTuner.tune()` chỉ chạy trên `train_seg` với `embargo_bars = cfg.split.horizon_h`. Ở chế độ OOF, Phase 04 tạo bản sao fit riêng trên `tr_a`/`tr_b` qua `_fit_oof_candidates()`. Khi bật `refit_on_train_cal=True`, quá trình refit chỉ dùng `Train + Cal-A + Cal-B` sau khi toàn bộ tham số đã khóa; `Val` và `OOS` tuyệt đối không tham gia fit. |
+| **Rank Metric Consistency** | Hàm mục tiêu của Optuna tối đa hóa `calc_ic_sharpe(sub_ics)` dựa trên Spearman Rank IC theo cửa sổ con, trừ đi `complexity_penalty * complexity_score`. |
+| **Numerical Precision Contract** | Mọi mô hình refit đi qua `create_candidate()` với `X` ép kiểu `np.float32`; riêng `LightGBMCandidate` tự động chạy `_quantize_booster_to_float32()` sau mỗi lần `fit()` (cả trong tuning lẫn refit) để đảm bảo sai số Python vs ONNX $< 10^{-4}$. |
 | **Pruning Guard** | `if step >= 1 and trial.should_prune()` ngăn Hyperband loại bỏ nhầm trial chỉ dựa trên 1 fold đầu tiên duy nhất. |
 | **`InvalidDataError`** | Ném khi: `task_type == TaskType.UNSUPERVISED`, `models_to_tune` rỗng, `n_samples < 20`, tên mô hình không được hỗ trợ trong `_suggest_tuning_params()`, hoặc cấu hình `ExpandingWalkForwardSplitter` / `ic_window` không hợp lệ. |
 | **`ModelError`** | Ném nếu bất kỳ fold huấn luyện hoặc quá trình refit nào chỉ chứa `< 2` lớp nhãn duy nhất. |
@@ -197,4 +197,4 @@ Mỗi mục trong `study_summaries[model_name]` là một dictionary gồm 4 kh�
 - [`tests/unit/test_candidates.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_candidates.py) — Kiểm thử `complexity_score()`, float32 quantization và hợp đồng wrapper.
 - [`tests/unit/test_models_config.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_models_config.py) — Kiểm định cấu hình `ModelsConfig` bao gồm `tuning_trials`, `complexity_penalty`, `refit_on_train_cal`.
 - [`tests/unit/test_pipeline_packaging.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_pipeline_packaging.py) — Kiểm thử tích hợp đường ống đóng gói và cơ chế `refit_on_train_cal`.
-- [`tests/integration/test_zero_leakage_models.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/integration/test_zero_leakage_models.py) — Kiểm thử tích hợp bất biến Zero Look-Ahead Leakage (RULE-01) cho tuning và các bước huấn luyện mô hình.
+- [`tests/integration/test_zero_leakage_models.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/integration/test_zero_leakage_models.py) — Kiểm thử tích hợp bất biến Zero Look-Ahead Leakage (RULE-1) cho tuning và các bước huấn luyện mô hình.

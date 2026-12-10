@@ -1,4 +1,4 @@
-"""Read-only cross-regime diagnostics for a packaged ONNX model bundle (RULE-01).
+"""Read-only cross-regime diagnostics for a packaged ONNX model bundle.
 
 Never fits any model or preprocessor and never mutates bundle files. Evaluates a
 frozen bundle across chronological segments (e.g., ``cal_a``, ``cal_b``, ``val``, ``oos``)

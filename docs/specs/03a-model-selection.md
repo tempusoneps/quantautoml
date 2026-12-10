@@ -9,8 +9,8 @@ Tài liệu này đặc tả phần đầu của **Phase 03 (`03_models`)** tron
 **Phạm vi bao gồm:**
 - Lớp bao thống nhất cho các mô hình GBDT (`BaseGBDCandidate`, `LightGBMCandidate`, `XGBoostCandidate`, `CatBoostCandidate`, `create_candidate`, `resolve_device`).
 - Bộ chia chuỗi thời gian mở rộng có embargo (`ExpandingWalkForwardSplitter`).
-- Giải đấu ngân sách đồng đều (`ModelTournament`) sử dụng `RandomSampler` trên chuỗi Walk-Forward với thước đo **Spearman Rank IC** và **IC Sharpe** (RULE-02).
-- Động cơ quyết định 3 cổng cứng (`ModelDecisionEngine`): Đa dạng tương quan (kèm cắt tỉa tham lam), Độ lợi biên (Marginal Gain), và Tính nhất quán Walk-Forward (WF Consistency) nhằm thực thi nguyên tắc **Earn Its Place (RULE-05)**.
+- Giải đấu ngân sách đồng đều (`ModelTournament`) sử dụng `RandomSampler` trên chuỗi Walk-Forward với thước đo **Spearman Rank IC** và **IC Sharpe**.
+- Động cơ quyết định 3 cổng cứng (`ModelDecisionEngine`): Đa dạng tương quan (kèm cắt tỉa tham lam), Độ lợi biên (Marginal Gain), và Tính nhất quán Walk-Forward (WF Consistency) nhằm thực thi nguyên tắc **Earn Its Place**.
 - Điều phối trong `run_pipeline()` và xuất các báo cáo JSON (`01_tournament_report.json`, `02_decision_report.json`).
 
 **Ngoài phạm vi:** Tinh chỉnh siêu tham số sâu bằng Optuna Multivariate TPE & Hyperband (xem [`03-tuning.md`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/specs/03-tuning.md)) và tối ưu hóa trọng số SLSQP / hiệu chuẩn xác suất (Phase 04).
@@ -94,7 +94,7 @@ Mọi mô hình kế thừa từ `BaseGBDCandidate` và được khởi tạo qu
    - **`LightGBMCandidate` (`"lightgbm"`):**
      - Mặc định: `n_estimators=100`, `learning_rate=0.05`, `num_leaves=31`, `max_depth=-1`, `verbose=-1`, `n_jobs=-1`.
      - `objective`: `"binary"` nếu là bài toán nhị phân **hoặc** fold huấn luyện chỉ có đúng 2 lớp; ngược lại `"multiclass"`.
-     - **Lượng tử hóa Float32 ngay sau `fit()` (`_quantize_booster_to_float32`):** LightGBM lưu ngưỡng tách cây (`threshold=`) và giá trị lá (`leaf_value=`) ở `float64`, trong khi ONNX `TreeEnsembleClassifier` dùng `float32`. Phương thức này đọc `model_to_string()`, bỏ dòng `tree_sizes=`, ép toàn bộ `threshold` (giữ nguyên giá trị sentinel `-1e-35` của `zero_as_missing` trong sai số `< 1e-40`) và `leaf_value` về `float(np.float32(...))` rồi nạp lại `lgb.Booster`. Điều này đảm bảo Python và ONNX Runtime rẽ nhánh giống hệt nhau trên các mẫu biên (RULE-06).
+     - **Lượng tử hóa Float32 ngay sau `fit()` (`_quantize_booster_to_float32`):** LightGBM lưu ngưỡng tách cây (`threshold=`) và giá trị lá (`leaf_value=`) ở `float64`, trong khi ONNX `TreeEnsembleClassifier` dùng `float32`. Phương thức này đọc `model_to_string()`, bỏ dòng `tree_sizes=`, ép toàn bộ `threshold` (giữ nguyên giá trị sentinel `-1e-35` của `zero_as_missing` trong sai số `< 1e-40`) và `leaf_value` về `float(np.float32(...))` rồi nạp lại `lgb.Booster`. Điều này đảm bảo Python và ONNX Runtime rẽ nhánh giống hệt nhau trên các mẫu biên.
    - **`XGBoostCandidate` (`"xgboost"`):**
      - Mặc định: `n_estimators=100`, `learning_rate=0.05`, `max_depth=6`, `tree_method="hist"`, `verbosity=0`.
      - Thiết bị: `device="cuda"` khi `self.device == "cuda"`, ngược lại `n_jobs=-1`.
@@ -219,10 +219,10 @@ Khi `cfg.models is not None`, `run_pipeline()` ghi hai tệp báo cáo cho Phase
 
 | Quy tắc / Ngoại lệ | Cơ chế thực thi trong mã nguồn |
 | :--- | :--- |
-| **RULE-01 (Zero Look-Ahead Leakage)** | `ModelTournament.run()` và `ModelDecisionEngine.evaluate()` trong `pipeline.py` chỉ nhận `train_seg` (tập Train sau khi qua `FeatureFunnel.transform()`). `ExpandingWalkForwardSplitter` chia theo thứ tự thời gian nghiêm ngặt (`shuffle=False`) và trừ `embargo_bars = cfg.split.horizon_h` khỏi cuối mỗi train fold. |
-| **RULE-02 (Rank Metric Consistency)** | Mọi đánh giá trong Tournament và Decision Engine dùng `calc_rank_ic()`, `calc_rolling_ic()`, `calc_ic_sharpe()` dựa trên Spearman Rank IC. Không dùng MSE hay Accuracy thô. |
-| **RULE-05 (Earn Its Place)** | `ModelDecisionEngine` áp đặt 3 cổng cứng (Diversity `< 0.88`, Marginal Gain `>= 0.015`, WF Consistency `>= 0.60`); nếu không đạt tự động fallback về Single Best Model. |
-| **RULE-06 (Numerical Precision Contract)** | Tất cả đầu vào `X` và đầu ra `predict_proba` / `predict` dùng `np.float32`. `LightGBMCandidate._quantize_booster_to_float32()` lượng tử hóa ngưỡng cây và lá về `float32` ngay sau `fit()`. |
+| **RULE-1 (Zero Look-Ahead Leakage)** | `ModelTournament.run()` và `ModelDecisionEngine.evaluate()` trong `pipeline.py` chỉ nhận `train_seg` (tập Train sau khi qua `FeatureFunnel.transform()`). `ExpandingWalkForwardSplitter` chia theo thứ tự thời gian nghiêm ngặt (`shuffle=False`) và trừ `embargo_bars = cfg.split.horizon_h` khỏi cuối mỗi train fold. |
+| **Rank Metric Consistency** | Mọi đánh giá trong Tournament và Decision Engine dùng `calc_rank_ic()`, `calc_rolling_ic()`, `calc_ic_sharpe()` dựa trên Spearman Rank IC. Không dùng MSE hay Accuracy thô. |
+| **Earn Its Place** | `ModelDecisionEngine` áp đặt 3 cổng cứng (Diversity `< 0.88`, Marginal Gain `>= 0.015`, WF Consistency `>= 0.60`); nếu không đạt tự động fallback về Single Best Model. |
+| **Numerical Precision Contract** | Tất cả đầu vào `X` và đầu ra `predict_proba` / `predict` dùng `np.float32`. `LightGBMCandidate._quantize_booster_to_float32()` lượng tử hóa ngưỡng cây và lá về `float32` ngay sau `fit()`. |
 | **`InvalidDataError`** | Ném khi: `task_type == TaskType.UNSUPERVISED`, `split.train.y is None`, `n_samples < 20`, tham số splitter không hợp lệ (`n_folds < 2`, `min_train_ratio` ngoài `(0, 1)`, `embargo_bars < 0`, không đủ mẫu cho embargo/folds), `ic_window < 3`, tên mô hình hoặc `device` không hợp lệ, hoặc `sum(fold_test_lens) != n_test`. |
 | **`ModelError`** | Ném khi: gọi `predict_proba()` trước khi `fit()`, hoặc tập huấn luyện của một fold có `< 2` lớp duy nhất (`_encode_labels`). |
 
@@ -245,7 +245,7 @@ Khi `cfg.models is not None`, `run_pipeline()` ghi hai tệp báo cáo cho Phase
 - [`tests/unit/test_walk_forward.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_walk_forward.py) — Kiểm thử `ExpandingWalkForwardSplitter` và embargo.
 - [`tests/unit/test_tournament.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_tournament.py) — Kiểm thử `ModelTournament`, `fold_subwindow_ics`, adaptive bounds và xếp hạng.
 - [`tests/unit/test_decision_engine.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_decision_engine.py) — Kiểm thử 3 cổng cứng, greedy pruning và fallback `SINGLE_MODEL`.
-- [`tests/integration/test_zero_leakage_models.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/integration/test_zero_leakage_models.py) — Kiểm thử tích hợp bất biến chống rò rỉ dữ liệu (RULE-01) cho toàn bộ tầng mô hình.
+- [`tests/integration/test_zero_leakage_models.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/integration/test_zero_leakage_models.py) — Kiểm thử tích hợp bất biến chống rò rỉ dữ liệu (RULE-1) cho toàn bộ tầng mô hình.
 
 ---
 

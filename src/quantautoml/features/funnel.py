@@ -187,7 +187,7 @@ def _preprocessor_spec(funnel: FeatureFunnel) -> PreprocessorSpec:
 
 
 def _check_train_index(split: SplitResult) -> None:
-    """RULE-01: Train rows are chronological and disjoint from every other segment."""
+    """Train rows are chronological and disjoint from every other segment."""
     idx = np.asarray(split.train.index)
     if idx.ndim != 1 or np.any(np.diff(idx) <= 0):
         raise DataLeakageError("FeatureFunnel: Train index is not strictly increasing")

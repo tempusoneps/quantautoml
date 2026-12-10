@@ -8,12 +8,12 @@ Tài liệu này mô tả đặc tả kỹ thuật chi tiết, bám sát 100% m�
 
 ## 1. Tổng quan & Phạm vi (Overview & Scope)
 
-Tầng Backtest là cổng nghiệm thu cuối cùng của pipeline (`07_backtest`), chỉ đọc frozen model bundle từ `05_packaging/bundle/` và tập dữ liệu mù `split.oos` mà tuyệt đối không huấn luyện hay tinh chỉnh lại bất kỳ tham số nào (`RULE-01`). Tầng này gồm 4 thành phần chính:
+Tầng Backtest là cổng nghiệm thu cuối cùng của pipeline (`07_backtest`), chỉ đọc frozen model bundle từ `05_packaging/bundle/` và tập dữ liệu mù `split.oos` mà tuyệt đối không huấn luyện hay tinh chỉnh lại bất kỳ tham số nào (`RULE-1`). Tầng này gồm 4 thành phần chính:
 
 1. **Tier 1 — Friction-Aware Blind OOS Backtest (`runner.py`, `buffer.py`, `friction.py`, `evaluator.py`, `metrics/classification.py`)**:
-   - Xác minh tính tách biệt chỉ số của tập OOS (`RULE-01`), kiểm tra hợp đồng schema đầu vào (`features_schema.json`), nạp `predictor.py` độc lập để tính điểm số `scores`, đo độ trễ suy luận đơn dòng (`latency_ms`), và tính `ClassificationMetrics` (khi predictor hỗ trợ `predict_proba`).
+   - Xác minh tính tách biệt chỉ số của tập OOS (`RULE-1`), kiểm tra hợp đồng schema đầu vào (`features_schema.json`), nạp `predictor.py` độc lập để tính điểm số `scores`, đo độ trễ suy luận đơn dòng (`latency_ms`), và tính `ClassificationMetrics` (khi predictor hỗ trợ `predict_proba`).
    - Sinh vị thế qua `HysteresisBuffer` — hoặc nhận trực tiếp mảng `positions_override` từ tầng Execution Policy (xem [`06-execution.md`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/specs/06-execution.md)) khi `[execution]` được bật.
-   - Căn chỉnh lợi nhuận theo chế độ `close` hoặc `next_open`, trừ chi phí ma sát qua `FrictionCostModel` (`RULE-09`), và đánh giá 6 cổng nghiệm thu cứng (`OOSMetrics.gates`).
+   - Căn chỉnh lợi nhuận theo chế độ `close` hoặc `next_open`, trừ chi phí ma sát qua `FrictionCostModel` (`RULE-3`), và đánh giá 6 cổng nghiệm thu cứng (`OOSMetrics.gates`).
 2. **Tier 2 — RealWorld Backtest (`realworld_runner.py`, `strategy.py`)**:
    - **Chỉ kích hoạt** khi Tier 1 đã được chấp nhận (`metrics.accepted == True`), `realworld.enabled == True` và tập OOS có đủ 5 cột OHLCV.
    - Replay nguyên vẹn mảng vị thế (từ `HysteresisBuffer` hoặc từ `06_execution` qua `positions_override`) vào engine khớp lệnh sự kiện `tempusonebt` (`BacktestingPyStrategy`), xuất báo cáo HTML, nhật ký lệnh CSV và biểu đồ PnL tích lũy.
@@ -33,7 +33,7 @@ flowchart TD
     ExecOut["06_execution/03_oos_order_plan.npz\n(tùy chọn — xem 06-execution.md)"]
 
     subgraph Tier1["Tier 1: Friction-Aware Blind OOS Backtest"]
-        R1["OOSBacktestRunner.run()\nKiểm tra RULE-01 disjoint & Schema"]
+        R1["OOSBacktestRunner.run()\nKiểm tra RULE-1 disjoint & Schema"]
         R2["predictor.predict(oos.X)\nĐo latency_ms & ClassificationMetrics"]
         R3{"Có positions_override\ntừ 06_execution?"}
         R4["HysteresisBuffer.positions()\n(EMA -> Rolling Percentile -> State Machine)"]
@@ -142,7 +142,7 @@ Chuyển đổi chuỗi điểm số liên tục `scores` (`float32`) thành v�
 
 ### 4.2. `FrictionCostModel` (`src/quantautoml/backtest/friction.py`)
 
-Hiện thực hóa `RULE-09`:
+Hiện thực hóa `RULE-3`:
 - Vị thế trước nến 0 mặc định bằng phẳng ($w_{-1} = 0.0$), nên mở vị thế ngay ở nến 0 vẫn bị tính phí.
 - Vòng quay danh mục (one-way turnover):
   $$\text{Turnover}_t = 0.5 \cdot |w_t - w_{t-1}|$$
@@ -245,10 +245,10 @@ Hiện thực hóa `RULE-09`:
 
 | Quy tắc | Cách thực thi trong mã nguồn |
 | :--- | :--- |
-| **RULE-01 (Zero Look-Ahead Leakage)** | - `OOSBacktestRunner`: kiểm tra `np.intersect1d(oos.index, seg.index).size == 0` với mọi phân đoạn khác; không fit bất kỳ tham số nào.<br>- `HysteresisBuffer`: EMA và rolling percentile hoàn toàn nhân quả ($\le t$).<br>- `WalkForwardOOSRunner`: bắt buộc timestamp tăng nghiêm ngặt và purging đúng bằng `horizon_h` nến. |
-| **RULE-02 (Rank Metric Consistency)** | Nghiệm thu bắt buộc dựa trên `rank_ic` (Spearman), `icir` (rolling IC) và `downside_ic` trên các nến stress. |
-| **RULE-07 (Decoupled Inference Engine)** | `OOSBacktestRunner` nạp `predictor.py` độc lập từ bundle và bắt buộc đạt cổng độ trễ `latency_ms < latency_budget_ms` (mặc định `5.0 ms`). |
-| **RULE-09 (Friction-Aware Acceptance)** | `FrictionCostModel` trừ chi phí `Turnover * (fee_bps + slippage_bps) / 1e4`; kiểm soát vòng quay qua `HysteresisBuffer` (hoặc vị thế từ `06_execution`); Tier 2 chỉ chạy sau khi Tier 1 vượt qua toàn bộ 6 cổng. |
+| **RULE-1 (Zero Look-Ahead Leakage)** | - `OOSBacktestRunner`: kiểm tra `np.intersect1d(oos.index, seg.index).size == 0` với mọi phân đoạn khác; không fit bất kỳ tham số nào.<br>- `HysteresisBuffer`: EMA và rolling percentile hoàn toàn nhân quả ($\le t$).<br>- `WalkForwardOOSRunner`: bắt buộc timestamp tăng nghiêm ngặt và purging đúng bằng `horizon_h` nến. |
+| **Rank Metric Consistency** | Nghiệm thu bắt buộc dựa trên `rank_ic` (Spearman), `icir` (rolling IC) và `downside_ic` trên các nến stress. |
+| **RULE-2 (Decoupled Inference Engine)** | `OOSBacktestRunner` nạp `predictor.py` độc lập từ bundle và bắt buộc đạt cổng độ trễ `latency_ms < latency_budget_ms` (mặc định `5.0 ms`). |
+| **RULE-3 (Friction-Aware Acceptance)** | `FrictionCostModel` trừ chi phí `Turnover * (fee_bps + slippage_bps) / 1e4`; kiểm soát vòng quay qua `HysteresisBuffer` (hoặc vị thế từ `06_execution`); Tier 2 chỉ chạy sau khi Tier 1 vượt qua toàn bộ 6 cổng. |
 
 ### 6.2. Các Ngoại lệ chuyên biệt (`src/quantautoml/common/exceptions.py`)
 
@@ -290,7 +290,7 @@ Hiện thực hóa `RULE-09`:
 | Unit | `tests/unit/test_friction.py` | `FrictionCostModel` (`turnover`, `net_returns`, edge cases). |
 | Unit | `tests/unit/test_evaluator.py` | `evaluate_oos_performance()`, 6 gates, Downside IC, Daily Sharpe, DSR, MDD. |
 | Unit | `tests/unit/test_metrics_classification.py` | `calc_classification_metrics()` cho nhị phân & đa lớp, ROC-AUC, ECE, confusion matrix. |
-| Unit | `tests/unit/test_runner.py` | `OOSBacktestRunner`, căn chỉnh `close`/`next_open`, `RULE-01`, `positions_override`, latency. |
+| Unit | `tests/unit/test_runner.py` | `OOSBacktestRunner`, căn chỉnh `close`/`next_open`, `RULE-1`, `positions_override`, latency. |
 | Unit | `tests/unit/test_backtest_diagnostics.py` | `evaluate_bundle_segments()`, `diagnose_run_dir()`, `03_regime_diagnostics.json`. |
 | Unit | `tests/unit/test_realworld_config.py` | Xác thực `RealWorldConfig` và tham số `size`. |
 | Unit | `tests/unit/test_backtest_strategy.py` | `BacktestingPyStrategy` và các chế độ định cỡ lệnh. |
