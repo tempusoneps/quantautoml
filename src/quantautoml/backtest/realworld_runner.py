@@ -69,6 +69,7 @@ class RealWorldBacktestRunner:
             size_mode=cfg.size,
             initial_cash=cfg.cash,
             commission_rate=cfg.commission,
+            margin_rate=cfg.margin,
         )
         trades: pd.DataFrame = stats["_trades"]
         if cfg.out_html is not None:

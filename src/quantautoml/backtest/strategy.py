@@ -27,17 +27,27 @@ class BacktestingPyStrategy(Strategy):  # type: ignore[misc]
     size_mode: str | int | float = "auto"
     initial_cash: float = 1_000_000.0
     commission_rate: float = 0.0
+    margin_rate: float = 1.0
 
     def init(self) -> None:
         self._pos = self.I(lambda x: x, self.data["_position"], name="position")
 
-    def _order_kwargs(self, weight_scale: float = 1.0) -> dict[str, int | float]:
+    def _can_afford_one_unit(self, frac_size: float) -> bool:
+        price = float(self.data.Close[-1])
+        margin_per_unit = price * (float(self.margin_rate) + float(self.commission_rate))
+        if margin_per_unit <= 0.0:
+            return False
+        return int((float(self.equity) * frac_size) // margin_per_unit) >= 1
+
+    def _order_kwargs(self, weight_scale: float = 1.0) -> dict[str, int | float] | None:
         scale = min(1.0, max(1e-6, abs(float(weight_scale))))
         mode = self.size_mode
         if isinstance(mode, str):
             s = mode.strip()
             if s == "auto":
-                return {} if scale >= 0.999999 else {"size": scale}
+                if scale >= 0.999999:
+                    return {} if self._can_afford_one_unit(1.0) else None
+                return {"size": scale} if self._can_afford_one_unit(scale) else None
             if s in ("start_cash", "_start_cash"):
                 price = float(self.data.Close[-1])
                 budget = (
@@ -50,11 +60,13 @@ class BacktestingPyStrategy(Strategy):  # type: ignore[misc]
             num = float(s)
             if num >= 1.0:
                 return {"size": max(1, int(round(num * scale)))}
-            return {"size": num * scale}
+            frac = num * scale
+            return {"size": frac} if self._can_afford_one_unit(frac) else None
         num_val = float(mode)
         if num_val >= 1.0:
             return {"size": max(1, int(round(num_val * scale)))}
-        return {"size": num_val * scale}
+        frac = num_val * scale
+        return {"size": frac} if self._can_afford_one_unit(frac) else None
 
     def next(self) -> None:
         raw_target = float(self._pos[-1])
@@ -64,7 +76,11 @@ class BacktestingPyStrategy(Strategy):  # type: ignore[misc]
             return
         if self.position:
             self.position.close()
+        if target_dir == 0:
+            return
         kwargs = self._order_kwargs(weight_scale=abs(raw_target))
+        if kwargs is None:
+            return
         if target_dir == 1:
             self.buy(**kwargs)
         elif target_dir == -1:
