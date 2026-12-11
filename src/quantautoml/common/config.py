@@ -87,9 +87,13 @@ class SplitConfig(_Strict):
         return v
 
 
+_ALLOWED_MODELS = {"lightgbm", "xgboost", "catboost"}
+
+
 class FeaturesConfig(_Strict):
-    ic_horizons: dict[int, str]
-    target_horizon: int
+    mode: Literal["funnel_8", "gbdt_mix"] = "funnel_8"
+    ic_horizons: dict[int, str] = Field(default_factory=dict)
+    target_horizon: int | None = None
     # Ingestion derives any ic_horizons column missing from the labels file as
     # fwd_ret_h = price[t+h] / price[t] - 1 using this feature column.
     price_col: str = "Close"
@@ -113,15 +117,49 @@ class FeaturesConfig(_Strict):
     regime_max_features: int = Field(default=8, ge=0)
     regime_mi_ir_min: float = Field(default=0.5, ge=0.0)
     regime_f3_top_k: int | None = Field(default=60, ge=0)
+    # 3-model GBDT importance mix (used when mode = "gbdt_mix")
+    gbdt_mix_models: list[str] = Field(
+        default_factory=lambda: ["xgboost", "catboost", "lightgbm"]
+    )
+    gbdt_mix_top_k_per_model: int = Field(default=30, ge=1)
+    gbdt_mix_strategy: Literal["union", "rrf", "vote"] = "union"
+    gbdt_mix_min_votes: int = Field(default=2, ge=1)
+    gbdt_mix_max_features: int | None = Field(default=None, ge=1)
+    gbdt_mix_keep_f2: bool = True
+    gbdt_mix_n_folds: int = Field(default=1, ge=1)
+    gbdt_mix_n_estimators: int = Field(default=150, ge=10)
+    gbdt_mix_max_depth: int = Field(default=5, ge=2, le=12)
+    gbdt_mix_device: Literal["auto", "cpu", "cuda"] = "cpu"
+    gbdt_mix_random_state: int = Field(default=42)
+
+    @field_validator("gbdt_mix_models")
+    @classmethod
+    def _validate_gbdt_mix_models(cls, v: list[str]) -> list[str]:
+        if not v:
+            raise ValueError("features.gbdt_mix_models cannot be empty")
+        for m in v:
+            if m not in _ALLOWED_MODELS:
+                raise ValueError(
+                    f"Unknown model {m!r} in features.gbdt_mix_models; allowed: {sorted(_ALLOWED_MODELS)}"
+                )
+        return v
 
     @model_validator(mode="after")
-    def _target_in_horizons(self) -> Self:
-        if self.target_horizon not in self.ic_horizons:
-            raise ValueError("features.target_horizon must be a key of features.ic_horizons")
+    def _validate_mode_requirements(self) -> Self:
+        if self.mode == "funnel_8":
+            if not self.ic_horizons or self.target_horizon is None:
+                raise ValueError(
+                    "features.ic_horizons and features.target_horizon are required when features.mode == 'funnel_8'"
+                )
+            if self.target_horizon not in self.ic_horizons:
+                raise ValueError("features.target_horizon must be a key of features.ic_horizons")
+        elif self.gbdt_mix_strategy == "vote" and self.gbdt_mix_min_votes > len(
+            self.gbdt_mix_models
+        ):
+            raise ValueError(
+                "features.gbdt_mix_min_votes cannot exceed len(features.gbdt_mix_models)"
+            )
         return self
-
-
-_ALLOWED_MODELS = {"lightgbm", "xgboost", "catboost"}
 
 
 class ModelsConfig(_Strict):

@@ -8,6 +8,7 @@ from quantautoml.features.base import BaseFeatureFilter, FitContext
 from quantautoml.features.clustering import ICBehaviorClusterFilter
 from quantautoml.features.collinearity import FastNonlinearCollinearityFilter, fast_dcor
 from quantautoml.features.funnel import FeatureFunnel
+from quantautoml.features.gbdt_mix import GBDTImportanceMixFilter
 from quantautoml.features.ic_stability import ICStabilityFilter
 from quantautoml.features.jmi import JMIFeatureSelector
 from quantautoml.features.regime_synergy import RegimeSynergyFilter, label_regimes
@@ -21,6 +22,7 @@ __all__ = [
     "FastNonlinearCollinearityFilter",
     "FeatureFunnel",
     "FitContext",
+    "GBDTImportanceMixFilter",
     "ICBehaviorClusterFilter",
     "ICStabilityFilter",
     "JMIFeatureSelector",

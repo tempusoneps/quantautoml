@@ -85,6 +85,7 @@ ignore_other_columns = true
 
 ```toml
 [features]
+mode = "funnel_8"               # "funnel_8" (8 tầng lọc mặc định) | "gbdt_mix" (mix top-K 3 GBDT)
 ic_horizons = { 1 = "fwd_ret_1", 5 = "fwd_ret_5", 10 = "fwd_ret_10", 21 = "fwd_ret_21" }
 target_horizon = 5
 price_col = "Close"
@@ -102,12 +103,26 @@ max_features = 30
 monotonic_tolerance = 0.05
 mi_floor = 0.0
 synergy_delta = 0.01
+
+# Tham số dùng khi mode = "gbdt_mix":
+gbdt_mix_models = ["xgboost", "catboost", "lightgbm"]
+gbdt_mix_top_k_per_model = 30
+gbdt_mix_strategy = "union"     # "union" | "rrf" | "vote"
+gbdt_mix_min_votes = 2
+# gbdt_mix_max_features = 45    # tùy chọn (mặc định None = giữ toàn bộ sau union/vote)
+gbdt_mix_keep_f2 = true         # chạy F2a/F2b trước khi fit 3 GBDT
+gbdt_mix_n_folds = 1            # >1 để lấy trung bình importance qua nhiều block thời gian
+gbdt_mix_n_estimators = 150
+gbdt_mix_max_depth = 5
+gbdt_mix_device = "cpu"
+gbdt_mix_random_state = 42
 ```
 
 | Khóa | Mặc định | Ràng buộc | Tầng lọc | Ý nghĩa chi tiết |
 | :--- | :--- | :--- | :--- | :--- |
-| `features.ic_horizons` | — | Bắt buộc | F3+7 | Từ điển ánh xạ kỳ hạn (số nến $h$) sang tên cột lợi suất tương lai. Nếu cột chưa có trong `labels_aux`, `DataIngestion` tự động tính `fwd_ret_h = Close[t+h]/Close[t] - 1` từ cột `price_col`. |
-| `features.target_horizon` | — | Thuộc `ic_horizons` | F3–F5 | Kỳ hạn mục tiêu chính ($h_{\text{target}}$) để chấm điểm IC và ICIR. |
+| `features.mode` | `"funnel_8"` | `"funnel_8"` \| `"gbdt_mix"` | **Funnel** | Chọn chế độ phễu lọc 8 tầng (`funnel_8`) hoặc mix top-K feature importance từ 3 mô hình GBDT (`gbdt_mix`). |
+| `features.ic_horizons` | `{}` | Bắt buộc khi `mode = "funnel_8"` | F3+7 | Từ điển ánh xạ kỳ hạn (số nến $h$) sang tên cột lợi suất tương lai. Nếu cột chưa có trong `labels_aux`, `DataIngestion` tự động tính `fwd_ret_h = Close[t+h]/Close[t] - 1` từ cột `price_col`. |
+| `features.target_horizon` | `None` | Thuộc `ic_horizons` khi `mode = "funnel_8"` | F3–F5 | Kỳ hạn mục tiêu chính ($h_{\text{target}}$) để chấm điểm IC và ICIR. |
 | `features.price_col` | `"Close"` | Tên cột trong `X` | Ingestion | Tên cột giá đóng cửa trong file features dùng để tự suy `fwd_ret_*`. |
 | `features.max_nan_ratio` | `0.60` | `(0.0, 1.0]` | **F1 (Triage)** | Loại bỏ ngay các cột có tỷ lệ giá trị thiếu (`NaN`/`Inf`) vượt quá 60% trên tập Train. |
 | `features.min_unique_ratio` | `0.0` | `[0.0, 1.0]` | **F2 (Variance)** | Tỷ lệ giá trị duy nhất tối thiểu $n_{\text{unique}} / N_{\text{train}}$ (tùy chọn opt-in; mặc định `0.0` để tránh loại nhầm biến rời rạc/chu kỳ khi $N$ lớn). |
@@ -126,6 +141,17 @@ synergy_delta = 0.01
 | `features.regime_max_features` | `8` | `>= 0` | **F3, F8 (Barrier-Regime)** | Số lượng đặc trưng phi hướng (barrier-regime) tối đa được giữ ở tầng cuối `f8_jmi` (`0` để tắt nhánh barrier-regime). |
 | `features.regime_mi_ir_min` | `0.5` | `>= 0.0` | **F3 (Barrier-Regime)** | Ngưỡng Miller-Madow debiased MI-IR tối thiểu để đặc trưng phi hướng vượt qua cổng barrier-regime ở `f3_ic_stability`. |
 | `features.regime_f3_top_k` | `60` | `>= 0` hoặc `None` | **F3 (Barrier-Regime)** | Giới hạn top-M đặc trưng phi hướng có `(mi_ir, mi)` cao nhất được cứu qua `f3_ic_stability` (ngăn bùng nổ $O(F \cdot K)$ ở `f4_collinearity`; `None` = không giới hạn, `0` = không cứu thêm). |
+| `features.gbdt_mix_models` | `["xgboost", "catboost", "lightgbm"]` | Không rỗng, thuộc GBDT Trio | **GBDT Mix** | Danh sách mô hình GBDT dùng để chấm điểm feature importance trên tập Train. |
+| `features.gbdt_mix_top_k_per_model` | `30` | `>= 1` | **GBDT Mix** | Số lượng feature quan trọng nhất lấy từ mỗi mô hình trước khi gộp. |
+| `features.gbdt_mix_strategy` | `"union"` | `"union"` \| `"rrf"` \| `"vote"` | **GBDT Mix** | Cách gộp: `union` (hợp top-K), `rrf` (Reciprocal Rank Fusion), hoặc `vote` (đồng thuận $\ge$ `gbdt_mix_min_votes`). |
+| `features.gbdt_mix_min_votes` | `2` | `>= 1`, `<= len(gbdt_mix_models)` | **GBDT Mix** | Số mô hình tối thiểu cùng xếp feature vào top-K khi `gbdt_mix_strategy = "vote"`. |
+| `features.gbdt_mix_max_features` | `None` | `>= 1` hoặc `None` | **GBDT Mix** | Giới hạn số lượng đặc trưng tối đa sau khi gộp (`None` = không cắt với `union`/`vote`, dùng `top_k_per_model` với `rrf`). |
+| `features.gbdt_mix_keep_f2` | `true` | bool | **GBDT Mix** | Chạy `F2a (Variance)` + `F2b (Stationarity)` sau `F1` trước khi fit 3 GBDT (`false` = chỉ chạy `F1 -> gbdt_mix`). |
+| `features.gbdt_mix_n_folds` | `1` | `>= 1` | **GBDT Mix** | Số block thời gian trên Train để lấy trung bình importance (`1` = fit 1 lần trên toàn bộ Train). |
+| `features.gbdt_mix_n_estimators` | `150` | `>= 10` | **GBDT Mix** | Số cây của mỗi mô hình GBDT nhẹ trong bước chọn feature. |
+| `features.gbdt_mix_max_depth` | `5` | `[2, 12]` | **GBDT Mix** | Độ sâu tối đa của cây GBDT trong bước chọn feature. |
+| `features.gbdt_mix_device` | `"cpu"` | `"auto"` \| `"cpu"` \| `"cuda"` | **GBDT Mix** | Thiết bị chạy 3 GBDT (mặc định `"cpu"` để đảm bảo tái lập 100%). |
+| `features.gbdt_mix_random_state` | `42` | int | **GBDT Mix** | Seed ngẫu nhiên cho bước chọn feature `gbdt_mix`. |
 
 ---
 
