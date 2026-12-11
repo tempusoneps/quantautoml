@@ -69,7 +69,8 @@ quantautoml/
 │       │   ├── clustering.py         # F5: IC-Behavior Hierarchical Clustering với Max-MI
 │       │   ├── regime_synergy.py     # F6: Regime-Aware MI & Synergistic Pairs Detection
 │       │   ├── jmi.py                # F8: Joint Mutual Information feature selection (kèm regime quota)
-│       │   └── funnel.py             # FeatureFunnel điều phối tuần tự 8 tầng lọc không rò rỉ
+│       │   ├── gbdt_mix.py           # Chế độ gbdt_mix: gộp top-K importance từ XGBoost/CatBoost/LightGBM
+│       │   └── funnel.py             # FeatureFunnel điều phối 8 tầng lọc (funnel_8) hoặc gbdt_mix không rò rỉ
 │       ├── models/                   # Tầng đấu loại mô hình & tối ưu siêu tham số
 │       │   ├── __init__.py
 │       │   ├── candidates.py         # Modern GBDT Trio wrappers (LightGBM, CatBoost, XGBoost) hỗ trợ sample_weight

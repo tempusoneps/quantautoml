@@ -22,6 +22,7 @@ from quantautoml.common.types import (
 from quantautoml.features.base import BaseFeatureFilter, FitContext
 from quantautoml.features.clustering import ICBehaviorClusterFilter
 from quantautoml.features.collinearity import FastNonlinearCollinearityFilter
+from quantautoml.features.gbdt_mix import GBDTImportanceMixFilter
 from quantautoml.features.ic_stability import ICStabilityFilter
 from quantautoml.features.jmi import JMIFeatureSelector
 from quantautoml.features.regime_synergy import RegimeSynergyFilter
@@ -41,6 +42,19 @@ STAGE_FACTORIES: tuple[StageFactory, ...] = (
     RegimeSynergyFilter,
     JMIFeatureSelector,
 )
+
+
+def _stage_factories(cfg: FeaturesConfig) -> tuple[StageFactory, ...]:
+    if cfg.mode == "gbdt_mix":
+        if cfg.gbdt_mix_keep_f2:
+            return (
+                NaNInfTriage,
+                MultiMetricVarianceFilter,
+                StationarityFilter,
+                GBDTImportanceMixFilter,
+            )
+        return (NaNInfTriage, GBDTImportanceMixFilter)
+    return STAGE_FACTORIES
 
 SKIPPED_NOTE = "skipped: no features left"
 
@@ -105,7 +119,7 @@ class FeatureFunnel:
         X: NDArray[np.float32] = train.X
         fitted: list[BaseFeatureFilter] = []
         reports: list[FilterReport] = []
-        for factory in STAGE_FACTORIES:
+        for factory in _stage_factories(self.cfg):
             stage = factory(self.cfg)
             if not names:
                 skipped = FilterReport(

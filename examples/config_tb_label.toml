@@ -38,7 +38,9 @@ horizon_h = 52
 static_ratios = [65, 10, 5, 10, 10]
 
 [features]
-# Leakage-free feature funnel (F1 -> F8); missing fwd_ret_* are derived from price_col
+# Leakage-free feature selection: "funnel_8" (F1 -> F8) or "gbdt_mix" (top-K mix of 3 GBDTs)
+mode = "gbdt_mix"
+#
 ic_horizons = { 1 = "fwd_ret_1", 5 = "fwd_ret_5", 10 = "fwd_ret_10", 21 = "fwd_ret_21" }
 target_horizon = 5
 price_col = "Close"
@@ -61,6 +63,18 @@ synergy_delta = 0.01
 regime_max_features = 8
 regime_mi_ir_min = 0.5
 regime_f3_top_k = 60
+# 3-model GBDT importance mix options (active when mode = "gbdt_mix")
+gbdt_mix_models = ["xgboost", "catboost", "lightgbm"]
+gbdt_mix_top_k_per_model = 30
+gbdt_mix_strategy = "union"  # "union" | "rrf" | "vote"
+gbdt_mix_min_votes = 2
+# gbdt_mix_max_features = 45  # optional cap after mix (None = uncapped for union/vote)
+gbdt_mix_keep_f2 = true
+gbdt_mix_n_folds = 1
+gbdt_mix_n_estimators = 150
+gbdt_mix_max_depth = 5
+gbdt_mix_device = "cpu"
+gbdt_mix_random_state = 42
 
 [models]
 # GBDT Trio Tournament & Deep Optuna TPE Tuning
@@ -136,5 +150,6 @@ enabled = true
 cash = 10000.0
 commission = 0.00025
 margin = 1.0
-size = "auto"
+size = 1 
+#size = number | "auto"
 trade_on_close = false
