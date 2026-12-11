@@ -105,3 +105,29 @@ def test_strategy_start_cash_size_mode() -> None:
     # After 50% loss, equity is 50_000, so at price 200 can only afford 250 max, or if price=100 -> 500
     assert int(trades["Size"].iloc[1]) > 0
 
+
+def test_strategy_skips_sub_unit_relative_order_without_warning() -> None:
+    """When size='auto' and equity * |weight| < 1 unit, skip placing the order (no broker warning)."""
+    import warnings
+
+    # price ~ 100, cash = 500 -> |w| = 0.1 gives 50 < 100 (< 1 unit, must skip without warning);
+    # |w| = 0.5 gives 250 >= 100 (2 units, must execute).
+    positions = [0.0] * 10 + [0.1] * 15 + [0.0] * 10 + [0.5] * 15 + [0.0] * 50
+    df = _ohlcv(positions)  # type: ignore[arg-type]
+    bt = Backtest(
+        df,
+        BacktestingPyStrategy,
+        cash=500.0,
+        commission=0.00025,
+        margin=1.0,
+        finalize_trades=True,
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        stats = bt.run(size_mode="auto", initial_cash=500.0, commission_rate=0.00025, margin_rate=1.0)
+    margin_warnings = [w for w in caught if "insufficient margin" in str(w.message).lower()]
+    assert margin_warnings == []
+    trades = stats["_trades"]
+    assert len(trades) == 1
+    assert int(trades["Size"].iloc[0]) >= 1
+
