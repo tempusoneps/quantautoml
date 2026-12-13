@@ -39,7 +39,7 @@ static_ratios = [65, 10, 5, 10, 10]
 
 [features]
 # Leakage-free feature selection: "funnel_8" (F1 -> F8) or "gbdt_mix" (top-K mix of 3 GBDTs)
-mode = "gbdt_mix"
+mode = "funnel_8"
 #
 ic_horizons = { 1 = "fwd_ret_1", 5 = "fwd_ret_5", 10 = "fwd_ret_10", 21 = "fwd_ret_21" }
 target_horizon = 5
