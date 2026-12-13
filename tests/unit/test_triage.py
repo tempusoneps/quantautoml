@@ -8,9 +8,9 @@ from numpy.typing import NDArray
 
 from quantautoml.common.config import FeaturesConfig
 from quantautoml.common.types import TaskType
-from quantautoml.features import triage as triage_mod
 from quantautoml.features.base import FitContext
-from quantautoml.features.triage import NaNInfTriage
+from quantautoml.features.base import triage as triage_mod
+from quantautoml.features.base.triage import NaNInfTriage
 
 N = 2000
 

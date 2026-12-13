@@ -140,8 +140,8 @@
     "semantic_hash": ""
   },
   "docs/STRUCTURE.md": {
-    "mtime": 1796945146.9316757,
-    "ast_hash": "5891a9bdfb5b470c248fa317bfc4246d",
+    "mtime": 1797036679.228175,
+    "ast_hash": "1fa5bf5bafa05efc6ad110ad3d036eba",
     "semantic_hash": ""
   },
   "pyproject.toml": {
@@ -175,58 +175,13 @@
     "semantic_hash": ""
   },
   "src/quantautoml/features/__init__.py": {
-    "mtime": 1796945061.9168186,
-    "ast_hash": "703afe273ad121454fd413984dc4739a",
-    "semantic_hash": ""
-  },
-  "src/quantautoml/features/_binning.py": {
-    "mtime": 1795477650.9082685,
-    "ast_hash": "50db9604763275f3776d7e7ebce39986",
-    "semantic_hash": ""
-  },
-  "src/quantautoml/features/base.py": {
-    "mtime": 1796944826.103559,
-    "ast_hash": "774762d965128f9eb38ddd821afce67e",
-    "semantic_hash": ""
-  },
-  "src/quantautoml/features/clustering.py": {
-    "mtime": 1795477650.908694,
-    "ast_hash": "39b09b484fedbe57f8437ddcd5c94ed7",
-    "semantic_hash": ""
-  },
-  "src/quantautoml/features/collinearity.py": {
-    "mtime": 1796944826.1038907,
-    "ast_hash": "de2a9250c12ee95b3cb0c8c1f7494ad4",
+    "mtime": 1797036655.2359872,
+    "ast_hash": "9de962c049d4db257edc8da6dd6ebed5",
     "semantic_hash": ""
   },
   "src/quantautoml/features/funnel.py": {
-    "mtime": 1796945061.907736,
-    "ast_hash": "fc2fbc78cf8a2faf11bbb5d9cb4a0c0a",
-    "semantic_hash": ""
-  },
-  "src/quantautoml/features/ic_stability.py": {
-    "mtime": 1796944826.1046412,
-    "ast_hash": "937a4b298589afcc89d4663a5b232211",
-    "semantic_hash": ""
-  },
-  "src/quantautoml/features/jmi.py": {
-    "mtime": 1796944826.1049693,
-    "ast_hash": "3ee5ac0f2ccf8dc2246162f9c02f138c",
-    "semantic_hash": ""
-  },
-  "src/quantautoml/features/regime_synergy.py": {
-    "mtime": 1795477650.9099104,
-    "ast_hash": "4a1f1ede43096934101f5fbd89667488",
-    "semantic_hash": ""
-  },
-  "src/quantautoml/features/triage.py": {
-    "mtime": 1795477650.910144,
-    "ast_hash": "81c54147bbf33c36ff1666357b76b72c",
-    "semantic_hash": ""
-  },
-  "src/quantautoml/features/variance.py": {
-    "mtime": 1796944826.105493,
-    "ast_hash": "935f5990b201925dd354e1ccb439493c",
+    "mtime": 1797036655.2422569,
+    "ast_hash": "1176ecbaa284304e96e0f036a1420796",
     "semantic_hash": ""
   },
   "src/quantautoml/metrics/__init__.py": {
@@ -295,8 +250,8 @@
     "semantic_hash": ""
   },
   "tests/unit/test_binning.py": {
-    "mtime": 1795477650.9174457,
-    "ast_hash": "c12322879312832eebc91e583870b4e5",
+    "mtime": 1797036668.3538525,
+    "ast_hash": "5aac2746e27534d779e8b0f2582d5891",
     "semantic_hash": ""
   },
   "tests/unit/test_bootstrap_shrinkage.py": {
@@ -310,13 +265,13 @@
     "semantic_hash": ""
   },
   "tests/unit/test_clustering.py": {
-    "mtime": 1795477650.9184184,
-    "ast_hash": "b364aa09283039b0e45404427b7fb38c",
+    "mtime": 1797036668.3622475,
+    "ast_hash": "48d61cf757f8754546aae3982cb3aecb",
     "semantic_hash": ""
   },
   "tests/unit/test_collinearity.py": {
-    "mtime": 1795477650.9186668,
-    "ast_hash": "18539bc909dc7a931759b7687cf47cfc",
+    "mtime": 1797036668.3712678,
+    "ast_hash": "b41b755e1d85cbd10a4d73dc79e50fed",
     "semantic_hash": ""
   },
   "tests/unit/test_decision_engine.py": {
@@ -340,13 +295,13 @@
     "semantic_hash": ""
   },
   "tests/unit/test_ic_stability.py": {
-    "mtime": 1796944826.1341016,
-    "ast_hash": "16cfe0c44283b40170d8ec8001f50997",
+    "mtime": 1797036668.3806405,
+    "ast_hash": "1d6dccab077f3f634aae5e245e83fc8d",
     "semantic_hash": ""
   },
   "tests/unit/test_jmi.py": {
-    "mtime": 1795477650.9213428,
-    "ast_hash": "ad09fb4e7a478e2935c728a18a503fa0",
+    "mtime": 1797036668.3915873,
+    "ast_hash": "b3bece211e638f175c7918eaa5a498f9",
     "semantic_hash": ""
   },
   "tests/unit/test_metrics_calibration.py": {
@@ -380,8 +335,8 @@
     "semantic_hash": ""
   },
   "tests/unit/test_regime_synergy.py": {
-    "mtime": 1795477650.924898,
-    "ast_hash": "c0d8ca92a74d91f75694ae2d373cd1cb",
+    "mtime": 1797036668.4004128,
+    "ast_hash": "36ba82e61db4c49e117f3eeeabf9e514",
     "semantic_hash": ""
   },
   "tests/unit/test_slsqp_smooth.py": {
@@ -400,8 +355,8 @@
     "semantic_hash": ""
   },
   "tests/unit/test_triage.py": {
-    "mtime": 1795477650.9265723,
-    "ast_hash": "d0691b2dffcdba6da867e20f2ee738a0",
+    "mtime": 1797036668.4182596,
+    "ast_hash": "93f2525d6afbdb865d964c9dd0a51c4b",
     "semantic_hash": ""
   },
   "tests/unit/test_tuner.py": {
@@ -410,8 +365,8 @@
     "semantic_hash": ""
   },
   "tests/unit/test_variance.py": {
-    "mtime": 1796944826.174985,
-    "ast_hash": "c08e534ede245ba477395422c28bd7a1",
+    "mtime": 1797036668.4273672,
+    "ast_hash": "162c3ad6d200591ce4ab3675ad8289b3",
     "semantic_hash": ""
   },
   "tests/unit/test_walk_forward.py": {
@@ -2304,14 +2259,9 @@
     "ast_hash": "d42ba2b8f76711f20d4a6a9921216c2c",
     "semantic_hash": ""
   },
-  "src/quantautoml/features/stationarity.py": {
-    "mtime": 1796944826.1051857,
-    "ast_hash": "73df6d1d0cfc309510bfae1d7fbff74f",
-    "semantic_hash": ""
-  },
   "tests/unit/test_stationarity.py": {
-    "mtime": 1796944826.1722162,
-    "ast_hash": "4057de5ed0948f7ac01442ccb9bb18aa",
+    "mtime": 1797036668.4096498,
+    "ast_hash": "61faf25ee950e97b81f954a68f750588",
     "semantic_hash": ""
   },
   "docs/OBJECTIVE.md": {
@@ -2464,11 +2414,6 @@
     "ast_hash": "ddb74f0169017d22dd59e4a89b407077",
     "semantic_hash": ""
   },
-  "src/quantautoml/features/barrier_regime.py": {
-    "mtime": 1796944826.1032312,
-    "ast_hash": "6b3235a9e15403354f2bcd5c67614829",
-    "semantic_hash": ""
-  },
   "src/quantautoml/models/factorized.py": {
     "mtime": 1796944826.107694,
     "ast_hash": "661adebe11eadaf20a42e62cb50d163d",
@@ -2480,8 +2425,8 @@
     "semantic_hash": ""
   },
   "tests/unit/test_barrier_regime.py": {
-    "mtime": 1796944826.1165636,
-    "ast_hash": "a5f32d2aaaf4dbb1e3be049f88747b60",
+    "mtime": 1797036668.3454616,
+    "ast_hash": "830da801745bcd20c6db484a849a57a6",
     "semantic_hash": ""
   },
   "tests/unit/test_calibration_dual.py": {
@@ -2584,11 +2529,6 @@
     "ast_hash": "0558c4da1b603507ce4e1ccc6b2999f7",
     "semantic_hash": ""
   },
-  "src/quantautoml/features/gbdt_mix.py": {
-    "mtime": 1796945052.1544108,
-    "ast_hash": "de2538f4f21454716efc162967463952",
-    "semantic_hash": ""
-  },
   "src/quantautoml/stages/__init__.py": {
     "mtime": 1796944826.1103673,
     "ast_hash": "99ad80aad79b75ed5b21f17ae5636396",
@@ -2677,6 +2617,81 @@
   "docs/EXTENDING.md": {
     "mtime": 1796944825.968778,
     "ast_hash": "3c333074cfb0886ac7b04ffa4a543e3d",
+    "semantic_hash": ""
+  },
+  "src/quantautoml/features/base/__init__.py": {
+    "mtime": 1797036655.203514,
+    "ast_hash": "5d1a891c79a11331cd2ea772378ad388",
+    "semantic_hash": ""
+  },
+  "src/quantautoml/features/base/_binning.py": {
+    "mtime": 1795477650.9082685,
+    "ast_hash": "50db9604763275f3776d7e7ebce39986",
+    "semantic_hash": ""
+  },
+  "src/quantautoml/features/base/filter.py": {
+    "mtime": 1796944826.103559,
+    "ast_hash": "774762d965128f9eb38ddd821afce67e",
+    "semantic_hash": ""
+  },
+  "src/quantautoml/features/base/stationarity.py": {
+    "mtime": 1796944826.1051857,
+    "ast_hash": "73df6d1d0cfc309510bfae1d7fbff74f",
+    "semantic_hash": ""
+  },
+  "src/quantautoml/features/base/triage.py": {
+    "mtime": 1795477650.910144,
+    "ast_hash": "81c54147bbf33c36ff1666357b76b72c",
+    "semantic_hash": ""
+  },
+  "src/quantautoml/features/base/variance.py": {
+    "mtime": 1796944826.105493,
+    "ast_hash": "935f5990b201925dd354e1ccb439493c",
+    "semantic_hash": ""
+  },
+  "src/quantautoml/features/funnel_8/__init__.py": {
+    "mtime": 1797036655.2103565,
+    "ast_hash": "b6e0a554f4d4e0ed04d881c5d4856839",
+    "semantic_hash": ""
+  },
+  "src/quantautoml/features/funnel_8/barrier_regime.py": {
+    "mtime": 1797036655.2584336,
+    "ast_hash": "b9a30afd98ab4f3d9756a06c0b620882",
+    "semantic_hash": ""
+  },
+  "src/quantautoml/features/funnel_8/clustering.py": {
+    "mtime": 1795477650.908694,
+    "ast_hash": "39b09b484fedbe57f8437ddcd5c94ed7",
+    "semantic_hash": ""
+  },
+  "src/quantautoml/features/funnel_8/collinearity.py": {
+    "mtime": 1796944826.1038907,
+    "ast_hash": "de2a9250c12ee95b3cb0c8c1f7494ad4",
+    "semantic_hash": ""
+  },
+  "src/quantautoml/features/funnel_8/ic_stability.py": {
+    "mtime": 1797036655.2653549,
+    "ast_hash": "a7fe5a85d12b9e36d98096b62fb433a5",
+    "semantic_hash": ""
+  },
+  "src/quantautoml/features/funnel_8/jmi.py": {
+    "mtime": 1797036655.2723906,
+    "ast_hash": "dd694c4112b260e5207e3838865718c5",
+    "semantic_hash": ""
+  },
+  "src/quantautoml/features/funnel_8/regime_synergy.py": {
+    "mtime": 1797036655.2798433,
+    "ast_hash": "d29d01d25b235a6131c48c21159e294c",
+    "semantic_hash": ""
+  },
+  "src/quantautoml/features/gbdt_mix/__init__.py": {
+    "mtime": 1797036655.2172203,
+    "ast_hash": "52a0ce0bfe8f6dd8de0d7d067a75dd37",
+    "semantic_hash": ""
+  },
+  "src/quantautoml/features/gbdt_mix/selector.py": {
+    "mtime": 1796945052.1544108,
+    "ast_hash": "de2538f4f21454716efc162967463952",
     "semantic_hash": ""
   }
 }

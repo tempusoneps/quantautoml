@@ -19,16 +19,21 @@ from quantautoml.common.types import (
     SplitResult,
     TaskType,
 )
-from quantautoml.features.base import BaseFeatureFilter, FitContext
-from quantautoml.features.clustering import ICBehaviorClusterFilter
-from quantautoml.features.collinearity import FastNonlinearCollinearityFilter
+from quantautoml.features.base import (
+    BaseFeatureFilter,
+    FitContext,
+    MultiMetricVarianceFilter,
+    NaNInfTriage,
+    StationarityFilter,
+)
+from quantautoml.features.funnel_8 import (
+    FastNonlinearCollinearityFilter,
+    ICBehaviorClusterFilter,
+    ICStabilityFilter,
+    JMIFeatureSelector,
+    RegimeSynergyFilter,
+)
 from quantautoml.features.gbdt_mix import GBDTImportanceMixFilter
-from quantautoml.features.ic_stability import ICStabilityFilter
-from quantautoml.features.jmi import JMIFeatureSelector
-from quantautoml.features.regime_synergy import RegimeSynergyFilter
-from quantautoml.features.stationarity import StationarityFilter
-from quantautoml.features.triage import NaNInfTriage
-from quantautoml.features.variance import MultiMetricVarianceFilter
 
 StageFactory = Callable[[FeaturesConfig], BaseFeatureFilter]
 

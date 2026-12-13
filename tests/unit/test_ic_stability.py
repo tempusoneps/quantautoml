@@ -11,9 +11,9 @@ from numpy.typing import NDArray
 from quantautoml.common.config import FeaturesConfig
 from quantautoml.common.exceptions import FeatureSelectionError, InvalidDataError
 from quantautoml.common.types import TaskType
-from quantautoml.features import ic_stability
 from quantautoml.features.base import FitContext
-from quantautoml.features.ic_stability import ICStabilityFilter
+from quantautoml.features.funnel_8 import ic_stability
+from quantautoml.features.funnel_8.ic_stability import ICStabilityFilter
 from quantautoml.metrics.fdr import apply_fdr_correction
 from quantautoml.metrics.ic import calc_icir, calc_rank_ic, calc_rolling_ic
 

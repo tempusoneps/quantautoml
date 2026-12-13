@@ -11,7 +11,7 @@ from scipy.stats import ttest_1samp
 from quantautoml.common.config import FeaturesConfig
 from quantautoml.common.exceptions import InvalidDataError
 from quantautoml.common.types import FilterReport, TaskType
-from quantautoml.features.barrier_regime import score_barrier_regime_features
+from quantautoml.features.funnel_8.barrier_regime import score_barrier_regime_features
 from quantautoml.features.base import BaseFeatureFilter, FitContext
 from quantautoml.metrics.fdr import apply_fdr_correction
 from quantautoml.metrics.ic import calc_icir, calc_rolling_ic_matrix

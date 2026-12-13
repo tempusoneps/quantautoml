@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from sklearn.metrics import mutual_info_score
 
-from quantautoml.features._binning import contingency_mi, quantile_bin_codes
+from quantautoml.features.base._binning import contingency_mi, quantile_bin_codes
 
 
 @pytest.fixture(autouse=True)

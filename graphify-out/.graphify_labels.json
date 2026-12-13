@@ -212,8 +212,15 @@
   "210": "PipelineConfig",
   "211": "System Architecture & Data Flow Changes — `v1.1-fix1`",
   "212": "SBGN",
+  "213": "test_bootstrap_optimizer_injection.py",
   "214": "test_oof_assisted_phase4_uses_true_oof_not_refitted_in_sample",
+  "215": "test_preprocessor_spec.py",
+  "216": "PackagingConfig",
+  "217": "extract_first_svg",
+  "218": ".optimize",
   "219": "Mở rộng pipeline (v1.2)",
+  "220": "_fwd",
+  "221": "_check_train_index",
   "226": "test_types.py",
   "229": ".optimize",
   "231": "Danh Mục Báo Cáo & Artifacts Đầu Ra (`OUTPUTS`)",
@@ -225,6 +232,5 @@
   "246": "examples/README.md",
   "247": ".generate",
   "251": ".optimize",
-  "257": ".keep_idx_",
   "259": "clean-develop-no-legacy.md"
 }

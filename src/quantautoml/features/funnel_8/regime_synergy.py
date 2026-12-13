@@ -11,7 +11,7 @@ from scipy.stats import chi2
 from quantautoml.common.config import FeaturesConfig
 from quantautoml.common.exceptions import InvalidDataError
 from quantautoml.common.types import FilterReport
-from quantautoml.features._binning import contingency_mi, quantile_bin_codes
+from quantautoml.features.base._binning import contingency_mi, quantile_bin_codes
 from quantautoml.features.base import BaseFeatureFilter, FitContext
 
 _MID_NAN_LABEL = -1

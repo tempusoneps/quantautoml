@@ -9,7 +9,7 @@ from quantautoml.common.config import FeaturesConfig
 from quantautoml.common.exceptions import FeatureSelectionError, InvalidDataError
 from quantautoml.common.types import TaskType
 from quantautoml.features.base import FitContext
-from quantautoml.features.stationarity import StationarityFilter
+from quantautoml.features.base.stationarity import StationarityFilter
 
 
 def _cfg(**overrides: object) -> FeaturesConfig:

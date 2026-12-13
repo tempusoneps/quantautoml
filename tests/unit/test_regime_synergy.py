@@ -10,9 +10,9 @@ from numpy.typing import NDArray
 from quantautoml.common.config import FeaturesConfig
 from quantautoml.common.exceptions import FeatureSelectionError, InvalidDataError
 from quantautoml.common.types import TaskType
-from quantautoml.features import regime_synergy
 from quantautoml.features.base import FitContext
-from quantautoml.features.regime_synergy import RegimeSynergyFilter, label_regimes
+from quantautoml.features.funnel_8 import regime_synergy
+from quantautoml.features.funnel_8.regime_synergy import RegimeSynergyFilter, label_regimes
 
 LABEL = "fwd_ret_1"
 W = 63

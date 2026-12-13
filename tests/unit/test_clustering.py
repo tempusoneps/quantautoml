@@ -10,9 +10,9 @@ from numpy.typing import NDArray
 from quantautoml.common.config import FeaturesConfig
 from quantautoml.common.exceptions import FeatureSelectionError, InvalidDataError
 from quantautoml.common.types import TaskType
-from quantautoml.features import clustering
 from quantautoml.features.base import FitContext
-from quantautoml.features.clustering import (
+from quantautoml.features.funnel_8 import clustering
+from quantautoml.features.funnel_8.clustering import (
     ICBehaviorClusterFilter,
     ic_behavior_distance,
 )

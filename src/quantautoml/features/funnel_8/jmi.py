@@ -9,7 +9,7 @@ from numpy.typing import NDArray
 
 from quantautoml.common.config import FeaturesConfig
 from quantautoml.common.types import FilterReport, TaskType
-from quantautoml.features._binning import contingency_mi, quantile_bin_codes
+from quantautoml.features.base._binning import contingency_mi, quantile_bin_codes
 from quantautoml.features.base import BaseFeatureFilter, FitContext
 
 _MID_NAN_LABEL = -1

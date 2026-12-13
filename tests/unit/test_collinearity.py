@@ -13,9 +13,9 @@ from numpy.typing import NDArray
 from quantautoml.common.config import FeaturesConfig
 from quantautoml.common.exceptions import FeatureSelectionError, InvalidDataError
 from quantautoml.common.types import TaskType
-from quantautoml.features import collinearity
 from quantautoml.features.base import FitContext
-from quantautoml.features.collinearity import FastNonlinearCollinearityFilter, fast_dcor
+from quantautoml.features.funnel_8 import collinearity
+from quantautoml.features.funnel_8.collinearity import FastNonlinearCollinearityFilter, fast_dcor
 
 LABEL = "fwd_ret_1"
 N = 2000
