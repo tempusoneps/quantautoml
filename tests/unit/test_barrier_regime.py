@@ -10,12 +10,12 @@ from pydantic import ValidationError
 
 from quantautoml.common.config import FeaturesConfig
 from quantautoml.common.types import Dataset, IngestionReport, Segment, SplitMode, SplitReport, SplitResult, TaskType
-from quantautoml.features.barrier_regime import score_barrier_regime_features
 from quantautoml.features.base import FitContext
-from quantautoml.features.collinearity import FastNonlinearCollinearityFilter
 from quantautoml.features.funnel import FeatureFunnel
-from quantautoml.features.ic_stability import ICStabilityFilter
-from quantautoml.features.jmi import JMIFeatureSelector
+from quantautoml.features.funnel_8.barrier_regime import score_barrier_regime_features
+from quantautoml.features.funnel_8.collinearity import FastNonlinearCollinearityFilter
+from quantautoml.features.funnel_8.ic_stability import ICStabilityFilter
+from quantautoml.features.funnel_8.jmi import JMIFeatureSelector
 from quantautoml.packaging.preprocessor import build_preprocessor_onnx, run_preprocessor_onnx
 
 

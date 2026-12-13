@@ -12,9 +12,9 @@ from sklearn.metrics import mutual_info_score
 from quantautoml.common.config import FeaturesConfig
 from quantautoml.common.exceptions import FeatureSelectionError
 from quantautoml.common.types import TaskType
-from quantautoml.features import jmi
 from quantautoml.features.base import FitContext
-from quantautoml.features.jmi import JMIFeatureSelector
+from quantautoml.features.funnel_8 import jmi
+from quantautoml.features.funnel_8.jmi import JMIFeatureSelector
 
 N = 5000
 

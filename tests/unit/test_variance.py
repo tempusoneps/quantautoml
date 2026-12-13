@@ -12,7 +12,7 @@ from quantautoml.common.config import FeaturesConfig
 from quantautoml.common.exceptions import FeatureSelectionError, InvalidDataError
 from quantautoml.common.types import TaskType
 from quantautoml.features.base import FitContext
-from quantautoml.features.variance import MultiMetricVarianceFilter
+from quantautoml.features.base.variance import MultiMetricVarianceFilter
 
 N = 1000
 

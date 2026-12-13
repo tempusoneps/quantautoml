@@ -8,7 +8,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.stats import chi2
 
-from quantautoml.features._binning import contingency_mi
+from quantautoml.features.base._binning import contingency_mi
 from quantautoml.metrics.fdr import apply_fdr_correction
 
 _UNLABELED = -1
