@@ -259,3 +259,15 @@ def test_f6_thresholds_passed_from_cfg(fitted) -> None:
     assert all("mi_floor 10" in why for why in f6.dropped.values())
     assert (f8.n_in, f8.n_out) == (0, 0) and f8.notes == ("skipped: no features left",)
     assert funnel.selected_features_ == ()
+
+
+def test_funnel_logs_progress_after_each_stage(capsys: pytest.CaptureFixture[str]) -> None:
+    ds = _dataset()
+    split = _split(ds)
+    funnel = FeatureFunnel(_cfg()).fit(split, ds)
+    out = capsys.readouterr().out
+    lines = [line for line in out.splitlines() if line.startswith("[02_features] ")]
+    assert len(lines) == len(STAGES)
+    for line, rep in zip(lines, funnel.reports_):
+        assert rep.stage in line
+        assert f"{rep.n_in} -> {rep.n_out}" in line
