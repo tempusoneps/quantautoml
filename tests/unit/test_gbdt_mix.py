@@ -1,4 +1,4 @@
-"""Unit tests for FeaturesConfig(mode='gbdt_mix'), GBDTImportanceMixFilter, and FeatureFunnel."""
+"""Unit tests for FeaturesConfig, F8 GBDTImportanceMixFilter, and unified FeatureFunnel."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from quantautoml.common.types import (
 )
 from quantautoml.features.base import FitContext
 from quantautoml.features.funnel import FeatureFunnel
-from quantautoml.features.gbdt_mix import GBDTImportanceMixFilter
+from quantautoml.features.funnel_8 import GBDTImportanceMixFilter
 
 
 def _synthetic_data(
@@ -111,17 +111,26 @@ def _make_split_and_dataset(
 # --- Config validation tests ---
 
 
-def test_features_config_defaults_and_gbdt_mix_optional_horizons() -> None:
+def _base_cfg(**overrides) -> FeaturesConfig:
+    params = dict(
+        ic_horizons={1: "fwd_1"},
+        target_horizon=1,
+        gbdt_mix_n_estimators=30,
+        gbdt_mix_device="cpu",
+    )
+    params.update(overrides)
+    return FeaturesConfig(**params)
+
+
+def test_features_config_defaults_and_funnel_8_only() -> None:
     cfg_funnel = FeaturesConfig(ic_horizons={1: "fwd_1"}, target_horizon=1)
     assert cfg_funnel.mode == "funnel_8"
+    assert cfg_funnel.max_features == 30
+    assert cfg_funnel.regime_max_features == 20
+    assert cfg_funnel.regime_f3_top_k is None
+    assert cfg_funnel.gbdt_mix_models == ["xgboost", "catboost", "lightgbm"]
     assert cfg_funnel.gbdt_mix_strategy == "union"
-    assert cfg_funnel.gbdt_mix_top_k_per_model == 30
-
-    # gbdt_mix should not require ic_horizons or target_horizon
-    cfg_mix = FeaturesConfig(mode="gbdt_mix")
-    assert cfg_mix.mode == "gbdt_mix"
-    assert cfg_mix.gbdt_mix_models == ["xgboost", "catboost", "lightgbm"]
-    assert cfg_mix.gbdt_mix_strategy == "union"
+    assert cfg_funnel.gbdt_mix_top_k_per_model == 100
 
 
 def test_features_config_validation_errors() -> None:
@@ -129,13 +138,19 @@ def test_features_config_validation_errors() -> None:
         FeaturesConfig(mode="funnel_8")  # missing ic_horizons & target_horizon
 
     with pytest.raises(ValidationError):
-        FeaturesConfig(mode="gbdt_mix", gbdt_mix_models=[])
+        FeaturesConfig(mode="gbdt_mix", ic_horizons={1: "fwd_1"}, target_horizon=1)  # type: ignore[arg-type]
 
     with pytest.raises(ValidationError):
-        FeaturesConfig(mode="gbdt_mix", gbdt_mix_models=["random_forest"])
+        FeaturesConfig(ic_horizons={1: "fwd_1"}, target_horizon=1, gbdt_mix_keep_f2=True)  # type: ignore[call-arg]
 
     with pytest.raises(ValidationError):
-        FeaturesConfig(mode="gbdt_mix", gbdt_mix_strategy="invalid")  # type: ignore[arg-type]
+        _base_cfg(gbdt_mix_models=[])
+
+    with pytest.raises(ValidationError):
+        _base_cfg(gbdt_mix_models=["random_forest"])
+
+    with pytest.raises(ValidationError):
+        _base_cfg(gbdt_mix_strategy="invalid")
 
 
 # --- GBDTImportanceMixFilter tests ---
@@ -144,12 +159,10 @@ def test_features_config_validation_errors() -> None:
 @pytest.mark.parametrize("multiclass", [False, True])
 def test_gbdt_mix_recovers_signal_features_union(multiclass: bool) -> None:
     X, y, names = _synthetic_data(n=350, p=15, multiclass=multiclass, seed=1)
-    cfg = FeaturesConfig(
-        mode="gbdt_mix",
+    cfg = _base_cfg(
         gbdt_mix_top_k_per_model=5,
         gbdt_mix_strategy="union",
         gbdt_mix_n_estimators=40,
-        gbdt_mix_device="cpu",
     )
     task = TaskType.MULTICLASS_CLASSIFICATION if multiclass else TaskType.BINARY_CLASSIFICATION
     ctx = FitContext(
@@ -159,12 +172,14 @@ def test_gbdt_mix_recovers_signal_features_union(multiclass: bool) -> None:
         n_classes=5 if multiclass else 2,
     )
     filt = GBDTImportanceMixFilter(cfg).fit(X, y, ctx)
+    assert filt.name == "f4_gbdt_mix"
     assert {"f0", "f1", "f2"}.issubset(set(filt.output_names_))
     assert 5 <= len(filt.output_names_) <= 15
     Xt = filt.transform(X)
     assert Xt.dtype == np.float32
     assert Xt.shape == (X.shape[0], len(filt.output_names_))
     assert filt.report_ is not None
+    assert filt.report_.stage == "f4_gbdt_mix"
     assert filt.report_.n_in == 15
     assert filt.report_.n_out == len(filt.output_names_)
 
@@ -174,39 +189,33 @@ def test_gbdt_mix_strategies_rrf_vote_and_max_features_cap() -> None:
     ctx = FitContext(feature_names=names, labels_aux={}, task_type=TaskType.BINARY_CLASSIFICATION)
 
     # union with max_features cap
-    cfg_cap = FeaturesConfig(
-        mode="gbdt_mix",
+    cfg_cap = _base_cfg(
         gbdt_mix_top_k_per_model=8,
         gbdt_mix_strategy="union",
         gbdt_mix_max_features=6,
         gbdt_mix_n_estimators=40,
-        gbdt_mix_device="cpu",
     )
     f_cap = GBDTImportanceMixFilter(cfg_cap).fit(X, y, ctx)
     assert len(f_cap.output_names_) == 6
     assert {"f0", "f1", "f2"}.issubset(set(f_cap.output_names_))
 
     # rrf
-    cfg_rrf = FeaturesConfig(
-        mode="gbdt_mix",
+    cfg_rrf = _base_cfg(
         gbdt_mix_top_k_per_model=8,
         gbdt_mix_strategy="rrf",
         gbdt_mix_max_features=5,
         gbdt_mix_n_estimators=40,
-        gbdt_mix_device="cpu",
     )
     f_rrf = GBDTImportanceMixFilter(cfg_rrf).fit(X, y, ctx)
     assert len(f_rrf.output_names_) == 5
     assert {"f0", "f1", "f2"}.issubset(set(f_rrf.output_names_))
 
     # vote (min_votes=2)
-    cfg_vote = FeaturesConfig(
-        mode="gbdt_mix",
+    cfg_vote = _base_cfg(
         gbdt_mix_top_k_per_model=6,
         gbdt_mix_strategy="vote",
         gbdt_mix_min_votes=2,
         gbdt_mix_n_estimators=40,
-        gbdt_mix_device="cpu",
     )
     f_vote = GBDTImportanceMixFilter(cfg_vote).fit(X, y, ctx)
     assert {"f0", "f1", "f2"}.issubset(set(f_vote.output_names_))
@@ -217,12 +226,10 @@ def test_gbdt_mix_strategies_rrf_vote_and_max_features_cap() -> None:
 def test_gbdt_mix_temporal_folds_and_determinism() -> None:
     X, y, names = _synthetic_data(n=360, p=12, multiclass=False, seed=3)
     ctx = FitContext(feature_names=names, labels_aux={}, task_type=TaskType.BINARY_CLASSIFICATION)
-    cfg = FeaturesConfig(
-        mode="gbdt_mix",
+    cfg = _base_cfg(
         gbdt_mix_top_k_per_model=5,
         gbdt_mix_n_folds=3,
         gbdt_mix_n_estimators=30,
-        gbdt_mix_device="cpu",
         gbdt_mix_random_state=42,
     )
     f1 = GBDTImportanceMixFilter(cfg).fit(X, y, ctx)
@@ -234,25 +241,109 @@ def test_gbdt_mix_temporal_folds_and_determinism() -> None:
 # --- FeatureFunnel integration & zero-leakage tests ---
 
 
-@pytest.mark.parametrize("keep_f2", [True, False])
-def test_feature_funnel_gbdt_mix_mode_and_preprocessor_spec(
-    keep_f2: bool, tmp_path: Path
-) -> None:
-    split, dataset = _make_split_and_dataset(n_train=260, n_val=60, p=14, multiclass=False)
-    cfg = FeaturesConfig(
-        mode="gbdt_mix",
-        gbdt_mix_top_k_per_model=5,
-        gbdt_mix_keep_f2=keep_f2,
-        gbdt_mix_n_estimators=30,
-        gbdt_mix_device="cpu",
+def _make_funnel_split_and_dataset(
+    n_train: int = 400, n_val: int = 80, p: int = 12, *, seed: int = 7
+) -> tuple[SplitResult, Dataset]:
+    rng = np.random.default_rng(seed)
+    n = n_train + n_val
+    X = rng.standard_normal((n, p)).astype(np.float32)
+    ret1 = (0.4 * X[:, 0] - 0.35 * X[:, 1] + 0.3 * X[:, 2] + rng.standard_normal(n)).astype(
+        np.float32
+    )
+    y = (ret1 > 0.0).astype(np.int32)
+    names = tuple(f"f{i}" for i in range(p))
+    ts = np.datetime64("2024-01-01T00:00:00", "us") + np.arange(n).astype("timedelta64[m]")
+    idx = np.arange(n, dtype=np.int64)
+    labels_all = {"fwd_1": ret1}
+    train = Segment(
+        X=X[:n_train],
+        y=y[:n_train],
+        labels_aux={"fwd_1": ret1[:n_train]},
+        timestamps=ts[:n_train],
+        index=idx[:n_train],
+    )
+    val = Segment(
+        X=X[n_train:],
+        y=y[n_train:],
+        labels_aux={"fwd_1": ret1[n_train:]},
+        timestamps=ts[n_train:],
+        index=idx[n_train:],
+    )
+    oos = Segment(
+        X=X[n_train:].copy(),
+        y=y[n_train:].copy(),
+        labels_aux={"fwd_1": ret1[n_train:].copy()},
+        timestamps=ts[n_train:] + np.timedelta64(10_000, "m"),
+        index=idx[n_train:] + 10_000,
+    )
+    dataset = Dataset(
+        X=X,
+        y=y,
+        labels_aux=labels_all,
+        timestamps=ts,
+        feature_names=names,
+        selected_label="target",
+        task_type=TaskType.BINARY_CLASSIFICATION,
+        classes_=np.array([0, 1], dtype=np.int32),
+        report=IngestionReport(
+            n_feature_rows=n,
+            n_label_rows=n,
+            n_joined_rows=n,
+            n_unmatched_dropped=0,
+            n_trailing_label_nan_dropped=0,
+            source_timezone="UTC",
+            naive_utc_assumed=False,
+            n_features=p,
+            n_nan=0,
+            n_inf=0,
+            t_min=str(ts[0]),
+            t_max=str(ts[-1]),
+            label_nan_counts={},
+            max_trailing_nan=0,
+            horizon_h=1,
+        ),
+    )
+    split = SplitResult(
+        mode=SplitMode.OOF_ASSISTED,
+        train=train,
+        val=val,
+        oos=oos,
+        cal_a=None,
+        cal_b=None,
+        oof_folds=None,
+        report=SplitReport(
+            mode=SplitMode.OOF_ASSISTED,
+            n_rows=n,
+            horizon_h=1,
+            segments=(),
+            oof_fold_sizes=None,
+            warnings=(),
+        ),
+    )
+    return split, dataset
+
+
+def test_feature_funnel_f8_gbdt_mix_and_preprocessor_spec(tmp_path: Path) -> None:
+    split, dataset = _make_funnel_split_and_dataset(n_train=400, n_val=60, p=12)
+    cfg = _base_cfg(
+        rolling_window=40,
+        icir_min=0.2,
+        max_features=8,
+        gbdt_mix_top_k_per_model=3,
+        gbdt_mix_n_estimators=25,
     )
     funnel = FeatureFunnel(cfg).fit(split, dataset)
     stage_names = [r.stage for r in funnel.reports_]
-    if keep_f2:
-        assert stage_names == ["f1_triage", "f2a_variance", "f2b_stationarity", "gbdt_mix"]
-    else:
-        assert stage_names == ["f1_triage", "gbdt_mix"]
-
+    assert stage_names == [
+        "f1_triage",
+        "f2_stationarity",
+        "f3_ic_stability",
+        "f4_gbdt_mix",
+        "f5_collinearity",
+        "f6_clustering",
+        "f7_regime_synergy",
+        "f8_jmi",
+    ]
     assert {"f0", "f1", "f2"}.issubset(set(funnel.selected_features_))
     spec = funnel.preprocessor_spec()
     assert spec.output_names == funnel.selected_features_
@@ -260,7 +351,6 @@ def test_feature_funnel_gbdt_mix_mode_and_preprocessor_spec(
     assert val_t.X.shape == (split.val.X.shape[0], len(funnel.selected_features_))
     assert val_t.X.dtype == np.float32
 
-    # Verify ONNX preprocessor export matches Python funnel.transform within 1e-4
     import onnxruntime as ort
     from quantautoml.packaging.preprocessor import build_preprocessor_onnx
 
@@ -272,28 +362,26 @@ def test_feature_funnel_gbdt_mix_mode_and_preprocessor_spec(
     assert np.max(np.abs(val_t.X - out_onnx)) < 1e-4
 
 
-def test_feature_funnel_gbdt_mix_zero_leakage() -> None:
-    split, dataset = _make_split_and_dataset(n_train=260, n_val=60, p=12, multiclass=False)
-    cfg = FeaturesConfig(
-        mode="gbdt_mix",
-        gbdt_mix_top_k_per_model=4,
-        gbdt_mix_keep_f2=False,
-        gbdt_mix_n_estimators=30,
-        gbdt_mix_device="cpu",
+def test_feature_funnel_f8_gbdt_mix_zero_leakage() -> None:
+    split, dataset = _make_funnel_split_and_dataset(n_train=400, n_val=60, p=12)
+    cfg = _base_cfg(
+        rolling_window=40,
+        icir_min=0.2,
+        max_features=8,
+        gbdt_mix_top_k_per_model=3,
+        gbdt_mix_n_estimators=25,
     )
     f1 = FeatureFunnel(cfg).fit(split, dataset)
 
-    # Mutate val & oos arbitrarily; selected features must be identical
     split.val.X[:] = 999.0
     split.oos.X[:] = -999.0
     f2 = FeatureFunnel(cfg).fit(split, dataset)
     assert f1.selected_features_ == f2.selected_features_
 
-    # Overlapping index must raise DataLeakageError
     bad_val = Segment(
         X=split.val.X,
         y=split.val.y,
-        labels_aux={},
+        labels_aux=split.val.labels_aux,
         timestamps=split.val.timestamps,
         index=split.train.index[: len(split.val.X)],
     )

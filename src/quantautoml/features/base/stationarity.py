@@ -1,4 +1,4 @@
-"""F2b: Train-only stationarity filter (lag-1 autocorrelation + temporal mean drift)."""
+"""F2: Train-only stationarity filter (lag-1 autocorrelation + temporal mean drift)."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ class StationarityFilter(BaseFeatureFilter):
     Setting ``cfg.max_temporal_drift = None`` disables the filter (keeps all columns).
     """
 
-    name: ClassVar[str] = "f2b_stationarity"
+    name: ClassVar[str] = "f2_stationarity"
 
     def __init__(self, cfg: FeaturesConfig) -> None:
         super().__init__()

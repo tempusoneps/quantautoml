@@ -1,4 +1,4 @@
-"""GBDT 3-model importance mix feature selector (Train-only, leakage-free)."""
+"""F4: GBDT 3-model importance mix feature selector (Train-only, leakage-free)."""
 
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ def _fit_model_importances(
         clf.fit(X, y)
         raw = np.asarray(clf.get_feature_importance(), dtype=np.float64)
     else:
-        raise InvalidDataError(f"gbdt_mix: unsupported model '{model_name}'")
+        raise InvalidDataError(f"f4_gbdt_mix: unsupported model '{model_name}'")
 
     if raw.shape != (p,):
         raw = np.resize(raw, p).astype(np.float64)
@@ -106,7 +106,7 @@ def _fit_model_importances(
 
 
 class GBDTImportanceMixFilter(BaseFeatureFilter):
-    """Select features by mixing top-K importances across XGBoost, CatBoost and LightGBM.
+    """F4: Select features by mixing top-K importances across XGBoost, CatBoost and LightGBM.
 
     Fits lightweight regularized GBDT models strictly on ``Train`` (optionally averaged
     across ``gbdt_mix_n_folds`` chronological blocks), extracts each model's top
@@ -114,7 +114,7 @@ class GBDTImportanceMixFilter(BaseFeatureFilter):
     ``gbdt_mix_strategy`` (``"union"``, ``"rrf"``, or ``"vote"``).
     """
 
-    name: ClassVar[str] = "gbdt_mix"
+    name: ClassVar[str] = "f4_gbdt_mix"
 
     def __init__(self, cfg: FeaturesConfig) -> None:
         super().__init__()
@@ -233,7 +233,7 @@ class GBDTImportanceMixFilter(BaseFeatureFilter):
 
         selected_set = set(selected)
         dropped = {
-            names[j]: f"outside gbdt_mix ({strategy}, votes={int(votes[j])}/{len(models)})"
+            names[j]: f"outside f4_gbdt_mix ({strategy}, votes={int(votes[j])}/{len(models)})"
             for j in range(p)
             if j not in selected_set
         }

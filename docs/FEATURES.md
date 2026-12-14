@@ -1,6 +1,6 @@
 # Feature Funnel Specification & Policies: Quant AutoML Pipeline
 
-Tài liệu này cung cấp đặc tả kỹ thuật chi tiết cho phễu lọc tính năng thông minh 7 tầng (**Feature Funnel: F1 $\to$ F2 $\to$ F3+7 $\to$ F4 $\to$ F5 $\to$ F6 $\to$ F8**), bao gồm các công thức toán học, ngưỡng lọc, cơ chế kiểm soát rò rỉ dữ liệu và chính sách xử lý đặc thù cho từng loại đặc trưng (Continuous, Boolean, Categorical).
+Tài liệu này cung cấp đặc tả kỹ thuật chi tiết cho phễu lọc tính năng thông minh 8 tầng (**Feature Funnel: F1 $\to$ F2 $\to$ F3 $\to$ F4 $\to$ F5 $\to$ F6 $\to$ F7 $\to$ F8**), bao gồm các công thức toán học, ngưỡng lọc, cơ chế kiểm soát rò rỉ dữ liệu và chính sách xử lý đặc thù cho từng loại đặc trưng (Continuous, Boolean, Categorical).
 
 ---
 
@@ -14,18 +14,19 @@ Phễu thanh lọc tính năng được thiết kế theo nguyên tắc **Single
 ```mermaid
 flowchart TD
     Raw["Tập đặc trưng đầu vào (float32)\n[Continuous, Bool, Categorical]"] --> F1["F1: NaN/Inf Triage & MI Score\n(Hard Gate NaN > 60%, Discrete-aware MI)"]
-    F1 --> F2["F2: Multi-Metric Variance Filter\n(CV, Unique Ratio, Peak Rolling Var w=63)"]
-    F2 --> F3["F3+7: IC Stability, FDR Gate & Term Structure\n(Rolling ICIR > 0.3, BH-FDR <= 0.05, Horizons {1,5,10,21})"]
-    F3 --> F4["F4: Fast Nonlinear Collinearity\n(Fast dCor > 0.85 AVL O(N log N))"]
-    F4 --> F5["F5: IC-Behavior Hierarchical Clustering\n(Distance: 1 - |corr(IC_i, IC_j)|, Max-MI)"]
-    F5 --> F6["F6: Regime-Aware MI & Synergy\n(Bull/Bear/Sideways MI, Synergistic Pairs)"]
-    F6 --> F8["F8: Joint Mutual Information (JMI)\n(Golden Set selection <= max_features)"]
+    F1 --> F2["F2: Stationarity Filter\n(AND gate: lag1_autocorr > 0.995 AND temporal_drift > 1.5)"]
+    F2 --> F3["F3: IC Stability, FDR Gate, Term Structure & Barrier-Regime\n(Rolling ICIR > 0.3, BH-FDR <= 0.05, Horizons {1,5,10,21})"]
+    F3 --> F4["F4: GBDT Importance Mix\n(XGBoost + CatBoost + LightGBM top-100 union)"]
+    F4 --> F5["F5: Fast Nonlinear Collinearity\n(Fast dCor AVL O(N log N))"]
+    F5 --> F6["F6: IC-Behavior Hierarchical Clustering\n(Distance: 1 - |corr(IC_i, IC_j)|, Max-MI)"]
+    F6 --> F7["F7: Regime-Aware MI & Synergy\n(Bull/Bear/Sideways MI, Synergistic Pairs)"]
+    F7 --> F8["F8: Joint Mutual Information (JMI)\n(Chốt tập đa dạng <= max_features, mặc định 30)"]
     F8 --> Final["Tập đặc trưng tinh tuyển (Golden Features)\nĐầu vào cho Model Tournament (Phase 3)"]
 ```
 
 ---
 
-## 2. Đặc Tả Chi Tiết 7 Tầng Lọc Tính Năng
+## 2. Đặc Tả Chi Tiết 8 Tầng Lọc Tính Năng
 
 ### 2.1. Tầng F1: NaN/Inf Triage & MI Score (`triage.py`)
 - **Mục tiêu:** Dọn dẹp dữ liệu bất thường ($\pm\text{Inf}$), loại bỏ đặc trưng rác thiếu hụt trầm trọng, phân loại cơ chế thiếu hụt (MCAR/MAR/MNAR) và chấm điểm chất lượng ban đầu.
@@ -56,7 +57,7 @@ flowchart TD
 
 ---
 
-### 2.3. Tầng F3+7: IC Stability, FDR Gate & Term Structure (`ic_stability.py`)
+### 2.3. Tầng F3: IC Stability, FDR Gate & Term Structure (`ic_stability.py`)
 - **Mục tiêu:** Đảm bảo khả năng dự báo bền vững theo thời gian, kiểm soát đa giả thuyết (FDR) an toàn trước tự tương quan chuỗi, và kiểm tra tính đơn điệu suy giảm của cấu trúc kỳ hạn.
 - **Quy tắc & Ngưỡng:**
   1. **ICIR trên Target Horizon:** $\text{ICIR}(h_{\text{target}}) = \frac{\text{Mean}(\text{Rolling\_IC})}{\text{Std}(\text{Rolling\_IC})} > \text{icir\_min}$ ($0.30$) với cửa sổ cuộn không chồng lấn $w=63$. Dấu của IC phải đồng nhất qua các kỳ hạn.
@@ -99,13 +100,21 @@ flowchart TD
 
 ---
 
-### 2.7. Tầng F8: Joint Mutual Information Selector (`jmi.py`)
-- **Mục tiêu:** Chọn lọc tập đặc trưng tối ưu cuối cùng (Golden Feature Set) tối đa hóa lượng thông tin bổ sung và phạt trùng lặp.
+### 2.7. Tầng F7: Joint Mutual Information Selector (`jmi.py`)
+- **Mục tiêu:** Chọn lọc tập ứng viên đa dạng, giàu thông tin bổ sung và ít trùng lặp trước khi chuyển sang tầng chấm điểm GBDT cuối cùng.
 - **Thuật toán JMI:**
   - Bước 1: Chọn feature đầu tiên có $\text{MI}(X, Y)$ cao nhất.
   - Bước $k$: Chọn feature $f \notin S$ tối đa hóa:
     $$J(f) = \sum_{s \in S} I(f, s; Y)$$
-  - Dừng lại khi số lượng đạt $\min(\text{max\_features}, n_{\text{features}})$ (mặc định $\text{max\_features} = 30$).
+  - Dừng lại khi số lượng đạt $\min(\text{max\_features}, n_{\text{features}})$ (mặc định $\text{max\_features} = 150$, hỗ trợ hạn mức `regime_max_features = 30`).
+
+---
+
+### 2.8. Tầng F8: GBDT Importance Mix (`gbdt_mix.py`)
+- **Mục tiêu:** Chốt tập đặc trưng tinh tuyển cuối cùng (**Golden Feature Set**) dựa trên mức độ đóng góp thực chiến (gain importance) của bộ ba mô hình GBDT (`xgboost`, `catboost`, `lightgbm`) huấn luyện hoàn toàn trên tập `Train`.
+- **Quy tắc & Chiến lược gộp:**
+  - Huấn luyện mỗi mô hình nhẹ trên `Train` (hoặc trung bình qua `gbdt_mix_n_folds` khối thời gian), lấy `gbdt_mix_top_k_per_model` (mặc định `20`) đặc trưng có importance cao nhất từ mỗi mô hình.
+  - Gộp theo chiến lược `gbdt_mix_strategy`: `"union"` (mặc định — hợp top-K của 3 mô hình, thường cho ~40–55 đặc trưng), `"rrf"` (Reciprocal Rank Fusion), hoặc `"vote"` (đồng thuận tối thiểu `gbdt_mix_min_votes` mô hình).
 
 ---
 

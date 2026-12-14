@@ -38,17 +38,16 @@ horizon_h = 52
 static_ratios = [65, 10, 5, 10, 10]
 
 [features]
-# Leakage-free feature selection: "funnel_8" (F1 -> F8) or "gbdt_mix" (top-K mix of 3 GBDTs)
+# Leakage-free 8-stage feature selection funnel (F1 -> F8)
 mode = "funnel_8"
-#
 ic_horizons = { 1 = "fwd_ret_1", 5 = "fwd_ret_5", 10 = "fwd_ret_10", 21 = "fwd_ret_21" }
 target_horizon = 5
 price_col = "Close"
 icir_min = 0.30
 fdr_alpha = 0.05
 rolling_window = 63
-dcor_threshold = 0.85
-cluster_distance = 0.30
+dcor_threshold = 0.92
+cluster_distance = 0.18
 max_nan_ratio = 0.60
 min_unique_ratio = 0.0001
 min_cv = 1e-6
@@ -60,16 +59,15 @@ max_features = 30
 monotonic_tolerance = 0.05
 mi_floor = 0.0
 synergy_delta = 0.01
-regime_max_features = 8
+regime_max_features = 20
 regime_mi_ir_min = 0.5
-regime_f3_top_k = 60
-# 3-model GBDT importance mix options (active when mode = "gbdt_mix")
+# regime_f3_top_k = 60  # optional cap on F3 barrier-regime rescue (None = uncapped)
+# F4: 3-model GBDT importance mix (before F5 collinearity -> F8 JMI)
 gbdt_mix_models = ["xgboost", "catboost", "lightgbm"]
-gbdt_mix_top_k_per_model = 30
+gbdt_mix_top_k_per_model = 100
 gbdt_mix_strategy = "union"  # "union" | "rrf" | "vote"
 gbdt_mix_min_votes = 2
-# gbdt_mix_max_features = 45  # optional cap after mix (None = uncapped for union/vote)
-gbdt_mix_keep_f2 = true
+# gbdt_mix_max_features = 50  # optional cap after mix (None = uncapped for union/vote)
 gbdt_mix_n_folds = 1
 gbdt_mix_n_estimators = 150
 gbdt_mix_max_depth = 5

@@ -1,4 +1,4 @@
-"""F5: IC-behavior hierarchical clustering with a Max-MI representative per cluster."""
+"""F6: IC-behavior hierarchical clustering with a Max-MI representative per cluster."""
 
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ class ICBehaviorClusterFilter(BaseFeatureFilter):
         FeatureSelectionError: the distance matrix is not finite (defensive).
     """
 
-    name: ClassVar[str] = "f5_clustering"
+    name: ClassVar[str] = "f6_clustering"
 
     def __init__(self, cfg: FeaturesConfig) -> None:
         super().__init__()

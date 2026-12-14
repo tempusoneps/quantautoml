@@ -4,7 +4,7 @@
 
 ## 1. Tổng quan & Phạm vi (Overview & Scope)
 
-Giai đoạn 2 (`02_features`) triển khai **Phễu lọc đặc trưng 8 tầng tuần tự** (`FeatureFunnel`: `F1 -> F2a -> F2b -> F3+7 -> F4 -> F5 -> F6 -> F8`) nhằm loại bỏ nhiễu, đặc trưng không dừng, tín hiệu giả (data snooping), đa cộng tuyến phi tuyến và đặc trưng dư thừa trước khi huấn luyện mô hình GBDT ở Giai đoạn 3.
+Giai đoạn 2 (`02_features`) triển khai **Phễu lọc đặc trưng 8 tầng tuần tự** (`FeatureFunnel`: `F1 -> F2 -> F3 -> F4 -> F5 -> F6 -> F7 -> F8`, tạm gỡ `MultiMetricVarianceFilter` khỏi phễu nhưng giữ nguyên `variance.py`) nhằm loại bỏ nhiễu, đặc trưng không dừng, tín hiệu giả (data snooping), đa cộng tuyến phi tuyến và đặc trưng dư thừa trước khi huấn luyện mô hình GBDT ở Giai đoạn 3.
 
 Nguyên tắc thiết kế cốt lõi:
 - **Zero Look-Ahead Leakage (`RULE-1`):** Toàn bộ 8 bộ lọc chỉ được phép gọi `fit()` duy nhất trên tập **`split.train`** (dữ liệu `X`, `y`, `labels_aux`, `index`). Các tập `Cal-A`, `Cal-B`, `Val`, `OOS` chỉ được gọi `transform()` bằng trạng thái đã cố định từ `Train`.
@@ -18,13 +18,13 @@ Nguyên tắc thiết kế cốt lõi:
 ```mermaid
 flowchart TD
     In["SplitResult (split.train) + Dataset metadata\nKiểm tra _check_train_index(split)"] --> F1["F1: NaNInfTriage (f1_triage)\n±Inf->NaN, lọc nan_ratio, phân loại MCAR/MAR/MNAR,\nthêm cột is_nan_* & one-sided bool_fill"]
-    F1 --> F2a["F2a: MultiMetricVarianceFilter (f2a_variance)\nLọc hằng số, top_freq_ratio, unique_ratio, |CV|, peak_var_ratio"]
-    F2a --> F2b["F2b: StationarityFilter (f2b_stationarity)\nCổng AND: lag1_autocorr > max_lag1_autocorr\nAND temporal_drift > max_temporal_drift"]
-    F2b --> F3["F3+7: ICStabilityFilter (f3_ic_stability)\nRolling Rank IC đa kỳ hạn, |ICIR|, đồng nhất dấu,\nBH-FDR (<= 0.05) & suy giảm đơn điệu từ target_horizon"]
-    F3 --> F4["F4: FastNonlinearCollinearityFilter (f4_collinearity)\nKhử trùng lặp tham lam theo |Rank IC| giảm dần\nbằng Distance Correlation O(N log N) (AVL)"]
-    F4 --> F5["F5: ICBehaviorClusterFilter (f5_clustering)\nPhân cụm phân cấp (average linkage) theo hành vi Rolling IC\nChọn 1 đại diện Max-MI mỗi cụm"]
-    F5 --> F6["F6: RegimeSynergyFilter (f6_regime_synergy)\nPhân chế độ nhân quả Bull/Bear/Sideways (h=1)\nGiữ nếu qua ngưỡng MI hiệu chỉnh chi2 HOẶC thuộc cặp Synergy"]
-    F6 --> F8["F8: JMIFeatureSelector (f8_jmi)\nChọn tham lam tối đa max_features theo\nJoint Mutual Information (10 quantile bins)"]
+    F1 --> F2["F2: StationarityFilter (f2_stationarity)\nCổng AND: lag1_autocorr > max_lag1_autocorr\nAND temporal_drift > max_temporal_drift"]
+    F2 --> F3["F3: ICStabilityFilter (f3_ic_stability)\nRolling Rank IC đa kỳ hạn, |ICIR|, đồng nhất dấu,\nBH-FDR (<= 0.05), suy giảm đơn điệu & Barrier-Regime"]
+    F3 --> F4["F4: GBDTImportanceMixFilter (f4_gbdt_mix)\nMix top-K gain importance từ XGBoost/CatBoost/LightGBM\n(mặc định top-100/model, union)"]
+    F4 --> F5["F5: FastNonlinearCollinearityFilter (f5_collinearity)\nKhử trùng lặp tham lam theo |Rank IC| giảm dần\nbằng Distance Correlation O(N log N) (AVL)"]
+    F5 --> F6["F6: ICBehaviorClusterFilter (f6_clustering)\nPhân cụm phân cấp (average linkage) theo hành vi Rolling IC\nChọn 1 đại diện Max-MI mỗi cụm"]
+    F6 --> F7["F7: RegimeSynergyFilter (f7_regime_synergy)\nPhân chế độ nhân quả Bull/Bear/Sideways (h=1)\nGiữ nếu qua ngưỡng MI hiệu chỉnh chi2 HOẶC thuộc cặp Synergy"]
+    F7 --> F8["F8: JMIFeatureSelector (f8_jmi)\nChọn tham lam tối đa max_features (mặc định 30) theo\nJoint Mutual Information (10 quantile bins)"]
 
     F8 --> Spec["FeatureFunnel.preprocessor_spec()\n-> PreprocessorSpec (cho Phase 5 ONNX)"]
     F8 --> Trans["FeatureFunnel.transform(seg)\nÁp dụng lên Train / Cal-A / Cal-B / Val / OOS"]
@@ -56,11 +56,14 @@ Section `[features]` được định nghĩa bởi `FeaturesConfig(_Strict)` tro
 | `icir_min` | `float` | `0.30` | Ngưỡng tối thiểu cho `|ICIR(target_horizon)|` ở **F3+7**. |
 | `fdr_alpha` | `float` | `0.05` | `(0.0, 0.05]`. Mức kiểm soát FDR Benjamini-Hochberg ở **F3+7**. |
 | `monotonic_tolerance` | `float` | `0.05` | `>= 0.0`. Dung sai cho phép khi kiểm tra suy giảm đơn điệu `|ICIR|` qua các kỳ hạn ở **F3+7**. |
-| `dcor_threshold` | `float` | `0.85` | `(0.0, 1.0]`. Ngưỡng Distance Correlation tối đa giữa hai đặc trưng ở **F4**. |
-| `cluster_distance` | `float` | `0.30` | `(0.0, 1.0)`. Ngưỡng khoảng cách cắt cây phân cụm ở **F5**. |
-| `mi_floor` | `float` | `0.0` | `>= 0.0`. Ngưỡng sàn hiệu ứng bổ sung trên MI hiệu chỉnh $\chi^2$ ở **F6**. |
-| `synergy_delta` | `float` | `0.01` | `>= 0.0`. Ngưỡng lợi ích tương tác (nats) sau hiệu chỉnh $\chi^2$ để bảo vệ cặp Synergy ở **F6**. |
+| `dcor_threshold` | `float` | `0.85` | `(0.0, 1.0]`. Ngưỡng Distance Correlation tối đa giữa hai đặc trưng ở **F5**. |
+| `cluster_distance` | `float` | `0.30` | `(0.0, 1.0)`. Ngưỡng khoảng cách cắt cây phân cụm ở **F6**. |
+| `mi_floor` | `float` | `0.0` | `>= 0.0`. Ngưỡng sàn hiệu ứng bổ sung trên MI hiệu chỉnh $\chi^2$ ở **F7**. |
+| `synergy_delta` | `float` | `0.01` | `>= 0.0`. Ngưỡng lợi ích tương tác (nats) sau hiệu chỉnh $\chi^2$ để bảo vệ cặp Synergy ở **F7**. |
 | `max_features` | `int` | `30` | `>= 1`. Số đặc trưng tối đa giữ lại ở **F8 (JMI)**. |
+| `gbdt_mix_models` | `list[str]` | `["xgboost", "catboost", "lightgbm"]` | Danh sách mô hình GBDT chạy ở **F4 (GBDT Mix)**. |
+| `gbdt_mix_top_k_per_model` | `int` | `100` | `>= 1`. Số feature top-K lấy từ mỗi mô hình ở **F4**. |
+| `gbdt_mix_strategy` | `str` | `"union"` | Chiến lược gộp ở **F4**: `"union"`, `"rrf"`, hoặc `"vote"`. |
 
 ---
 
@@ -108,7 +111,7 @@ Section `[features]` được định nghĩa bởi `FeaturesConfig(_Strict)` tro
   - `temporal_drift`: chia cột thành `cfg.stationarity_blocks` khối liên tiếp (`np.array_split`), tính $(\max_k \bar{x}_k - \min_k \bar{x}_k) / \sigma_{\text{train}}$.
 - **Cổng AND:** Chỉ loại bỏ khi **đồng thời** `lag1_autocorr > cfg.max_lag1_autocorr` **VÀ** `temporal_drift > cfg.max_temporal_drift` (loại các chuỗi mức giá/tích lũy không dừng như `prev_day_close`, `obv` nhưng giữ lại các bộ dao động biến thiên chậm bị chặn).
 
-#### Tầng 3+7 — `ICStabilityFilter` (`f3_ic_stability`, `ic_stability.py`)
+#### Tầng 3 — `ICStabilityFilter` (`f3_ic_stability`, `ic_stability.py`)
 - Yêu cầu `n >= 2 * cfg.rolling_window` và mọi cột trong `cfg.ic_horizons` phải tồn tại trong `ctx.labels_aux` với đúng độ dài `n` (`y` không được dùng ở tầng này).
 - Với mỗi kỳ hạn $h \in \text{sorted}(\text{ic\_horizons})$, tính chuỗi Rolling Rank IC không chồng lấn bằng `calc_rolling_ic_matrix(X, labels[h], rolling_window)`, suy ra `mean_ic[h]` và `ICIR[h] = calc_icir(series)`.
 - Tại `target_horizon`, tính p-value kiểm định t 1 mẫu hai phía trên chuỗi Rolling Rank IC không chồng lấn (`_rolling_ic_pvalue`: `scipy.stats.ttest_1samp(valid, 0.0).pvalue`; chuỗi suy biến hoặc `std <= 1e-12` nhận `p = 1.0`).
@@ -146,12 +149,17 @@ Section `[features]` được định nghĩa bởi `FeaturesConfig(_Strict)` tro
   $$I(X_i, X_j; Y) - I(X_i; Y) - I(X_j; Y) - \frac{\chi^2_{0.99}(\text{df}_{ij})}{2 N} > \text{synergy\_delta}, \quad \text{df}_{ij} = (B_i - 1)(B_j - 1)(C - 1)$$
 - Giữ đặc trưng nếu qua cổng Regime MI **HOẶC** nằm trong ít nhất một cặp Synergy.
 
-#### Tầng 8 — `JMIFeatureSelector` (`f8_jmi`, `jmi.py`)
+#### Tầng 7 — `JMIFeatureSelector` (`f7_jmi`, `jmi.py`)
 - Rời rạc hóa đặc trưng trên `y != -1` thành `_N_BINS = 10` quantile bins.
-- Chọn tham lam `k = min(cfg.max_features, p)` đặc trưng:
+- Chọn tham lam `k = min(cfg.max_features, p)` đặc trưng (mặc định `150`, kèm hạn mức `regime_max_features = 30`):
   - Đặc trưng đầu tiên tối đa hóa $I(f; Y)$ (hòa chọn cột trước).
   - Mỗi bước tiếp theo cập nhật điểm tích lũy $J(f) = \sum_{s \in S} I(f, s; Y)$ trên mã kết hợp `bin_f * n_bins_s + bin_s` (cập nhật gia tăng 1 lần tính MI mỗi ứng viên mỗi bước), chọn ứng viên lớn nhất theo `(-J(f), -I(f; Y), j)`.
 - `selected_order_` lưu thứ tự chọn tham lam; `output_names_` và `transform()` giữ đúng thứ tự cột gốc.
+
+#### Tầng 8 — `GBDTImportanceMixFilter` (`f8_gbdt_mix`, `gbdt_mix.py`)
+- Huấn luyện các mô hình GBDT nhẹ (`gbdt_mix_models`, mặc định XGBoost + CatBoost + LightGBM) duy nhất trên tập `Train` (hoặc trung bình qua `gbdt_mix_n_folds` khối thời gian).
+- Trích xuất gain importance đã chuẩn hóa, lấy top `min(gbdt_mix_top_k_per_model, p)` đặc trưng từ mỗi mô hình và gộp theo `gbdt_mix_strategy` (`"union"`, `"rrf"`, hoặc `"vote"`).
+- `output_names_` lưu thứ tự xếp hạng cuối cùng và `transform()` chỉ trích xuất đúng các cột đã chọn (`np.float32`).
 
 ---
 

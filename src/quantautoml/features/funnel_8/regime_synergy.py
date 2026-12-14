@@ -1,4 +1,4 @@
-"""F6: regime-aware mutual information and synergistic-pair protection."""
+"""F7: regime-aware mutual information and synergistic-pair protection."""
 
 from __future__ import annotations
 
@@ -120,7 +120,7 @@ class RegimeSynergyFilter(BaseFeatureFilter):
         InvalidDataError: negative thresholds, or a misaligned h=1 label column.
     """
 
-    name: ClassVar[str] = "f6_regime_synergy"
+    name: ClassVar[str] = "f7_regime_synergy"
 
     def __init__(
         self,

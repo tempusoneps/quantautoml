@@ -11,6 +11,7 @@ from quantautoml.features.funnel import FeatureFunnel
 from quantautoml.features.funnel_8 import (
     BarrierRegimeResult,
     FastNonlinearCollinearityFilter,
+    GBDTImportanceMixFilter,
     ICBehaviorClusterFilter,
     ICStabilityFilter,
     JMIFeatureSelector,
@@ -19,7 +20,6 @@ from quantautoml.features.funnel_8 import (
     label_regimes,
     score_barrier_regime_features,
 )
-from quantautoml.features.gbdt_mix import GBDTImportanceMixFilter
 
 __all__ = [
     "BarrierRegimeResult",

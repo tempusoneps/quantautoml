@@ -1,4 +1,4 @@
-"""F3+7: rolling Rank-IC stability, BH-FDR gate and IC term-structure monotonicity."""
+"""F3: rolling Rank-IC stability, BH-FDR gate and IC term-structure monotonicity."""
 
 from __future__ import annotations
 

@@ -29,9 +29,9 @@ def _ctx(names: tuple[str, ...]) -> FitContext:
     )
 
 
-def test_stage_name_is_f2b_stationarity() -> None:
+def test_stage_name_is_f2_stationarity() -> None:
     flt = StationarityFilter(_cfg())
-    assert flt.name == "f2b_stationarity"
+    assert flt.name == "f2_stationarity"
 
 
 def test_drops_random_walk_and_linear_trend_keeps_stationary_and_slow_oscillator() -> None:
@@ -56,7 +56,7 @@ def test_drops_random_walk_and_linear_trend_keeps_stationary_and_slow_oscillator
 
     assert flt.output_names_ == ("stationary", "slow_osc")
     assert flt.report_ is not None
-    assert flt.report_.stage == "f2b_stationarity"
+    assert flt.report_.stage == "f2_stationarity"
     assert flt.report_.n_in == 4
     assert flt.report_.n_out == 2
     assert set(flt.report_.dropped.keys()) == {"price_trend", "cum_index"}

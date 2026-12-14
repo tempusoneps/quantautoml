@@ -91,7 +91,7 @@ _ALLOWED_MODELS = {"lightgbm", "xgboost", "catboost"}
 
 
 class FeaturesConfig(_Strict):
-    mode: Literal["funnel_8", "gbdt_mix"] = "funnel_8"
+    mode: Literal["funnel_8"] = "funnel_8"
     ic_horizons: dict[int, str] = Field(default_factory=dict)
     target_horizon: int | None = None
     # Ingestion derives any ic_horizons column missing from the labels file as
@@ -114,18 +114,17 @@ class FeaturesConfig(_Strict):
     monotonic_tolerance: float = Field(default=0.05, ge=0.0)
     mi_floor: float = Field(default=0.0, ge=0.0)
     synergy_delta: float = Field(default=0.01, ge=0.0)
-    regime_max_features: int = Field(default=8, ge=0)
+    regime_max_features: int = Field(default=20, ge=0)
     regime_mi_ir_min: float = Field(default=0.5, ge=0.0)
-    regime_f3_top_k: int | None = Field(default=60, ge=0)
-    # 3-model GBDT importance mix (used when mode = "gbdt_mix")
+    regime_f3_top_k: int | None = Field(default=None, ge=0)
+    # F4: 3-model GBDT importance mix (before collinearity/clustering/regime/JMI)
     gbdt_mix_models: list[str] = Field(
         default_factory=lambda: ["xgboost", "catboost", "lightgbm"]
     )
-    gbdt_mix_top_k_per_model: int = Field(default=30, ge=1)
+    gbdt_mix_top_k_per_model: int = Field(default=100, ge=1)
     gbdt_mix_strategy: Literal["union", "rrf", "vote"] = "union"
     gbdt_mix_min_votes: int = Field(default=2, ge=1)
     gbdt_mix_max_features: int | None = Field(default=None, ge=1)
-    gbdt_mix_keep_f2: bool = True
     gbdt_mix_n_folds: int = Field(default=1, ge=1)
     gbdt_mix_n_estimators: int = Field(default=150, ge=10)
     gbdt_mix_max_depth: int = Field(default=5, ge=2, le=12)
@@ -146,14 +145,13 @@ class FeaturesConfig(_Strict):
 
     @model_validator(mode="after")
     def _validate_mode_requirements(self) -> Self:
-        if self.mode == "funnel_8":
-            if not self.ic_horizons or self.target_horizon is None:
-                raise ValueError(
-                    "features.ic_horizons and features.target_horizon are required when features.mode == 'funnel_8'"
-                )
-            if self.target_horizon not in self.ic_horizons:
-                raise ValueError("features.target_horizon must be a key of features.ic_horizons")
-        elif self.gbdt_mix_strategy == "vote" and self.gbdt_mix_min_votes > len(
+        if not self.ic_horizons or self.target_horizon is None:
+            raise ValueError(
+                "features.ic_horizons and features.target_horizon are required for funnel_8"
+            )
+        if self.target_horizon not in self.ic_horizons:
+            raise ValueError("features.target_horizon must be a key of features.ic_horizons")
+        if self.gbdt_mix_strategy == "vote" and self.gbdt_mix_min_votes > len(
             self.gbdt_mix_models
         ):
             raise ValueError(
