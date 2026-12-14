@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+import time
 from typing import Self
 
 import numpy as np
@@ -117,6 +118,7 @@ class FeatureFunnel:
                     stage=stage.name, n_in=0, n_out=0, dropped={}, notes=(SKIPPED_NOTE,)
                 )
                 reports.append(skipped)
+                print(f"[02_features] {stage.name}: 0 -> 0 (skipped)", flush=True)
                 continue
             ctx = FitContext(
                 feature_names=names,
@@ -127,10 +129,16 @@ class FeatureFunnel:
                 regime_only_features=tuple(n for n in names if n in regime_only),
                 regime_mi_scores={n: regime_mi[n] for n in names if n in regime_mi},
             )
+            t_stage = time.perf_counter()
             stage.fit(X, train.y, ctx)
             if stage.report_ is None:
                 raise FeatureSelectionError(f"FeatureFunnel: {stage.name} produced no report")
             X = stage.transform(X)
+            print(
+                f"[02_features] {stage.name}: {stage.report_.n_in} -> {stage.report_.n_out} "
+                f"({time.perf_counter() - t_stage:.2f}s)",
+                flush=True,
+            )
             # Columns a stage adds (only F1's is_nan_* indicators) are 0/1 flags.
             discrete |= set(stage.output_names_) - set(names)
             if isinstance(stage, ICStabilityFilter):
