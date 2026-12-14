@@ -47,6 +47,6 @@ testpaths = ["tests"]
 addopts = "-q"
 
 [tool.uv.sources]
-autofcholv = { git = "https://github.com/tempusoneps/autofcholv.git", rev = "7c4ecd992e0b6e4aa2ed03cea95380d0eed9a05f" }
+autofcholv = { git = "https://github.com/tempusoneps/autofcholv.git", branch = "main" }
 labelohlcv = { git = "https://github.com/tempusoneps/labelohlcv.git", rev = "a915f1a90fde4854ca86cfcd94c8413515a11756" }
 tempusonebt = { git = "https://github.com/tempusoneps/tempusonebt.git", rev = "ac16196cb83cbd7a23133304c20257b9497f238f" }
