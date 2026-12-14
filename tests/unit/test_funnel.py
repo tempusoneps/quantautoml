@@ -17,12 +17,12 @@ from quantautoml.features.base import BaseFeatureFilter, FitContext
 
 STAGES = (
     "f1_triage",
-    "f2a_variance",
-    "f2b_stationarity",
+    "f2_stationarity",
     "f3_ic_stability",
-    "f4_collinearity",
-    "f5_clustering",
-    "f6_regime_synergy",
+    "f4_gbdt_mix",
+    "f5_collinearity",
+    "f6_clustering",
+    "f7_regime_synergy",
     "f8_jmi",
 )
 H = 21
@@ -30,7 +30,9 @@ H = 21
 
 def _cfg() -> FeaturesConfig:
     return FeaturesConfig(
-        ic_horizons={1: "fwd_ret_1", 5: "fwd_ret_5", 21: "fwd_ret_21"}, target_horizon=1
+        ic_horizons={1: "fwd_ret_1", 5: "fwd_ret_5", 21: "fwd_ret_21"},
+        target_horizon=1,
+        gbdt_mix_n_estimators=20,
     )
 
 
@@ -181,8 +183,8 @@ def test_empty_stage_passes_through_remaining_stages() -> None:
     funnel = FeatureFunnel(_cfg()).fit(split, ds)
     assert funnel.selected_features_ == ()
     assert len(funnel.reports_) == 8
-    assert funnel.reports_[1].n_out == 0  # F2a drops every constant column
-    for r in funnel.reports_[2:]:
+    assert funnel.reports_[2].n_out == 0  # F3 drops every constant column
+    for r in funnel.reports_[3:]:
         assert (r.n_in, r.n_out) == (0, 0)
         assert r.notes == ("skipped: no features left",)
     out = funnel.transform(split.val)

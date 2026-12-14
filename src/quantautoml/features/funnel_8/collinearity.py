@@ -1,4 +1,4 @@
-"""F4: fast nonlinear collinearity filter based on distance correlation (dCor, AVL)."""
+"""F5: fast nonlinear collinearity filter based on distance correlation (dCor, AVL)."""
 
 from __future__ import annotations
 
@@ -74,7 +74,7 @@ class FastNonlinearCollinearityFilter(BaseFeatureFilter):
         InvalidDataError: at fit if the target label column is missing or misaligned.
     """
 
-    name: ClassVar[str] = "f4_collinearity"
+    name: ClassVar[str] = "f5_collinearity"
 
     def __init__(self, cfg: FeaturesConfig) -> None:
         super().__init__()

@@ -87,7 +87,7 @@ def _base_cfg(**overrides: object) -> FeaturesConfig:
 
 def test_features_config_regime_defaults_and_validation() -> None:
     cfg = FeaturesConfig(ic_horizons={5: "fwd_ret_5"}, target_horizon=5)
-    assert cfg.regime_max_features == 8
+    assert cfg.regime_max_features == 20
     assert cfg.regime_mi_ir_min == pytest.approx(0.5)
     with pytest.raises(ValidationError):
         FeaturesConfig(ic_horizons={5: "fwd_ret_5"}, target_horizon=5, regime_max_features=-1)
@@ -314,9 +314,11 @@ def test_feature_funnel_end_to_end_preserves_8_stages_and_onnx_parity(tmp_path: 
         ),
     )
 
-    funnel = FeatureFunnel(_base_cfg(max_features=8, regime_max_features=3)).fit(split, ds)
+    funnel = FeatureFunnel(
+        _base_cfg(max_features=8, regime_max_features=3, gbdt_mix_n_estimators=20)
+    ).fit(split, ds)
     assert len(funnel.reports_) == 8
-    for k in range(7):
+    for k in range(len(funnel.reports_) - 1):
         assert funnel.reports_[k].n_out == funnel.reports_[k + 1].n_in
     assert "x_dir" in funnel.selected_features_
     assert "x_reg" in funnel.selected_features_

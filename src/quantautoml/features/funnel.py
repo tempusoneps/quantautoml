@@ -1,4 +1,4 @@
-"""FeatureFunnel: chain the eight leakage-free filters F1 -> F2a -> F2b -> F3+7 -> F4 -> F5 -> F6 -> F8."""
+"""FeatureFunnel: chain the leakage-free filters F1 -> F2 -> F3 -> F4 -> F5 -> F6 -> F7 -> F8."""
 
 from __future__ import annotations
 
@@ -22,44 +22,30 @@ from quantautoml.common.types import (
 from quantautoml.features.base import (
     BaseFeatureFilter,
     FitContext,
-    MultiMetricVarianceFilter,
     NaNInfTriage,
     StationarityFilter,
 )
 from quantautoml.features.funnel_8 import (
     FastNonlinearCollinearityFilter,
+    GBDTImportanceMixFilter,
     ICBehaviorClusterFilter,
     ICStabilityFilter,
     JMIFeatureSelector,
     RegimeSynergyFilter,
 )
-from quantautoml.features.gbdt_mix import GBDTImportanceMixFilter
 
 StageFactory = Callable[[FeaturesConfig], BaseFeatureFilter]
 
 STAGE_FACTORIES: tuple[StageFactory, ...] = (
     NaNInfTriage,
-    MultiMetricVarianceFilter,
     StationarityFilter,
     ICStabilityFilter,
+    GBDTImportanceMixFilter,
     FastNonlinearCollinearityFilter,
     ICBehaviorClusterFilter,
     RegimeSynergyFilter,
     JMIFeatureSelector,
 )
-
-
-def _stage_factories(cfg: FeaturesConfig) -> tuple[StageFactory, ...]:
-    if cfg.mode == "gbdt_mix":
-        if cfg.gbdt_mix_keep_f2:
-            return (
-                NaNInfTriage,
-                MultiMetricVarianceFilter,
-                StationarityFilter,
-                GBDTImportanceMixFilter,
-            )
-        return (NaNInfTriage, GBDTImportanceMixFilter)
-    return STAGE_FACTORIES
 
 SKIPPED_NOTE = "skipped: no features left"
 
@@ -81,7 +67,7 @@ class FeatureFunnel:
 
     Attributes:
         selected_features_: names of the final columns, in ``transform`` output order.
-        reports_: exactly seven ``FilterReport`` in stage order (``n_out`` of stage k
+        reports_: exactly eight ``FilterReport`` in stage order (``n_out`` of stage k
             equals ``n_in`` of stage k+1).
 
     Raises:
@@ -124,7 +110,7 @@ class FeatureFunnel:
         X: NDArray[np.float32] = train.X
         fitted: list[BaseFeatureFilter] = []
         reports: list[FilterReport] = []
-        for factory in _stage_factories(self.cfg):
+        for factory in STAGE_FACTORIES:
             stage = factory(self.cfg)
             if not names:
                 skipped = FilterReport(
