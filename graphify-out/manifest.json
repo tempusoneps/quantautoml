@@ -2365,8 +2365,8 @@
     "semantic_hash": ""
   },
   "src/quantautoml/execution/runner.py": {
-    "mtime": 1796944826.1014376,
-    "ast_hash": "e79be44e15dda08f60b3018956947159",
+    "mtime": 1797293583.67709,
+    "ast_hash": "c2848e6b0cf7efa19d947d34295bb982",
     "semantic_hash": ""
   },
   "src/quantautoml/execution/selector.py": {
@@ -2535,8 +2535,8 @@
     "semantic_hash": ""
   },
   "src/quantautoml/stages/backtest.py": {
-    "mtime": 1796944826.110561,
-    "ast_hash": "4535512b844775990bde4612601d67c2",
+    "mtime": 1797293583.6835063,
+    "ast_hash": "c590836933b65271b8147be750662591",
     "semantic_hash": ""
   },
   "src/quantautoml/stages/candidates.py": {
@@ -2545,18 +2545,18 @@
     "semantic_hash": ""
   },
   "src/quantautoml/stages/context.py": {
-    "mtime": 1796944826.1109262,
-    "ast_hash": "7c72d98a579fd6e0ce4c8d05bec99934",
+    "mtime": 1797293559.534755,
+    "ast_hash": "510b3377416818addeff6f8e2b16ec01",
     "semantic_hash": ""
   },
   "src/quantautoml/stages/data.py": {
-    "mtime": 1796944826.1111698,
-    "ast_hash": "3ce7c7e82e6069458335fec0de31b0dd",
+    "mtime": 1797293559.547121,
+    "ast_hash": "6fbbbfe1fab155654c1df164a5e005f9",
     "semantic_hash": ""
   },
   "src/quantautoml/stages/ensemble.py": {
-    "mtime": 1796944826.1114614,
-    "ast_hash": "81a978243aecf1c007ad97fe0298dbf3",
+    "mtime": 1797293583.654915,
+    "ast_hash": "836220a9c0a889f4eed944c34add9e61",
     "semantic_hash": ""
   },
   "src/quantautoml/stages/execution.py": {
@@ -2570,13 +2570,13 @@
     "semantic_hash": ""
   },
   "src/quantautoml/stages/models.py": {
-    "mtime": 1796944826.1120658,
-    "ast_hash": "84ea40426ee60f1ccc6c9afdd9cc16a4",
+    "mtime": 1797293559.5519686,
+    "ast_hash": "17516989df1cd6d17d80e0ff0a35089e",
     "semantic_hash": ""
   },
   "src/quantautoml/stages/packaging.py": {
-    "mtime": 1796944826.1122878,
-    "ast_hash": "1b037e8e9990391009ac3fc3cec1e422",
+    "mtime": 1797293583.667876,
+    "ast_hash": "e6b85690f80a5f1f0fa0773417f8abf8",
     "semantic_hash": ""
   },
   "tests/fixtures/pipeline_golden.json": {
@@ -2687,6 +2687,11 @@
   "src/quantautoml/features/funnel_8/gbdt_mix.py": {
     "mtime": 1797208996.3254688,
     "ast_hash": "ac5b153a0e0d8114e050367cc9cb6669",
+    "semantic_hash": ""
+  },
+  "tests/unit/test_stage_logging.py": {
+    "mtime": 1797293657.1743495,
+    "ast_hash": "33fbdb2e43a258642e2a9fa05d97ebc8",
     "semantic_hash": ""
   }
 }

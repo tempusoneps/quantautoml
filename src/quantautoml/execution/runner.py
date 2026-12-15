@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -146,6 +147,7 @@ def run_execution_on_run_dir(
     if not (seg_dir / "oos.npz").is_file() or not (seg_dir / "val.npz").is_file():
         raise ExecutionError(f"Required segments (val.npz, oos.npz) not found in {seg_dir}")
 
+    t_ctx = time.perf_counter()
     exec_cfg, bt_cfg = _load_execution_config(rdir, Path(config_path) if config_path else None)
     schema = json.loads((bundle_dir / "features_schema.json").read_text(encoding="utf-8"))
     meta = json.loads((bundle_dir / "ensemble_meta.json").read_text(encoding="utf-8"))
@@ -228,6 +230,13 @@ def run_execution_on_run_dir(
         fit_y = ca["y"]
         fit_close = _col(ca["X"], feature_names, bt_cfg.price_col)
 
+    print(
+        f"[06_execution] build_contexts: {len(cal_contexts)} cal + val + oos "
+        f"({time.perf_counter() - t_ctx:.2f}s)",
+        flush=True,
+    )
+
+    t_sel = time.perf_counter()
     selector = PolicySelector(exec_cfg, session_flat_time=bt_cfg.eod_flat_time)
     selection = selector.select(
         fit_y=fit_y,
@@ -236,7 +245,13 @@ def run_execution_on_run_dir(
         val_context=("val", val_ctx, val_idx),
         oos_index=oos_idx,
     )
+    print(
+        f"[06_execution] policy_selection: {selection.artifact.policy_name}, "
+        f"{len(selection.candidates)} candidates ({time.perf_counter() - t_sel:.2f}s)",
+        flush=True,
+    )
 
+    t_exp = time.perf_counter()
     dest = Path(out_dir) if out_dir is not None else (rdir / "06_execution")
     dest.mkdir(parents=True, exist_ok=True)
     artifact_path, engine_path = export_order_engine(selection.artifact, dest)
@@ -276,6 +291,11 @@ def run_execution_on_run_dir(
     }
     (dest / "04_oos_execution_report.json").write_text(
         json.dumps(oos_report, indent=2), encoding="utf-8"
+    )
+    print(
+        f"[06_execution] export_oos_plan: {len(oos_plan.target_weights)} bars "
+        f"({time.perf_counter() - t_exp:.2f}s)",
+        flush=True,
     )
 
     return ExecutionRunResult(

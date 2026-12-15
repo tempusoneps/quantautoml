@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import time
 
 import numpy as np
 
@@ -11,7 +12,7 @@ from quantautoml.artifacts import dump_json, phase_record, rel, skipped_phase
 from quantautoml.backtest import OOSBacktestRunner, OOSMetrics, RealWorldMetrics
 from quantautoml.common.types import Dataset, Segment, SplitResult
 from quantautoml.packaging import BundleManifest
-from quantautoml.stages.context import RunContext
+from quantautoml.stages.context import RunContext, log_step
 
 
 @dataclass(frozen=True)
@@ -73,6 +74,7 @@ def run_backtest_stage(
                     or str(backtest_dir / "returns_curve.png"),
                 }
             )
+    t0 = time.perf_counter()
     metrics, realworld = OOSBacktestRunner(cfg.backtest).run(
         bundle_dir=bundle_dir,
         oos=split.oos,
@@ -84,6 +86,12 @@ def run_backtest_stage(
         ohlcv_df=ohlcv_df,
         realworld_cfg=rw_cfg,
         positions_override=execution_positions,
+    )
+    log_step(
+        "07_backtest",
+        "oos_backtest",
+        t0,
+        "tier1+tier2" if realworld is not None else "tier1",
     )
     artifacts: dict[str, str] = {"backtest_report": rel(backtest_path, out)}
     if realworld is not None:
