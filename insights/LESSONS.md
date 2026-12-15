@@ -1,0 +1,62 @@
+# Sổ Tay Bài Học Thực Nghiệm (Quant Research Playbook)
+
+> **Nguồn chân lý có cấu trúc:** [`insights/registry.jsonl`](./registry.jsonl) | **Giới hạn bảo trì:** Giữ tệp này ngắn gọn (`< 150` dòng), chỉ ghi kết luận có bằng chứng định lượng từ các lần chạy thực tế.
+> **Quy tắc bất biến:** Không đề xuất thêm/xóa/thay đổi `eod_flat_time`, `signal_ema_span`, `min_hold_bars`.
+
+---
+
+## 1. Đã Chứng Minh Hiệu Quả (Proven Wins)
+
+- **[L-01] Cân bằng lại quota feature sang nhóm định hướng & siết đa cộng tuyến nhẹ (`dec14_01 → dec15_01`):**
+  - *Thay đổi:* `dcor_threshold: 0.92 → 0.85`, `cluster_distance: 0.18 → 0.30`, `max_features: 30 → 35`, `regime_max_features: 20 → 10`, `regime_f3_top_k: None → 60`.
+  - *Kết quả:* `OOS Rank IC` tăng `0.0716 → 0.1171` (`+63.6%`), `OOS ICIR` tăng `0.2869 → 0.8322` (`+190%`, từ FAIL → PASS), `Tier 1 Net Sharpe` tăng `0.703 → 1.445`, `Exec next_open Val/OOS Net Sharpe` tăng `0.191/1.032 → 1.005/1.174`.
+  - *Đánh đổi cần nhớ:* Cắt `regime_max_features` xuống `10` làm tụt `OOS ROC-AUC` (`0.703 → 0.642`), `Macro-F1` (`0.283 → 0.225`) và kéo `Recall` của hai lớp biên `0`/`4` về `0%` (xem L-04 & H-02).
+
+- **[L-02] Vùng xác suất cực trị (Top 10–30% `|score|`) có độ chính xác chiều vượt trội (`dec15_01`):**
+  - *Bằng chứng OOS:* Binary directional accuracy trên toàn mẫu khác trung tính chỉ `54.9%`, nhưng nhảy lên `63.3%–64.2%` ở Top 20–30% `|score|` và `65.3%` ở Top 10%.
+  - *Hàm ý:* Tối ưu hóa chọn lọc điểm vào ở tầng Execution (`enter_pct_grid`, `cost_multiplier_grid`, `min_confidence`) mang lại tỷ lệ tín hiệu/phí tốt hơn đánh dày toàn mẫu.
+
+---
+
+## 2. Ngõ Cụt & Vết Xe Đổ (Dead Ends — Không Lặp Lại Nếu Không Có Giả Thuyết Mới)
+
+- **[D-01] Chấm Tier 1 bằng `execution_price = "close"` gây ảo giác Sharpe (`dec15_01`):**
+  - *Bằng chứng:* Cùng mô hình và cùng `201` lệnh OOS, Tier 1 (`close`) báo `Net Sharpe = 1.445` (PASS gate `> 1.20`), nhưng tầng Execution (`next_open`) chỉ đạt `1.174` (mất `~0.27` Sharpe do trễ `Close[t] → Open[t+1]`).
+  - *Hành động tránh lặp:* Luôn lấy `Exec next_open Net Sharpe` (hoặc đặt `backtest.execution_price = "next_open"`) làm thước đo nghiệm thu chính, không ra quyết định tối ưu chỉ dựa trên Tier 1 `close`.
+
+- **[D-02] Dồn quá lớn quota cho Regime features làm nghẹt tín hiệu định hướng (`dec14_01`):**
+  - *Bằng chứng:* `regime_max_features = 20` trên `max_features = 30` (chỉ còn `10` slot định hướng) + `dcor_threshold = 0.92` khiến `ICIR = 0.2869` và `Net Sharpe = 0.703` trượt thẳng 2 Hard Gates.
+
+- **[D-03] Dùng feature volume/flow thô không chuẩn hóa rolling & outlier chưa winsorize (`dec15_01`):**
+  - *Bằng chứng:* `taker_by_ratio_per_trade` chiếm `13.7%` splits của `model_0_regime.onnx` nhưng drift nặng (`KS = 0.37`, `Z_shift = 0.59`, `SD_ratio = 0.32`); `wad` (`max = 5e7`), `zlmacd` (`max = 2e8`), `vwap_bbw_efficiency` (`max = 10.5`) làm méo chuẩn hóa Train và biến `wad`/`chla_fancy` thành dead weight (`0` splits). `28/35` feature vượt `|z| > 3.0` trên OOS.
+
+- **[D-04] `complexity_penalty = 0.15` + `refit_on_train_cal = true` gây underfit lớp đuôi & trôi ECE (`dec15_01`):**
+  - *Bằng chứng:* Optuna cắt tỉa `32/50` trials và ép `catboost` xuống `n_estimators = 50, depth = 4, l2_leaf_reg = 12.05` → `q_reg(z=2)` tối đa chỉ `0.365` (`Recall` lớp `0`/`4` = `0%`). Đồng thời `T = 0.7085` fit trước refit không còn khớp sau refit (`Cal-B ECE = 0.0156` → `OOS ECE = 0.0550`).
+
+- **[D-05] Đánh giá Tier 2 với `realworld.size = 1` cố định làm méo so sánh Buy & Hold (`dec15_01`):**
+  - *Bằng chứng:* `size = 1` trên `cash = 10,000` giữ đòn bẩy thực rất nhỏ (`MDD = 1.42%`, lãi `+0.73%` vs Buy & Hold `+8.15%`, phí `197.49` gấp `2.7×` lãi ròng `72.81`, chiều Long lỗ `-7.37` trong khi Short lãi `+80.18`).
+
+---
+
+## 3. Giả Thuyết Đang Mở (Open Hypotheses Backlog)
+
+Xếp theo thứ tự ưu tiên (mỗi lần chạy chỉ thay đổi **1 nhóm biến độc lập** và kiểm tra trùng bằng `--check-config`):
+
+1. **[H-01 | Ưu tiên cao — Config-only] Đồng bộ `next_open` + nới dung lượng mô hình + kiểm chứng refit:**
+   - *Biến đổi từ `dec15_01`:* `backtest.execution_price = "next_open"`, `models.complexity_penalty = 0.06`, `models.refit_on_train_cal = false`.
+   - *Kỳ vọng:* Gỡ underfit ở hai lớp biên (`Macro-F1 > 0.28`), giữ `OOS ECE < 0.035`, và nâng `Exec next_open Net Sharpe > 1.30`.
+2. **[H-02 | Ưu tiên cao — Feature quota & redundancy] Tìm điểm cân bằng giữa `dec14_01` và `dec15_01`:**
+   - *Biến đổi:* `features.dcor_threshold = 0.75`, `features.max_temporal_drift = 1.0`, `features.regime_max_features = 14`, `features.max_features = 25–30`.
+   - *Kỳ vọng:* Loại ~10 oscillator tương quan `0.80–0.86` và cứu lại `Recall` hai lớp biên mà vẫn giữ `OOS Rank IC > 0.11`.
+3. **[H-03 | Ưu tiên trung — Execution & Friction Drag] Siết chọn lọc lệnh vượt phí `5 bps`:**
+   - *Biến đổi:* `execution.enter_pct_grid = [0.08, 0.10, 0.12]`, `execution.cost_multiplier_grid = [3.0, 4.5, 6.0]`, `execution.min_confidence > 0`, thử `realworld.size = "auto"`.
+   - *Kỳ vọng:* Giảm friction drag (`gross - net Sharpe < 0.50`), nâng Tier 2 `Profit Factor > 1.20` và khắc phục lỗ chiều Long.
+4. **[H-04 | Ưu tiên trung — Data/Label] Sửa feature drift & đối chứng nhãn 3 lớp vs 5 lớp (`tb5_label`):**
+   - *Biến đổi:* Rolling-rank/z-score cho `taker_by_ratio_per_trade`, `prev_30m_volume`, `chla_fancy`; winsorize `wad`, `zlmacd`, `vwap_bbw_efficiency`; chạy A/B nhãn 3 lớp (`-1/0/+1`) để tận dụng `Regime IC(Neutral vs Move) = 0.2254`.
+
+---
+
+## 4. Nhắc Nhở Kiểm Soát Đa Kiểm Định (OOS Snooping Guard)
+
+- Tổng số runs đã đánh giá trên cửa sổ OOS `2025-09-15 -> 2026-06-26`: **`2`** (`dec14_01`, `dec15_01`).
+- Khi vượt `15–20` runs trên cùng tập OOS, cần xác thực lại bằng Walk-Forward OOS đa cửa sổ (`backtest/walkforward.py`) hoặc một khung thời gian OOS mới chưa từng chạm tới.

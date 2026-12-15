@@ -7,7 +7,7 @@ description: Use when analyzing, summarizing, or comparing QuantAutoML pipeline 
 
 ## Overview
 
-Generate a **uniform, scannable, side-by-side comparable** Markdown insight report **in Vietnamese (Tiếng Việt)** from any QuantAutoML run directory (`runs/<run_name>`) and save it to `insights/<run_name>.md` (or `insights/compare_<a_vs_b>.md` for multi-run comparisons).
+Generate a **uniform, scannable, side-by-side comparable** Markdown insight report **in Vietnamese (Tiếng Việt)** from any QuantAutoML run directory (`runs/<any_folder_name>`) and save it under a standardized date-sequence name `insights/<mmm><dd>_<NN>.md` (e.g., `insights/dec15_01.md`, `insights/dec15_02.md`; or `insights/compare_<id1>_vs_<id2>.md` for multi-run comparisons).
 
 **Core principle:** Use the deterministic extraction script first so every run has identical tables, units, and precision — never read huge JSONs like `01_tournament_report.json` raw into context — then write Section 8 (quantitative diagnosis & next actions) **in Vietnamese** from the extracted facts. Keep standard quant terminology and config/code identifiers (e.g., `Rank IC`, `ICIR`, `Sharpe`, `Sortino`, `Calmar`, `Max Drawdown`, `Profit Factor`, `ONNX`, `signal_ema_span`) intact where natural.
 
@@ -24,18 +24,29 @@ Generate a **uniform, scannable, side-by-side comparable** Markdown insight repo
 From the repository root:
 
 ```bash
-# Single run -> insights/<run_name>.md
-python3 .agents/skills/get-insights/scripts/extract_insights.py runs/<run_name>
+# Single run -> auto-named insights/<mmm><dd>_<NN>.md + auto-upsert insights/registry.jsonl
+python3 .agents/skills/get-insights/scripts/extract_insights.py runs/<any_run_dir> \
+  --parent <parent_report_id> \
+  --hypothesis "1-sentence hypothesis tested in this run" \
+  --verdict improved
 
-# Multi-run comparison -> insights/compare_<run1>_vs_<run2>.md
+# Explicit ID override (optional)
+python3 .agents/skills/get-insights/scripts/extract_insights.py runs/<any_run_dir> --id dec15_05
+
+# Update registry.jsonl only (preserve hand-edited Section 8 in insights/<id>.md)
+python3 .agents/skills/get-insights/scripts/extract_insights.py runs/<any_run_dir> --registry-only --verdict improved
+
+# Multi-run comparison -> insights/compare_<id1>_vs_<id2>.md (+ upsert both to registry.jsonl)
 python3 .agents/skills/get-insights/scripts/extract_insights.py runs/<run1> runs/<run2> --compare
 
-# Custom output path (optional)
-python3 .agents/skills/get-insights/scripts/extract_insights.py runs/<run_name> --out insights/<custom>.md
+# Pre-run guard: check candidate config.toml against prior runs (exits 2 if exact duplicate)
+python3 .agents/skills/get-insights/scripts/extract_insights.py --check-config config.toml
 ```
 
 The script automatically:
-- Parses Phases `01_data` through `07_backtest` (gracefully skipping missing optional artifacts/fields like `config.toml`, `02_realworld_report.json`, `trades.csv`, `03_regime_diagnostics.json`, `returns_curve.png`, or `classification_metrics` in older `01_backtest_report.json`).
+- Assigns a standardized `<mmm><dd>_<NN>` report ID (e.g., `dec15_01`, `dec15_02`) from the run's completion date (`00_run_manifest.json` mtime) and next free sequence number across `insights/` and `insights/registry.jsonl`. Re-running on the same `run_dir` is idempotent (reuses its assigned ID instead of creating duplicates).
+- Parses Phases `01_data` through `07_backtest` (including Phase `06_execution` `next_open` metrics when present, and gracefully skipping missing optional artifacts).
+- Auto-upserts a structured record into `insights/registry.jsonl` with `config_hash`, `parent_run_id`, exact `config_diff`, deterministic `failure_modes`, key metrics (Tier 1, Execution `next_open`, Tier 2, OOS classification), and tracks the count of runs sharing the same OOS window (multiple-testing guard).
 - Renders OOS label-prediction metrics (Accuracy, Balanced Accuracy, Macro/Weighted F1, Log Loss, ROC-AUC, OOS ECE, per-class Precision/Recall/F1, and Confusion Matrix) when `classification_metrics` is present in `01_backtest_report.json`.
 - Aggregates `01_tournament_report.json` (which can exceed 100k lines) into a compact best-per-family table.
 - Computes Long vs Short trade breakdowns from `trades.csv` and friction drag (`gross_sharpe - net_sharpe`).
@@ -55,7 +66,13 @@ The script automatically:
      - **Generalization:** Cal-A / Train IC Sharpe vs OOS Rank IC / ICIR.
    - **Thử nghiệm tiếp theo (2–3 concrete actions):** Focus on labels, features, model/training behavior, or allowed config parameters (e.g., `execution_price = "next_open"`, `complexity_penalty`, `refit_on_train_cal`) with expected effect. **NEVER** suggest changing `eod_flat_time`, `signal_ema_span`, or `min_hold_bars`.
 
-### Step 3: Reply to the User
+### Step 3: Update Distilled Lessons (`insights/LESSONS.md`)
+
+When a run confirms a reusable win, reveals a dead end / failure mode, or shifts the hypothesis priority:
+1. Update `insights/LESSONS.md` (keep it concise, `< 150` lines) under `Proven Wins`, `Dead Ends`, or `Open Hypotheses`, citing the exact `run_id` and metric delta.
+2. If you haven't set `--verdict` yet, update `insights/registry.jsonl` with `--registry-only --verdict <baseline|improved|neutral|regressed|dead_end>`.
+
+### Step 4: Reply to the User
 
 Link the saved report (`[tb5_label_nov24v5.md](file:///...)`) and give a 3–5 bullet executive takeaway in Vietnamese (verdict, headline Tier 1 & Tier 2 metrics, top bottleneck, top next action). Do not dump the entire report table again in chat.
 
