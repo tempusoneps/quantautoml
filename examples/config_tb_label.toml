@@ -46,8 +46,8 @@ price_col = "Close"
 icir_min = 0.30
 fdr_alpha = 0.05
 rolling_window = 63
-dcor_threshold = 0.92
-cluster_distance = 0.18
+dcor_threshold = 0.85
+cluster_distance = 0.30
 max_nan_ratio = 0.60
 min_unique_ratio = 0.0001
 min_cv = 1e-6
@@ -55,13 +55,13 @@ max_peak_var_ratio = 50.0
 max_temporal_drift = 1.5
 max_lag1_autocorr = 0.995
 stationarity_blocks = 4
-max_features = 30
+max_features = 35
 monotonic_tolerance = 0.05
 mi_floor = 0.0
 synergy_delta = 0.01
-regime_max_features = 20
+regime_max_features = 10
 regime_mi_ir_min = 0.5
-# regime_f3_top_k = 60  # optional cap on F3 barrier-regime rescue (None = uncapped)
+regime_f3_top_k = 60  # optional cap on F3 barrier-regime rescue (None = uncapped)
 # F4: 3-model GBDT importance mix (before F5 collinearity -> F8 JMI)
 gbdt_mix_models = ["xgboost", "catboost", "lightgbm"]
 gbdt_mix_top_k_per_model = 100
