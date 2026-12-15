@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import time
 
 import numpy as np
 
@@ -23,7 +24,7 @@ from quantautoml.stages.candidates import (
     fit_oof_candidates,
     model_classes,
 )
-from quantautoml.stages.context import RunContext
+from quantautoml.stages.context import RunContext, log_step
 
 
 @dataclass(frozen=True)
@@ -160,15 +161,23 @@ def run_ensemble_stage(
     skipped = EnsembleOutcome(None, None, skipped_phase("04_ensemble"))
     if cfg.ensemble is None or tuning_result is None:
         return skipped
+    t0 = time.perf_counter()
     inputs = prepare_calibration_inputs(ctx, dataset, split, funnel, tuning_result)
     if inputs is None:
         return skipped
     cal_a_seg, cal_b_seg = inputs.cal_a_seg, inputs.cal_b_seg
     cal_a_cands, cal_b_cands = inputs.cal_a_cands, inputs.cal_b_cands
     assert cal_a_seg.y is not None and cal_b_seg.y is not None
+    log_step(
+        "04_ensemble",
+        "prepare_calibration",
+        t0,
+        f"cal_a={len(cal_a_seg.X)}, cal_b={len(cal_b_seg.X)}",
+    )
 
     ensemble_dir = out / "04_ensemble"
     # 1. Collect candidate predictions on Cal-A (earlier chronological slice)
+    t0 = time.perf_counter()
     cal_a_preds = np.column_stack([
         candidate_scores(cand, cal_a_seg.X, dataset.task_type) for cand in cal_a_cands
     ])
@@ -177,8 +186,10 @@ def run_ensemble_stage(
     ensemble_result = BootstrapShrinkageEngine(cfg.ensemble).fit(cal_a_preds, cal_a_seg.y)
     ensemble_path = ensemble_dir / "01_ensemble_report.json"
     dump_json(ensemble_path, ensemble_result.model_dump())
+    log_step("04_ensemble", "weights", t0, f"{len(ensemble_result.weights)} models")
 
     # 3. Combine predictions on Cal-A & Cal-B using locked weights
+    t0 = time.perf_counter()
     weights_arr = np.array(ensemble_result.weights, dtype=np.float32)
     if dataset.task_type == TaskType.MULTICLASS_CLASSIFICATION:
         cal_a_all_probs = [
@@ -237,6 +248,7 @@ def run_ensemble_stage(
 
     calibration_path = ensemble_dir / "02_calibration_report.json"
     dump_json(calibration_path, calibration_result.model_dump())
+    log_step("04_ensemble", "calibration", t0, f"T={calibration_result.temperature:.4f}")
 
     cal_oos_path = ensemble_dir / "03_cal_oos_predictions.npz"
     cal_oos_path.parent.mkdir(parents=True, exist_ok=True)

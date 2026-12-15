@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+import time
 
 import numpy as np
 
@@ -14,7 +15,7 @@ from quantautoml.features.funnel import FeatureFunnel
 from quantautoml.models.tuner import TuningResult
 from quantautoml.packaging import BundleManifest, ONNXBundleExporter
 from quantautoml.stages.candidates import fit_oof_candidates, model_classes
-from quantautoml.stages.context import RunContext
+from quantautoml.stages.context import RunContext, log_step
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,7 @@ def run_packaging_stage(
     ):
         # Opt-in Train+Cal refit: params, weights, and temperature are already locked;
         # Val and OOS remain strictly untouched.
+        t0 = time.perf_counter()
         train_t = funnel.transform(split.train) if funnel is not None else split.train
         cal_a_t = funnel.transform(split.cal_a) if funnel is not None else split.cal_a
         cal_b_t = funnel.transform(split.cal_b) if funnel is not None else split.cal_b
@@ -83,7 +85,9 @@ def run_packaging_stage(
             regime_balance_power=cfg.models.regime_balance_power,
             direction_tier_power=cfg.models.direction_tier_power,
         )
+        log_step("05_packaging", "refit_train_cal", t0, f"{len(packaging_candidates)} models")
     # Packaging only reads Train (statistics) and Val (precision check); it never fits.
+    t0 = time.perf_counter()
     bundle_manifest = ONNXBundleExporter(cfg.packaging).export(
         out_dir=bundle_dir,
         preprocessor_spec=(
@@ -101,6 +105,7 @@ def run_packaging_stage(
         X_val_raw=split.val.X,
         X_val_model=funnel.transform(split.val).X if funnel is not None else split.val.X,
     )
+    log_step("05_packaging", "onnx_export", t0, f"{len(packaging_candidates)} models")
     phase = phase_record(
         "05_packaging",
         {

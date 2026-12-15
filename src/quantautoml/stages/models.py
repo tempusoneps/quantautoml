@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import time
 
 from quantautoml.artifacts import dump_json, phase_record, rel, skipped_phase
 from quantautoml.common.exceptions import InvalidDataError
@@ -11,7 +12,7 @@ from quantautoml.features.funnel import FeatureFunnel
 from quantautoml.models.decision_engine import DecisionReport, ModelDecisionEngine
 from quantautoml.models.tournament import ModelTournament, TournamentResult
 from quantautoml.models.tuner import DeepOptunaTuner, TuningResult
-from quantautoml.stages.context import RunContext
+from quantautoml.stages.context import RunContext, log_step
 
 
 @dataclass(frozen=True)
@@ -34,18 +35,28 @@ def run_models_stage(
     models_dir = out / "03_models"
     train_seg = funnel.transform(split.train) if funnel is not None else split.train
 
+    t0 = time.perf_counter()
     tournament = ModelTournament(cfg.models, dataset.task_type)
     tournament_result = tournament.run(
         train_seg.X, train_seg.y, embargo_bars=cfg.split.horizon_h
     )
     tournament_path = models_dir / "01_tournament_report.json"
     dump_json(tournament_path, tournament_result.model_dump())
+    log_step("03_models", "tournament", t0, f"{len(tournament_result.best_per_model)} models")
 
+    t0 = time.perf_counter()
     decision_engine = ModelDecisionEngine(cfg.models)
     decision_report = decision_engine.evaluate(tournament_result, train_seg.y)
     decision_path = models_dir / "02_decision_report.json"
     dump_json(decision_path, decision_report.model_dump())
+    log_step(
+        "03_models",
+        "decision",
+        t0,
+        f"{decision_report.decision.value} {decision_report.selected_models}",
+    )
 
+    t0 = time.perf_counter()
     tuner = DeepOptunaTuner(cfg.models, dataset.task_type)
     tuning_result = tuner.tune(
         decision_report.selected_models,
@@ -53,6 +64,7 @@ def run_models_stage(
         train_seg.y,
         embargo_bars=cfg.split.horizon_h,
     )
+    log_step("03_models", "tuning", t0, f"{len(tuning_result.tuned_candidates)} models")
     tuning_payload = {
         "tuned_candidates": [
             {
