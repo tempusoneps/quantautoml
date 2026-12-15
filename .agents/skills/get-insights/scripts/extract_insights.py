@@ -5,20 +5,27 @@ Usage:
     python3 extract_insights.py runs/tb5_label_nov24v5
     python3 extract_insights.py runs/tb5_label_nov24v5 --out insights/tb5_label_nov24v5.md
     python3 extract_insights.py runs/tb5_label_nov24v4 runs/tb5_label_nov24v5 --compare
+    python3 extract_insights.py runs/dec15_01 --parent dec14_01 --hypothesis "..." --verdict improved
+    python3 extract_insights.py --check-config config.toml
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 import os
+import re
 import statistics
+import subprocess
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+_MONTH_ABBR = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
 
 def _load_json(path: Path) -> Any | None:
@@ -162,6 +169,8 @@ def load_run_data(run_dir: Path) -> dict[str, Any]:
         "ensemble": _load_json(run_dir / "04_ensemble" / "01_ensemble_report.json"),
         "calibration": _load_json(run_dir / "04_ensemble" / "02_calibration_report.json"),
         "bundle": _load_json(run_dir / "05_packaging" / "bundle" / "bundle_manifest.json"),
+        "execution_policy": _load_json(run_dir / "06_execution" / "02_policy_artifact.json"),
+        "execution_report": _load_json(run_dir / "06_execution" / "04_oos_execution_report.json"),
         "backtest": _load_json(run_dir / "07_backtest" / "01_backtest_report.json"),
         "realworld": _load_json(run_dir / "07_backtest" / "02_realworld_report.json"),
         "diagnostics": _load_json(run_dir / "07_backtest" / "03_regime_diagnostics.json"),
@@ -184,6 +193,9 @@ def _extract_kpis(d: dict[str, Any]) -> dict[str, Any]:
     cfg = d["config"] or {}
     bt_cfg = bt.get("config") or cfg.get("backtest") or {}
     rw_cfg = cfg.get("realworld") or {}
+    ex_rep = d.get("execution_report") or {}
+    ex_oos = ex_rep.get("oos_metrics") or {}
+    ex_val = ex_rep.get("val_metrics") or {}
 
     gross = bt.get("gross_sharpe")
     net = bt.get("net_sharpe")
@@ -197,6 +209,7 @@ def _extract_kpis(d: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "name": d["name"],
+        "report_id": d.get("report_id") or d["name"],
         "accepted": bt.get("accepted"),
         "failed_gates": bt.get("failed_gates", []),
         "task_type": (d["task"] or {}).get("task_type") or bnd.get("task_type"),
@@ -246,6 +259,16 @@ def _extract_kpis(d: dict[str, Any]) -> dict[str, Any]:
         "cls_log_loss": cls.get("log_loss") if cls else None,
         "cls_roc_auc": cls.get("roc_auc") if cls else None,
         "cls_ece": cls.get("ece") if cls else None,
+        "exec_policy": ex_rep.get("policy_name"),
+        "exec_price": ex_rep.get("execution_price"),
+        "exec_val_net_sharpe": ex_val.get("net_sharpe"),
+        "exec_oos_gross_sharpe": ex_oos.get("gross_sharpe"),
+        "exec_oos_net_sharpe": ex_oos.get("net_sharpe"),
+        "exec_oos_gross_return_pct": ex_oos.get("gross_return_pct"),
+        "exec_oos_net_return_pct": ex_oos.get("net_return_pct"),
+        "exec_oos_cost_drag_pct": ex_oos.get("cost_drag_pct"),
+        "exec_oos_mdd": ex_oos.get("max_drawdown"),
+        "exec_oos_n_trades": ex_oos.get("n_trades"),
     }
 
 
@@ -255,8 +278,15 @@ def render_single_report(d: dict[str, Any], out_file: Path) -> str:
     verdict = _badge(k["accepted"])
     failed = ", ".join(k["failed_gates"]) if k["failed_gates"] else "Không có"
 
+    report_id = d.get("report_id") or d["name"]
+    title = (
+        f"# Báo Cáo Phân Tích Lần Chạy: `{report_id}` (`{d['name']}`)"
+        if report_id != d["name"]
+        else f"# Báo Cáo Phân Tích Lần Chạy: `{report_id}`"
+    )
+
     lines: list[str] = [
-        f"# Báo Cáo Phân Tích Lần Chạy: `{d['name']}`",
+        title,
         "",
         f"> **Kết quả:** {verdict} | **Bài toán:** `{k['task_type'] or '—'}` | "
         f"**Nhãn:** `{k['label_col'] or '—'}` | **Mô hình:** `{k['selected_models'] or '—'}` | "
@@ -278,6 +308,15 @@ def render_single_report(d: dict[str, Any], out_file: Path) -> str:
         f"| **Downside IC** | {_fmt(k['downside_ic'])} | Phân vị các nến biến động mạnh |",
         f"| **Vòng quay trung bình (Mean Turnover)** | {_pct(k['mean_turnover'])} | Trên mỗi nến |",
         f"| **Độ trễ ONNX / Sai số tối đa** | {_fmt(k['latency_ms'], '.3f', ' ms')} / {_fmt(k['onnx_max_diff'], '.2e')} | Ngưỡng < 5 ms, < 1e-4 |",
+    ]
+    if k["exec_oos_net_sharpe"] is not None:
+        lines.append(
+            f"| **Execution OOS Net Sharpe (`{k['exec_price'] or '—'}`)** | "
+            f"{_fmt(k['exec_oos_gross_sharpe'], '.2f')} → **{_fmt(k['exec_oos_net_sharpe'], '.2f')}** | "
+            f"Policy: `{k['exec_policy'] or '—'}`, Val Net Sharpe: {_fmt(k['exec_val_net_sharpe'], '.2f')}, "
+            f"Net Ret: {_pct(k['exec_oos_net_return_pct'], 2, True)} |"
+        )
+    lines += [
         f"| **Lợi nhuận Tier 2 vs Buy & Hold** | {_pct(k['rw_return_pct'], 2, True)} vs {_pct(k['rw_buy_hold_pct'], 2, True)} | Khớp lệnh thực tế (`tempusonebt`) |",
         f"| **Tier 2 Sharpe / Sortino / Calmar** | {_fmt(k['rw_sharpe'], '.2f')} / {_fmt(k['rw_sortino'], '.2f')} / {_fmt(k['rw_calmar'], '.2f')} | Hiệu suất điều chỉnh rủi ro Tier 2 |",
         f"| **Tier 2 Số lệnh / Win Rate / PF** | {_fmt(k['rw_trades'], 'd')} / {_pct(k['rw_win_rate'], 1)} / {_fmt(k['rw_profit_factor'], '.2f')} | MDD: {_pct(k['rw_mdd_pct'], 2, True)} |",
@@ -579,7 +618,7 @@ def render_single_report(d: dict[str, Any], out_file: Path) -> str:
 def render_comparison_report(runs: list[dict[str, Any]]) -> str:
     kpis = [_extract_kpis(r) for r in runs]
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    names = [k["name"] for k in kpis]
+    names = [k["report_id"] for k in kpis]
     header = "| Chỉ số | " + " | ".join(f"`{n}`" for n in names) + " |"
     sep = "| :--- | " + " | ".join("---:" for _ in names) + " |"
 
@@ -605,6 +644,9 @@ def render_comparison_report(runs: list[dict[str, Any]]) -> str:
         ("Vòng quay TB (Mean Turnover)", lambda k: _pct(k["mean_turnover"])),
         ("Độ trễ (ms)", lambda k: _fmt(k["latency_ms"], ".3f")),
         ("Giá khớp / Phí+Trượt giá", lambda k: f"`{k['execution_price'] or '—'}` / {_fmt(k['fee_slip_bps'], '.1f', ' bps')}"),
+        ("Execution Policy (`next_open`)", lambda k: f"`{k['exec_policy'] or '—'}`"),
+        ("**Execution OOS Net Sharpe**", lambda k: f"**{_fmt(k['exec_oos_net_sharpe'], '.2f')}**"),
+        ("Execution Val Net Sharpe", lambda k: _fmt(k["exec_val_net_sharpe"], ".2f")),
         ("**Lợi nhuận Tier 2 %**", lambda k: f"**{_pct(k['rw_return_pct'], 2, True)}**"),
         ("Tier 2 Buy & Hold %", lambda k: _pct(k["rw_buy_hold_pct"], 2, True)),
         ("**Tier 2 Sharpe (BT)**", lambda k: f"**{_fmt(k['rw_sharpe'], '.2f')}**"),
@@ -651,12 +693,385 @@ def render_comparison_report(runs: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def _flatten_config(cfg: dict[str, Any] | None, prefix: str = "") -> dict[str, Any]:
+    if not cfg:
+        return {}
+    out: dict[str, Any] = {}
+    for key in sorted(cfg.keys()):
+        val = cfg[key]
+        full_key = f"{prefix}.{key}" if prefix else str(key)
+        if isinstance(val, dict):
+            out.update(_flatten_config(val, full_key))
+        else:
+            out[full_key] = val
+    return out
+
+
+def _config_hash(flat_cfg: dict[str, Any]) -> str | None:
+    if not flat_cfg:
+        return None
+    canonical = json.dumps(flat_cfg, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
+
+
+def _diff_configs(
+    parent_flat: dict[str, Any], child_flat: dict[str, Any]
+) -> dict[str, dict[str, Any]]:
+    diff: dict[str, dict[str, Any]] = {}
+    for key in sorted(set(parent_flat) | set(child_flat)):
+        old_val = parent_flat.get(key)
+        new_val = child_flat.get(key)
+        if old_val != new_val:
+            diff[key] = {"from": old_val, "to": new_val}
+    return diff
+
+
+def _git_short_rev() -> str | None:
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=3,
+        )
+        return res.stdout.strip() or None
+    except Exception:
+        return None
+
+
+def _extract_oos_window(d: dict[str, Any]) -> str | None:
+    spl = d.get("split") or {}
+    for seg in spl.get("segments") or []:
+        if seg.get("name") == "oos":
+            return f"{_short_date(seg.get('t_start'))} -> {_short_date(seg.get('t_end'))}"
+    return None
+
+
+def _detect_failure_modes(d: dict[str, Any], k: dict[str, Any]) -> list[str]:
+    modes: list[str] = []
+    if k.get("accepted") is False:
+        modes.append("failed_hard_gates")
+    fdrag = k.get("friction_drag")
+    ex_cost = k.get("exec_oos_cost_drag_pct")
+    ex_gross = k.get("exec_oos_gross_return_pct")
+    if (fdrag is not None and fdrag > 0.80) or (
+        ex_cost is not None and ex_gross is not None and ex_gross > 0 and (ex_cost / ex_gross) > 0.30
+    ):
+        modes.append("friction_drag")
+    if (
+        k.get("execution_price") == "close"
+        and k.get("net_sharpe") is not None
+        and k.get("exec_oos_net_sharpe") is not None
+        and (k["net_sharpe"] - k["exec_oos_net_sharpe"]) > 0.20
+    ):
+        modes.append("close_vs_next_open_gap")
+    if k.get("decision") == "single_model":
+        modes.append("single_model_fallback")
+    tr = d.get("trades") or {}
+    if tr.get("n", 0) > 0:
+        lg_pnl = (tr.get("long") or {}).get("total_pnl", 0.0)
+        sh_pnl = (tr.get("short") or {}).get("total_pnl", 0.0)
+        if (lg_pnl < 0 < sh_pnl) or (sh_pnl < 0 < lg_pnl):
+            modes.append("long_short_asymmetry")
+    cls = (d.get("backtest") or {}).get("classification_metrics") or {}
+    per_cls = cls.get("per_class") or []
+    if any((c.get("support") or 0) > 0 and (c.get("recall") or 0.0) == 0.0 for c in per_cls):
+        modes.append("tail_class_collapse")
+    oos_ece = k.get("cls_ece")
+    cal_ece = k.get("calibrated_ece")
+    if (oos_ece is not None and oos_ece > 0.05) or (
+        oos_ece is not None and cal_ece is not None and (oos_ece - cal_ece) > 0.025
+    ):
+        modes.append("oos_ece_drift")
+    if k.get("rw_profit_factor") is not None and k["rw_profit_factor"] < 1.15:
+        modes.append("low_tier2_edge")
+    return modes
+
+
+def _round_opt(val: Any, digits: int = 4) -> Any:
+    if val is None or isinstance(val, bool):
+        return val
+    if isinstance(val, float):
+        return round(val, digits) if math.isfinite(val) else None
+    return val
+
+
+def load_registry(path: Path) -> list[dict[str, Any]]:
+    if not path.is_file():
+        return []
+    entries: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        entries.append(json.loads(line))
+    return entries
+
+
+def _write_registry(path: Path, entries: list[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = "\n".join(json.dumps(e, ensure_ascii=False) for e in entries) + ("\n" if entries else "")
+    path.write_text(text, encoding="utf-8")
+
+
+def _rel_run_dir(run_dir: Path) -> str:
+    resolved = run_dir.resolve()
+    try:
+        return resolved.relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return resolved.as_posix()
+
+
+def _run_date_prefix(run_dir: Path) -> str:
+    for candidate in (
+        run_dir / "00_run_manifest.json",
+        run_dir / "07_backtest" / "01_backtest_report.json",
+        run_dir,
+    ):
+        if candidate.exists():
+            dt = datetime.fromtimestamp(candidate.stat().st_mtime)
+            return f"{_MONTH_ABBR[dt.month - 1]}{dt.day:02d}"
+    dt = datetime.now()
+    return f"{_MONTH_ABBR[dt.month - 1]}{dt.day:02d}"
+
+
+def _resolve_report_id(
+    run_dir: Path,
+    *,
+    explicit_id: str | None,
+    insights_dir: Path,
+    existing_entries: list[dict[str, Any]],
+    reserved_ids: set[str],
+) -> str:
+    if explicit_id:
+        return explicit_id.strip()
+
+    rel_dir = _rel_run_dir(run_dir)
+    for entry in existing_entries:
+        if entry.get("run_dir") == rel_dir:
+            return str(entry["run_id"])
+    for entry in existing_entries:
+        if not entry.get("run_dir") and entry.get("run_id") == run_dir.name:
+            return str(entry["run_id"])
+
+    prefix = _run_date_prefix(run_dir)
+    pat = re.compile(rf"^{re.escape(prefix)}_(\d+)$")
+    seqs: list[int] = []
+    for entry in existing_entries:
+        m = pat.match(str(entry.get("run_id") or ""))
+        if m:
+            seqs.append(int(m.group(1)))
+    if insights_dir.is_dir():
+        for md_file in insights_dir.glob(f"{prefix}_*.md"):
+            m = pat.match(md_file.stem)
+            if m:
+                seqs.append(int(m.group(1)))
+    for rid in reserved_ids:
+        m = pat.match(rid)
+        if m:
+            seqs.append(int(m.group(1)))
+    next_seq = max(seqs, default=0) + 1
+    return f"{prefix}_{next_seq:02d}"
+
+
+def build_registry_entry(
+    d: dict[str, Any],
+    *,
+    parent_run_id: str | None,
+    hypothesis: str | None,
+    verdict: str | None,
+    existing: dict[str, Any] | None,
+    entries_by_id: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    k = _extract_kpis(d)
+    flat_cfg = _flatten_config(d.get("config"))
+    cfg_hash = _config_hash(flat_cfg)
+    prev = existing or {}
+
+    resolved_parent = parent_run_id if parent_run_id is not None else prev.get("parent_run_id")
+    resolved_hyp = hypothesis if hypothesis is not None else prev.get("hypothesis")
+    resolved_verdict = verdict if verdict is not None else prev.get("verdict")
+
+    config_diff: dict[str, dict[str, Any]] = {}
+    if resolved_parent:
+        parent_flat: dict[str, Any] = {}
+        parent_entry = entries_by_id.get(resolved_parent)
+        if parent_entry and isinstance(parent_entry.get("config_flat"), dict):
+            parent_flat = parent_entry["config_flat"]
+        else:
+            candidate_cfg = d["path"].parent / resolved_parent / "config.toml"
+            if candidate_cfg.is_file():
+                parent_flat = _flatten_config(_load_toml(candidate_cfg))
+        if parent_flat and flat_cfg:
+            config_diff = _diff_configs(parent_flat, flat_cfg)
+
+    ing = d.get("ingestion") or {}
+    report_id = d.get("report_id") or d["name"]
+    return {
+        "run_id": report_id,
+        "run_name": d["name"],
+        "run_dir": _rel_run_dir(d["path"]),
+        "report_path": f"insights/{report_id}.md",
+        "parent_run_id": resolved_parent,
+        "recorded_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "git_commit": prev.get("git_commit") or _git_short_rev(),
+        "label": k["label_col"],
+        "task_type": k["task_type"],
+        "date_range": f"{_short_date(ing.get('t_min'))} -> {_short_date(ing.get('t_max'))}",
+        "oos_window": _extract_oos_window(d),
+        "config_hash": cfg_hash,
+        "hypothesis": resolved_hyp,
+        "config_diff": config_diff,
+        "verdict": resolved_verdict,
+        "accepted": k["accepted"],
+        "failed_gates": k["failed_gates"],
+        "failure_modes": _detect_failure_modes(d, k),
+        "models": {
+            "decision": k["decision"],
+            "selected": (d.get("decision") or {}).get("selected_models") or [],
+            "n_selected_features": k["n_selected_features"],
+        },
+        "metrics": {
+            "oos_rank_ic": _round_opt(k["rank_ic"], 4),
+            "oos_icir": _round_opt(k["icir"], 4),
+            "tier1_gross_sharpe": _round_opt(k["gross_sharpe"], 3),
+            "tier1_net_sharpe": _round_opt(k["net_sharpe"], 3),
+            "tier1_friction_drag": _round_opt(k["friction_drag"], 3),
+            "tier1_mdd": _round_opt(k["mdd"], 4),
+            "dsr": _round_opt(k["dsr"], 4),
+            "downside_ic": _round_opt(k["downside_ic"], 4),
+            "exec_policy": k["exec_policy"],
+            "exec_price": k["exec_price"],
+            "exec_val_net_sharpe": _round_opt(k["exec_val_net_sharpe"], 3),
+            "exec_oos_net_sharpe": _round_opt(k["exec_oos_net_sharpe"], 3),
+            "exec_oos_net_return_pct": _round_opt(k["exec_oos_net_return_pct"], 2),
+            "exec_oos_cost_drag_pct": _round_opt(k["exec_oos_cost_drag_pct"], 2),
+            "tier2_sharpe": _round_opt(k["rw_sharpe"], 3),
+            "tier2_profit_factor": _round_opt(k["rw_profit_factor"], 3),
+            "tier2_return_pct": _round_opt(k["rw_return_pct"], 2),
+            "tier2_win_rate": _round_opt(k["rw_win_rate"], 4),
+            "oos_accuracy": _round_opt(k["cls_accuracy"], 4),
+            "oos_balanced_accuracy": _round_opt(k["cls_balanced_accuracy"], 4),
+            "oos_macro_f1": _round_opt(k["cls_macro_f1"], 4),
+            "oos_roc_auc": _round_opt(k["cls_roc_auc"], 4),
+            "cal_b_ece": _round_opt(k["calibrated_ece"], 4),
+            "oos_ece": _round_opt(k["cls_ece"], 4),
+        },
+        "config_flat": flat_cfg,
+    }
+
+
+def upsert_registry_entry(path: Path, entry: dict[str, Any]) -> tuple[list[dict[str, Any]], int]:
+    entries = load_registry(path)
+    replaced = False
+    for idx, item in enumerate(entries):
+        if item.get("run_id") == entry["run_id"]:
+            entries[idx] = entry
+            replaced = True
+            break
+    if not replaced:
+        entries.append(entry)
+    _write_registry(path, entries)
+    oos_win = entry.get("oos_window")
+    same_oos_count = sum(1 for e in entries if oos_win and e.get("oos_window") == oos_win)
+    return entries, same_oos_count
+
+
+def check_config_against_registry(config_path: Path, registry_path: Path) -> int:
+    if not config_path.is_file():
+        raise SystemExit(f"Config file not found: {config_path}")
+    flat_cfg = _flatten_config(_load_toml(config_path))
+    cfg_hash = _config_hash(flat_cfg)
+    entries = load_registry(registry_path)
+    print(f"Candidate config: {config_path} | hash={cfg_hash} | registry_runs={len(entries)}")
+    if not entries:
+        print("Registry is empty — safe to run.")
+        return 0
+
+    dupes = [e for e in entries if e.get("config_hash") == cfg_hash]
+    if dupes:
+        print("DUPLICATE CONFIG DETECTED — matches prior run(s):")
+        for e in dupes:
+            m = e.get("metrics") or {}
+            print(
+                f"  - {e['run_id']} | verdict={e.get('verdict')} | accepted={e.get('accepted')} | "
+                f"RankIC={m.get('oos_rank_ic')} | T1_NetSharpe={m.get('tier1_net_sharpe')} | "
+                f"Exec_NetSharpe={m.get('exec_oos_net_sharpe')} | failures={e.get('failure_modes')}"
+            )
+        return 2
+
+    scored: list[tuple[int, dict[str, Any], dict[str, dict[str, Any]]]] = []
+    for e in entries:
+        prev_flat = e.get("config_flat") or {}
+        if not prev_flat:
+            continue
+        diff = _diff_configs(prev_flat, flat_cfg)
+        scored.append((len(diff), e, diff))
+    scored.sort(key=lambda t: t[0])
+
+    print("No exact duplicate found. Closest prior runs:")
+    for n_diff, e, diff in scored[:3]:
+        m = e.get("metrics") or {}
+        diff_keys = ", ".join(list(diff.keys())[:8]) + (" ..." if len(diff) > 8 else "")
+        print(
+            f"  - {e['run_id']} ({n_diff} key(s) differ: {diff_keys}) | verdict={e.get('verdict')} | "
+            f"RankIC={m.get('oos_rank_ic')} | ExecSharpe={m.get('exec_oos_net_sharpe')} | "
+            f"Acc={m.get('oos_accuracy')} | failures={e.get('failure_modes')}"
+        )
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Extract standardized QuantAutoML run insights.")
-    parser.add_argument("run_dirs", nargs="+", type=Path, help="One or more run output directories")
-    parser.add_argument("--out", type=Path, default=None, help="Output markdown path (default: insights/<name>.md)")
+    parser.add_argument("run_dirs", nargs="*", type=Path, help="One or more run output directories")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Output markdown path (default: insights/<mmm><dd>_<NN>.md)",
+    )
+    parser.add_argument(
+        "--id",
+        dest="report_id",
+        type=str,
+        default=None,
+        help="Explicit standardized report ID override (default: auto <mmm><dd>_<NN>)",
+    )
     parser.add_argument("--compare", action="store_true", help="Force multi-run comparison table mode")
+    parser.add_argument(
+        "--registry",
+        type=Path,
+        default=Path("insights") / "registry.jsonl",
+        help="Experiment registry JSONL path (default: insights/registry.jsonl)",
+    )
+    parser.add_argument("--no-registry", action="store_true", help="Skip updating insights/registry.jsonl")
+    parser.add_argument(
+        "--registry-only",
+        action="store_true",
+        help="Update insights/registry.jsonl without overwriting Markdown report",
+    )
+    parser.add_argument("--parent", type=str, default=None, help="Parent run_id for lineage and config_diff")
+    parser.add_argument("--hypothesis", type=str, default=None, help="1-sentence experiment hypothesis")
+    parser.add_argument(
+        "--verdict",
+        choices=["baseline", "improved", "neutral", "regressed", "dead_end"],
+        default=None,
+        help="Experiment verdict tag",
+    )
+    parser.add_argument(
+        "--check-config",
+        type=Path,
+        default=None,
+        help="Check candidate config.toml against registry.jsonl before running (exits 2 if duplicate)",
+    )
     args = parser.parse_args()
+
+    if args.check_config is not None:
+        raise SystemExit(check_config_against_registry(args.check_config, args.registry))
+
+    if not args.run_dirs:
+        parser.error("Provide at least one run directory or --check-config PATH")
 
     for rd in args.run_dirs:
         if not rd.is_dir():
@@ -664,19 +1079,53 @@ def main() -> None:
 
     runs = [load_run_data(rd) for rd in args.run_dirs]
     is_compare = args.compare or len(runs) > 1
+    insights_dir = args.out.parent if args.out is not None else Path("insights")
+    existing_list = load_registry(args.registry)
+    reserved_ids: set[str] = set()
+    for idx, run_data in enumerate(runs):
+        explicit = args.report_id if (len(runs) == 1 and idx == 0) else None
+        rid = _resolve_report_id(
+            run_data["path"],
+            explicit_id=explicit,
+            insights_dir=insights_dir,
+            existing_entries=existing_list,
+            reserved_ids=reserved_ids,
+        )
+        run_data["report_id"] = rid
+        reserved_ids.add(rid)
 
-    if args.out is not None:
-        out_path = args.out
-    elif is_compare:
-        slug = "_vs_".join(r["name"] for r in runs)
-        out_path = Path("insights") / f"compare_{slug}.md"
-    else:
-        out_path = Path("insights") / f"{runs[0]['name']}.md"
+    if not args.registry_only:
+        if args.out is not None:
+            out_path = args.out
+        elif is_compare:
+            slug = "_vs_".join(r["report_id"] for r in runs)
+            out_path = Path("insights") / f"compare_{slug}.md"
+        else:
+            out_path = Path("insights") / f"{runs[0]['report_id']}.md"
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    md = render_comparison_report(runs) if is_compare else render_single_report(runs[0], out_path)
-    out_path.write_text(md, encoding="utf-8")
-    print(f"Wrote insights report: {out_path}")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        md = render_comparison_report(runs) if is_compare else render_single_report(runs[0], out_path)
+        out_path.write_text(md, encoding="utf-8")
+        print(f"Wrote insights report: {out_path}")
+
+    if not args.no_registry:
+        entries_by_id = {e["run_id"]: e for e in existing_list if "run_id" in e}
+        for run_data in runs:
+            entry = build_registry_entry(
+                run_data,
+                parent_run_id=args.parent if len(runs) == 1 else None,
+                hypothesis=args.hypothesis if len(runs) == 1 else None,
+                verdict=args.verdict if len(runs) == 1 else None,
+                existing=entries_by_id.get(run_data["report_id"]),
+                entries_by_id=entries_by_id,
+            )
+            updated, same_oos = upsert_registry_entry(args.registry, entry)
+            entries_by_id[entry["run_id"]] = entry
+            print(
+                f"Updated registry: {args.registry} | run_id={entry['run_id']} ({entry['run_dir']}) | "
+                f"config_hash={entry['config_hash']} | failures={entry['failure_modes']} | "
+                f"oos_window_runs={same_oos}/{len(updated)}"
+            )
 
 
 if __name__ == "__main__":
