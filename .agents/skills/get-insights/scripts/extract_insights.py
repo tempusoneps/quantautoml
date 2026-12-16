@@ -151,6 +151,11 @@ def _summarize_tournament(tour: dict[str, Any] | None) -> list[dict[str, Any]]:
 
 def load_run_data(run_dir: Path) -> dict[str, Any]:
     run_dir = run_dir.resolve()
+    bt_dir = (
+        run_dir / "07_backtest"
+        if (run_dir / "07_backtest").is_dir()
+        else run_dir / "06_backtest"
+    )
     return {
         "name": run_dir.name,
         "path": run_dir,
@@ -171,12 +176,12 @@ def load_run_data(run_dir: Path) -> dict[str, Any]:
         "bundle": _load_json(run_dir / "05_packaging" / "bundle" / "bundle_manifest.json"),
         "execution_policy": _load_json(run_dir / "06_execution" / "02_policy_artifact.json"),
         "execution_report": _load_json(run_dir / "06_execution" / "04_oos_execution_report.json"),
-        "backtest": _load_json(run_dir / "07_backtest" / "01_backtest_report.json"),
-        "realworld": _load_json(run_dir / "07_backtest" / "02_realworld_report.json"),
-        "diagnostics": _load_json(run_dir / "07_backtest" / "03_regime_diagnostics.json"),
-        "trades": _parse_trades_csv(run_dir / "07_backtest" / "trades.csv"),
-        "returns_curve": (run_dir / "07_backtest" / "returns_curve.png")
-        if (run_dir / "07_backtest" / "returns_curve.png").is_file()
+        "backtest": _load_json(bt_dir / "01_backtest_report.json"),
+        "realworld": _load_json(bt_dir / "02_realworld_report.json"),
+        "diagnostics": _load_json(bt_dir / "03_regime_diagnostics.json"),
+        "trades": _parse_trades_csv(bt_dir / "trades.csv"),
+        "returns_curve": (bt_dir / "returns_curve.png")
+        if (bt_dir / "returns_curve.png").is_file()
         else None,
     }
 
