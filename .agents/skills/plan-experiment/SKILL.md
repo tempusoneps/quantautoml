@@ -11,7 +11,7 @@ Design the next **clean, falsifiable A/B optimization experiment** in Vietnamese
 
 **Symmetry with `get-insights`:**
 - `plan-experiment` (**Pre-run**): `registry.jsonl` + `LESSONS.md` + top 1–2 reports → A/B optimization proposals → validated `config.*.toml` (`--check-config`).
-- `get-insights` (**Post-run**): `runs/<dir>` → `insights/<mmm><dd>_<NN>.md` + `registry.jsonl` + `LESSONS.md`.
+- `get-insights` (**Post-run**): `runs/<dir>` → `insights/<YYYYMmm>/<mmm><dd>_<NN>.md` + `registry.jsonl` + `LESSONS.md`.
 
 ## When to Use
 
@@ -47,7 +47,7 @@ Inspect:
 ### Step 2: Read Distilled Lessons + Selective Reports (Tier 2 — Bounded Context)
 
 1. Read `insights/LESSONS.md` in full (`Proven Wins`, `Dead Ends`, `Open Hypotheses`).
-2. Read **at most 2** detailed reports (`insights/<best_run_id>.md`, and `insights/<latest_run_id>.md` if different — or one additional report directly relevant to the targeted `failure_mode`). Never read all historical `insights/*.md` files raw.
+2. Read **at most 2** detailed reports using the `report_path` printed by `summarize_experiments.py` (e.g. `insights/<YYYYMmm>/<best_run_id>.md`, and `<latest_run_id>` if different — or one additional report directly relevant to the targeted `failure_mode`). Never read all historical `insights/**/*.md` files raw.
 
 ### Step 3: Propose 2–3 Concrete A/B Optimization Options (in Vietnamese)
 
@@ -81,7 +81,7 @@ python3 .agents/skills/get-insights/scripts/extract_insights.py --check-config c
 # Run pipeline
 uv run quantautoml run --config config.<exp_slug>.toml --out runs/<exp_slug>
 
-# Post-run analysis & registry update (auto-named insights/<mmm><dd>_<NN>.md)
+# Post-run analysis & registry update (auto-named insights/<YYYYMmm>/<mmm><dd>_<NN>.md)
 python3 .agents/skills/get-insights/scripts/extract_insights.py runs/<exp_slug> \
   --parent <parent_run_id> \
   --hypothesis "<1-sentence hypothesis>"
