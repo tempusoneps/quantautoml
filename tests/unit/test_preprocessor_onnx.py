@@ -56,3 +56,22 @@ def test_single_row_input(fitted, tmp_path: Path) -> None:
     build_preprocessor_onnx(funnel.preprocessor_spec(), path)
     out = run_preprocessor_onnx(path, split.val.X[:1])
     assert out.shape[0] == 1
+
+
+def test_onnx_matches_funnel_transform_with_winsorize_clip_and_nans(tmp_path: Path) -> None:
+    ds = _dataset()
+    split = _split(ds)
+    cfg = _cfg().model_copy(update={"winsorize_quantiles": (0.01, 0.99)})
+    funnel = FeatureFunnel(cfg).fit(split, ds)
+    spec = funnel.preprocessor_spec()
+    assert len(spec.clip_bounds) > 0
+
+    path = tmp_path / "preprocessor_clip.onnx"
+    build_preprocessor_onnx(spec, path)
+    X_val = dirty(split.val.X, seed=9)
+    X_val[0, :] = np.float32(1e12)
+    X_val[1, :] = np.float32(-1e12)
+    out = run_preprocessor_onnx(path, X_val)
+    expected = funnel.transform(replace(split.val, X=X_val)).X
+    assert out.dtype == np.float32 and out.shape == expected.shape
+    assert np.array_equal(out, expected, equal_nan=True)

@@ -61,6 +61,33 @@ class PolicySelectionResult:
     hurdle_applied: bool
 
 
+def _select_top_per_policy(
+    by_cal: Sequence[PolicyCandidateResult], per_policy: int = 2
+) -> list[PolicyCandidateResult]:
+    """Keep up to ``per_policy`` Cal-ranked candidates per policy family so no single
+    grid-heavy policy can crowd out other families before Val selection."""
+    counts: dict[str, int] = {}
+    pool: list[PolicyCandidateResult] = []
+    for cand in by_cal:
+        seen = counts.get(cand.policy_name, 0)
+        if seen < per_policy:
+            pool.append(cand)
+            counts[cand.policy_name] = seen + 1
+    return pool
+
+
+def _is_eligible_baseline(cand: PolicyCandidateResult, cfg: ExecutionConfig) -> bool:
+    """Return True only if a candidate satisfies Val trade-count and side-balance floors."""
+    if cand.val_n_trades < cfg.min_trades_per_segment:
+        return False
+    if (
+        cfg.min_side_trade_ratio > 0.0
+        and cand.val_metrics.side_balance_ratio < cfg.min_side_trade_ratio
+    ):
+        return False
+    return True
+
+
 def _val_selection_score(cand: PolicyCandidateResult, cfg: ExecutionConfig) -> float:
     """Stability-aware selection score across Cal segments and Val.
 
@@ -72,7 +99,21 @@ def _val_selection_score(cand: PolicyCandidateResult, cfg: ExecutionConfig) -> f
     worst_sharpe = min(seg_sharpes)
     mdd_pen = cfg.mdd_penalty_weight * max(0.0, cand.val_mdd - cfg.max_mdd_penalty_threshold)
     trade_pen = 2.0 if cand.val_n_trades < cfg.min_trades_per_segment else 0.0
-    return 0.5 * cand.val_net_sharpe + 0.5 * worst_sharpe - mdd_pen - trade_pen
+    side_pen = (
+        1.5
+        if cfg.min_side_trade_ratio > 0.0
+        and cand.val_metrics.side_balance_ratio < cfg.min_side_trade_ratio
+        else 0.0
+    )
+    drag_pen = (
+        max(
+            0.0,
+            (cand.val_metrics.gross_sharpe - cand.val_metrics.net_sharpe) - cfg.max_sharpe_drag,
+        )
+        if cfg.max_sharpe_drag is not None
+        else 0.0
+    )
+    return 0.5 * cand.val_net_sharpe + 0.5 * worst_sharpe - mdd_pen - trade_pen - side_pen - drag_pen
 
 
 def evaluate_weights_summary(
@@ -101,7 +142,12 @@ def evaluate_weights_summary(
     mdd = _max_drawdown(net)
 
     active = np.abs(pos) > 1e-9
-    entries = int(np.sum((np.sign(pos) != 0) & (np.sign(pos) != np.sign(prev))))
+    pos_sign = np.sign(pos)
+    prev_sign = np.sign(prev)
+    long_entries = int(np.sum((pos_sign > 0) & (pos_sign != prev_sign)))
+    short_entries = int(np.sum((pos_sign < 0) & (pos_sign != prev_sign)))
+    entries = long_entries + short_entries
+    side_balance_ratio = float(min(long_entries, short_entries) / entries) if entries > 0 else 0.0
     avg_hold = float(active.sum()) / max(entries, 1)
     gross_ret_pct = float(np.sum(gross) * 100.0)
     net_ret_pct = float(np.sum(net) * 100.0)
@@ -116,6 +162,9 @@ def evaluate_weights_summary(
         n_trades=entries,
         avg_hold_bars=avg_hold,
         active_ratio=float(np.mean(active)) if len(active) else 0.0,
+        long_trades=long_entries,
+        short_trades=short_entries,
+        side_balance_ratio=side_balance_ratio,
     )
 
 
@@ -211,17 +260,25 @@ class PolicySelector:
                 )
             )
 
-        # Rank top candidates on Cal, then pick best stability-adjusted candidate on Cal+Val
+        # Rank top candidates per policy family on Cal, then pick best stability-adjusted on Cal+Val
         by_cal = sorted(results, key=lambda r: r.cal_score, reverse=True)
-        top_k = by_cal[: max(1, min(5, len(by_cal)))]
+        top_k = _select_top_per_policy(by_cal, per_policy=2)
         best_val = max(top_k, key=lambda r: _val_selection_score(r, self.cfg))
 
-        # Earn Its Place: simplest baseline (lowest complexity) vs best_val
-        baseline = min(results, key=lambda r: (self._policy_complexity(r.policy_name), -r.cal_score))
+        # Earn Its Place: simplest eligible baseline (lowest complexity) vs best_val
+        baseline = min(
+            results,
+            key=lambda r: (
+                self._policy_complexity(r.policy_name),
+                not _is_eligible_baseline(r, self.cfg),
+                -r.cal_score,
+            ),
+        )
         hurdle_applied = False
         chosen = best_val
         if (
-            self._policy_complexity(best_val.policy_name)
+            _is_eligible_baseline(baseline, self.cfg)
+            and self._policy_complexity(best_val.policy_name)
             > self._policy_complexity(baseline.policy_name)
         ):
             required = baseline.val_net_sharpe * (1.0 + self.cfg.hurdle_ratio)
@@ -244,6 +301,7 @@ class PolicySelector:
             execution_price=self.cfg.execution_price,
             session_flat_time=self.session_flat_time,
             session_bar_minutes=self.cfg.session_bar_minutes,
+            edge_center_window=self.cfg.edge_center_window,
             fitted_on_segments=[name for name, _, _ in cal_contexts],
             selected_on_segment=val_name,
         )
@@ -267,8 +325,11 @@ class PolicySelector:
                             (RiskAdjustedEVPolicy(z_enter=z_enter, z_exit=z_exit), delta)
                         )
         if "cost_aware_deadzone" in cfg.candidates:
-            for mult in cfg.cost_multiplier_grid:
-                specs.append((CostAwareDeadzonePolicy(cost_multiplier=mult, exit_multiplier=0.0), 0.0))
+            for mult, exit_m in itertools.product(cfg.cost_multiplier_grid, cfg.exit_multiplier_grid):
+                if exit_m <= mult:
+                    specs.append(
+                        (CostAwareDeadzonePolicy(cost_multiplier=mult, exit_multiplier=exit_m), 0.0)
+                    )
         if "neutral_cross" in cfg.candidates:
             for enter_p, exit_p in itertools.product(cfg.enter_pct_grid, cfg.exit_pct_grid):
                 if exit_p >= enter_p:
@@ -283,11 +344,13 @@ class PolicySelector:
                         )
                     )
         if "continuous_vol_target" in cfg.candidates:
-            for mult, delta in itertools.product(cfg.cost_multiplier_grid, cfg.rebalance_delta_grid):
+            for mult, delta, dz in itertools.product(
+                cfg.cost_multiplier_grid, cfg.rebalance_delta_grid, cfg.deadzone_bps_grid
+            ):
                 scale_bps = max(5.0, mult * 6.0)
                 specs.append(
                     (
-                        ContinuousConvictionPolicy(edge_scale_bps=scale_bps, deadzone_bps=0.0),
+                        ContinuousConvictionPolicy(edge_scale_bps=scale_bps, deadzone_bps=dz),
                         delta,
                     )
                 )
@@ -318,6 +381,7 @@ class PolicySelector:
             risk_overlays=overlays,
             session_flat_time=self.session_flat_time,
             session_bar_minutes=self.cfg.session_bar_minutes,
+            edge_center_window=self.cfg.edge_center_window,
         )
 
     @staticmethod

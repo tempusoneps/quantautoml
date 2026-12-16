@@ -85,7 +85,7 @@ ignore_other_columns = true
 
 ```toml
 [features]
-mode = "funnel_8"               # Chỉ hỗ trợ chế độ hợp nhất "funnel_8" (F1 -> F8)
+mode = "funnel_stat"            # "funnel_stat" (thuần thống kê, mặc định) | "funnel_gbdt" (kèm F4 GBDT Mix)
 ic_horizons = { 1 = "fwd_ret_1", 5 = "fwd_ret_5", 10 = "fwd_ret_10", 21 = "fwd_ret_21" }
 target_horizon = 5
 price_col = "Close"
@@ -122,7 +122,7 @@ gbdt_mix_random_state = 42
 
 | Khóa | Mặc định | Ràng buộc | Tầng lọc | Ý nghĩa chi tiết |
 | :--- | :--- | :--- | :--- | :--- |
-| `features.mode` | `"funnel_8"` | `"funnel_8"` | **Funnel** | Chế độ phễu lọc 8 tầng hợp nhất (`F1 -> F2(Stationarity) -> F3(IC Stability) -> F4(GBDT Mix) -> F5(Collinearity) -> F6(Clustering) -> F7(Regime Synergy) -> F8(JMI)`). |
+| `features.mode` | `"funnel_stat"` | `"funnel_stat"`, `"funnel_gbdt"` | **Funnel** | Chọn phễu lọc 8 tầng: `"funnel_stat"` (thuần thống kê: `F1 -> F2a(Variance) -> F2(Stationarity) -> F3(IC Stability) -> F5(Collinearity) -> F6(Clustering) -> F7(Regime Synergy) -> F8(JMI)`) hoặc `"funnel_gbdt"` (`F1 -> F2(Stationarity) -> F3(IC Stability) -> F4(GBDT Mix) -> F5(Collinearity) -> F6(Clustering) -> F7(Regime Synergy) -> F8(JMI)`). |
 | `features.ic_horizons` | `{}` | Bắt buộc | **F3** | Từ điển ánh xạ kỳ hạn (số nến $h$) sang tên cột lợi suất tương lai. Nếu cột chưa có trong `labels_aux`, `DataIngestion` tự động tính `fwd_ret_h = Close[t+h]/Close[t] - 1` từ cột `price_col`. |
 | `features.target_horizon` | `None` | Thuộc `ic_horizons` | **F3–F5** | Kỳ hạn mục tiêu chính ($h_{\text{target}}$) để chấm điểm IC và ICIR. |
 | `features.price_col` | `"Close"` | Tên cột trong `X` | Ingestion | Tên cột giá đóng cửa trong file features dùng để tự suy `fwd_ret_*`. |

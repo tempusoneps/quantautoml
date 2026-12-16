@@ -327,3 +327,47 @@ def test_all_columns_gated_yields_empty_output() -> None:
     assert f.scores_ == {} and f.missing_kind_ == {}
     out = f.transform(X)
     assert out.shape == (N, 0) and out.dtype == np.float32
+
+
+def test_winsorize_clips_continuous_spikes_using_train_quantiles_only() -> None:
+    y = _labels()
+    rng = np.random.default_rng(42)
+    cont = rng.normal(0.0, 1.0, size=N).astype(np.float32)
+    cont[0] = 1e9  # extreme divide-by-zero spike in Train
+    cont[1] = -1e9
+    cont[2] = np.nan
+    disc = rng.integers(0, 3, size=N).astype(np.float32)
+    X_tr = np.column_stack([cont, disc]).astype(np.float32)
+
+    cfg = FeaturesConfig(
+        ic_horizons={1: "fwd_ret_1"},
+        target_horizon=1,
+        winsorize_quantiles=(0.01, 0.99),
+    )
+    f = _fit(X_tr, y, ("cont", "disc"), discrete=("disc",), cfg=cfg)
+    assert 0 in f.clip_bounds_
+    assert 1 not in f.clip_bounds_  # discrete column untouched
+
+    X_val = np.array([[1e12, 2.0], [-1e12, 0.0], [np.nan, 1.0], [0.25, 1.0]], dtype=np.float32)
+    out = f.transform(X_val)
+    lo, hi = f.clip_bounds_[0]
+    assert out[0, 0] == pytest.approx(hi)
+    assert out[1, 0] == pytest.approx(lo)
+    assert np.isnan(out[2, 0])
+    assert out[3, 0] == pytest.approx(0.25)
+    assert out[0, 1] == pytest.approx(2.0)
+
+
+def test_exclude_patterns_drops_matching_columns_in_f1() -> None:
+    y = _labels()
+    rng = np.random.default_rng(77)
+    X = rng.normal(size=(N, 3)).astype(np.float32)
+    cfg = FeaturesConfig(
+        ic_horizons={1: "fwd_ret_1"},
+        target_horizon=1,
+        exclude_patterns=["lunch_*", "time_int"],
+    )
+    f = _fit(X, y, ("lunch_high", "time_int", "alpha_sig"), cfg=cfg)
+    assert f.output_names_ == ("alpha_sig",)
+    assert "lunch_high" in f.report_.dropped
+    assert "time_int" in f.report_.dropped

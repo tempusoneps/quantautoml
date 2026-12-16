@@ -17,6 +17,8 @@ from quantautoml.execution.exporter import build_engine_from_artifact, export_or
 from quantautoml.execution.selector import (
     PolicyCandidateResult,
     PolicySelector,
+    _is_eligible_baseline,
+    _select_top_per_policy,
     _val_selection_score,
 )
 
@@ -209,3 +211,96 @@ def test_val_selection_score_penalizes_val_mdd_and_low_trades() -> None:
 
     assert _val_selection_score(clean, cfg) - _val_selection_score(high_mdd, cfg) == pytest.approx(5.0 * 0.10)
     assert _val_selection_score(clean, cfg) - _val_selection_score(low_trades, cfg) == pytest.approx(2.0)
+
+
+def test_val_selection_score_penalizes_side_imbalance_and_sharpe_drag() -> None:
+    cfg = ExecutionConfig(
+        min_trades_per_segment=20,
+        min_side_trade_ratio=0.15,
+        max_sharpe_drag=0.80,
+    )
+    balanced_m = ExecutionMetricsSummary(
+        gross_sharpe=2.4, net_sharpe=2.0, gross_return_pct=12.0, net_return_pct=10.0,
+        cost_drag_pct=2.0, max_drawdown=0.04, mean_turnover=0.01, n_trades=100,
+        avg_hold_bars=15.0, active_ratio=0.5, long_trades=45, short_trades=55, side_balance_ratio=0.45,
+    )
+    one_sided_m = ExecutionMetricsSummary(
+        gross_sharpe=2.4, net_sharpe=2.0, gross_return_pct=12.0, net_return_pct=10.0,
+        cost_drag_pct=2.0, max_drawdown=0.04, mean_turnover=0.01, n_trades=100,
+        avg_hold_bars=15.0, active_ratio=0.5, long_trades=3, short_trades=97, side_balance_ratio=0.03,
+    )
+    high_drag_m = ExecutionMetricsSummary(
+        gross_sharpe=3.3, net_sharpe=2.0, gross_return_pct=20.0, net_return_pct=10.0,
+        cost_drag_pct=10.0, max_drawdown=0.04, mean_turnover=0.04, n_trades=100,
+        avg_hold_bars=8.0, active_ratio=0.5, long_trades=45, short_trades=55, side_balance_ratio=0.45,
+    )
+    def wrap(vm: ExecutionMetricsSummary) -> PolicyCandidateResult:
+        return PolicyCandidateResult(
+            policy_name="continuous_vol_target", policy_params={}, rebalance_delta=0.2,
+            cal_score=2.0, cal_net_sharpe=2.0, val_net_sharpe=vm.net_sharpe,
+            val_net_return_pct=vm.net_return_pct, val_mdd=vm.max_drawdown,
+            val_n_trades=vm.n_trades, cal_metrics={"cal_a": balanced_m}, val_metrics=vm,
+        )
+
+    s_bal = _val_selection_score(wrap(balanced_m), cfg)
+    s_one = _val_selection_score(wrap(one_sided_m), cfg)
+    s_drag = _val_selection_score(wrap(high_drag_m), cfg)
+    assert s_bal - s_one == pytest.approx(1.5)
+    assert s_bal - s_drag == pytest.approx(0.5)
+
+
+def test_selector_deadzone_exit_grids_and_edge_centering_standalone_parity(tmp_path: Path) -> None:
+    cal_ctx, cal_y, cal_idx = _synthetic_segment(350, seed=41, start_offset=0)
+    val_ctx, _, val_idx = _synthetic_segment(350, seed=42, start_offset=400)
+    oos_ctx, _, oos_idx = _synthetic_segment(250, seed=43, start_offset=800)
+
+    cfg = ExecutionConfig(
+        candidates=["cost_aware_deadzone", "continuous_vol_target"],
+        edge_horizon=10,
+        cost_multiplier_grid=[2.0, 3.5],
+        exit_multiplier_grid=[0.0, 0.5],
+        deadzone_bps_grid=[0.0, 2.0],
+        rebalance_delta_grid=[0.2],
+        edge_center_window=50,
+        min_side_trade_ratio=0.10,
+        vol_lookback=20,
+        min_trades_per_segment=1,
+    )
+    res = PolicySelector(cfg).select(
+        fit_y=cal_y,
+        fit_close=cal_ctx.close_px,
+        cal_contexts=[("cal_a", cal_ctx, cal_idx)],
+        val_context=("val", val_ctx, val_idx),
+        oos_index=oos_idx,
+    )
+    assert res.artifact.edge_center_window == 50
+    assert res.selected_candidate.val_metrics.long_trades + res.selected_candidate.val_metrics.short_trades == res.selected_candidate.val_metrics.n_trades
+    artifact_path, engine_path = export_order_engine(res.artifact, tmp_path)
+
+    py_w = build_engine_from_artifact(res.artifact).generate_batch(oos_ctx).target_weights
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("order_engine_v24", str(engine_path))
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    eng = mod.OrderEngine(artifact_path)
+    standalone_w = eng.generate_batch(oos_ctx.proba, oos_ctx.scores, oos_ctx.close_px, cost_bps=2.5)
+    np.testing.assert_allclose(py_w, standalone_w, atol=1e-10, rtol=0.0)
+
+
+def test_select_top_per_policy_and_baseline_eligibility_contracts() -> None:
+    cfg = ExecutionConfig(min_trades_per_segment=20, min_side_trade_ratio=0.15)
+    by_cal = [
+        _make_candidate("neutral_cross", 2.8, 2.7, 0.8),
+        _make_candidate("neutral_cross", 2.7, 2.6, 0.7),
+        _make_candidate("neutral_cross", 2.6, 2.5, 0.6),
+        _make_candidate("cost_aware_deadzone", 2.3, 2.2, 1.1, val_trades=7),
+        _make_candidate("continuous_vol_target", 2.1, 2.1, 1.9, val_trades=80),
+    ]
+    pool = _select_top_per_policy(by_cal, per_policy=2)
+    names = [c.policy_name for c in pool]
+    assert names.count("neutral_cross") == 2
+    assert "cost_aware_deadzone" in names
+    assert "continuous_vol_target" in names
+    assert _is_eligible_baseline(by_cal[3], cfg) is False
+    assert _is_eligible_baseline(by_cal[4], cfg) is True

@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from quantautoml.backtest.diagnostics import diagnose_run_dir
 from quantautoml.common.exceptions import QuantAutoMLError
 from quantautoml.execution.runner import run_execution_on_run_dir
-from quantautoml.pipeline import run_pipeline
+from quantautoml.pipeline import run_pipeline, run_walkforward_pipeline
 
 
 def _format_duration(seconds: float) -> str:
@@ -81,6 +81,40 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="optional output directory (default: <run-dir>/06_execution)",
     )
+    wf = sub.add_parser(
+        "walkforward",
+        help="run multi-window purged Walk-Forward OOS validation",
+    )
+    wf.add_argument(
+        "--config",
+        type=Path,
+        default=Path("config.toml"),
+        help="path to TOML config (default: config.toml)",
+    )
+    wf.add_argument(
+        "--out",
+        type=Path,
+        default=Path("runs/walkforward"),
+        help="output directory (default: runs/walkforward)",
+    )
+    wf.add_argument(
+        "--n-windows",
+        type=int,
+        default=4,
+        help="number of chronological OOS windows (>= 2, default: 4)",
+    )
+    wf.add_argument(
+        "--min-train-ratio",
+        type=float,
+        default=0.5,
+        help="minimum initial training prefix ratio in (0, 1) (default: 0.5)",
+    )
+    wf.add_argument(
+        "--min-oos-bars",
+        type=int,
+        default=200,
+        help="minimum bars per OOS window (default: 200)",
+    )
     return parser
 
 
@@ -88,6 +122,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     start_dt = datetime.now()
     t0 = time.perf_counter()
+    if args.command == "walkforward":
+        try:
+            report = run_walkforward_pipeline(
+                args.config,
+                args.out,
+                n_windows=args.n_windows,
+                min_train_ratio=args.min_train_ratio,
+                min_oos_bars=args.min_oos_bars,
+            )
+        except (QuantAutoMLError, ValidationError, OSError) as exc:
+            elapsed = time.perf_counter() - t0
+            end_dt = datetime.now()
+            print(
+                f"error: {exc} (end={end_dt.strftime('%Y-%m-%d %H:%M:%S')} duration={_format_duration(elapsed)})",
+                file=sys.stderr,
+            )
+            return 1
+        elapsed = time.perf_counter() - t0
+        print(
+            f"windows={report.n_windows} completed={report.n_completed} "
+            f"accepted={report.n_accepted} ({report.acceptance_rate:.0%}) "
+            f"mean_ic={report.mean_rank_ic:+.4f} mean_net_sharpe={report.mean_net_sharpe:.3f} "
+            f"worst_mdd={report.worst_mdd*100:.2f}% duration={_format_duration(elapsed)} -> {args.out}"
+        )
+        return 0
     if args.command == "execution":
         try:
             res = run_execution_on_run_dir(

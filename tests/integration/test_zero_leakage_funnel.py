@@ -32,9 +32,9 @@ HORIZONS = (1, 5, 10, 21)
 SIGNAL_LOADING = 0.4045  # corr(s_i, r) = a / sqrt(5 a^2 + 1) = 0.30 with 5 signals
 STAGES = (
     "f1_triage",
+    "f2a_variance",
     "f2_stationarity",
     "f3_ic_stability",
-    "f4_gbdt_mix",
     "f5_collinearity",
     "f6_clustering",
     "f7_regime_synergy",

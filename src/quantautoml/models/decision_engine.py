@@ -13,8 +13,8 @@ from scipy.stats import rankdata
 
 from quantautoml.common.config import ModelsConfig
 from quantautoml.common.exceptions import InvalidDataError
-from quantautoml.metrics.ic import calc_rank_ic
-from quantautoml.models.tournament import TournamentResult
+from quantautoml.metrics.ic import calc_ic_sharpe, calc_rank_ic
+from quantautoml.models.tournament import TournamentResult, fold_subwindow_ics
 
 _TIE_TOL = 1e-12
 
@@ -35,6 +35,7 @@ class DecisionReport(BaseModel):
     pairwise_correlations: dict[str, float]
     diversity_score: float
     marginal_gain: float
+    ic_sharpe_gain: float = 0.0
     wf_consistency: float
     rationale: str
 
@@ -190,11 +191,31 @@ class ModelDecisionEngine:
             )
         single_best_pred = preds[best_single_name]
 
-        # 2. Marginal Gain Condition: Ensemble Rank IC vs Single Best Rank IC
+        # 2. Marginal Gain Condition: Rank IC and relative sub-window IC Sharpe vs Single Best
         ic_single = calc_rank_ic(single_best_pred, y_test)[0]
         ic_ens = calc_rank_ic(ens_pred, y_test)[0]
         marginal_gain = float(ic_ens - ic_single)
-        cond_gain = marginal_gain >= self.cfg.marginal_gain_threshold
+
+        single_sub_ics: list[float] = []
+        ens_sub_ics: list[float] = []
+        for sl in fold_slices:
+            single_sub_ics.extend(
+                fold_subwindow_ics(single_best_pred[sl], y_test[sl], ic_window=self.cfg.ic_window)
+            )
+            ens_sub_ics.extend(
+                fold_subwindow_ics(ens_pred[sl], y_test[sl], ic_window=self.cfg.ic_window)
+            )
+        ic_sharpe_single = float(calc_ic_sharpe(np.asarray(single_sub_ics, dtype=np.float64)))
+        ic_sharpe_ens = float(calc_ic_sharpe(np.asarray(ens_sub_ics, dtype=np.float64)))
+        if ic_sharpe_single > 1e-6:
+            ic_sharpe_gain = float((ic_sharpe_ens - ic_sharpe_single) / ic_sharpe_single)
+        else:
+            ic_sharpe_gain = float(ic_sharpe_ens - ic_sharpe_single)
+
+        if self.cfg.marginal_gain_metric == "ic_sharpe":
+            cond_gain = ic_sharpe_gain >= self.cfg.marginal_gain_threshold
+        else:
+            cond_gain = marginal_gain >= self.cfg.marginal_gain_threshold
 
         # 3. Walk-Forward Consistency Condition: Across folds
         n_outperform = 0
@@ -210,9 +231,14 @@ class ModelDecisionEngine:
 
         reasons: list[str] = []
         if not cond_gain:
-            reasons.append(
-                f"Marginal gain insufficient ({marginal_gain:+.4f} < {self.cfg.marginal_gain_threshold:+.4f})"
-            )
+            if self.cfg.marginal_gain_metric == "ic_sharpe":
+                reasons.append(
+                    f"Marginal IC Sharpe gain insufficient ({ic_sharpe_gain:+.2%} < {self.cfg.marginal_gain_threshold:+.2%})"
+                )
+            else:
+                reasons.append(
+                    f"Marginal gain insufficient ({marginal_gain:+.4f} < {self.cfg.marginal_gain_threshold:+.4f})"
+                )
         if not cond_consistency:
             reasons.append(
                 f"Walk-Forward consistency too low ({wf_consistency:.1%} < {self.cfg.wf_consistency_threshold:.1%})"
@@ -240,6 +266,7 @@ class ModelDecisionEngine:
             pairwise_correlations=pairwise_corrs,
             diversity_score=diversity_score,
             marginal_gain=marginal_gain,
+            ic_sharpe_gain=ic_sharpe_gain,
             wf_consistency=wf_consistency,
             rationale=rationale,
         )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Sequence
 from copy import deepcopy
 
@@ -36,6 +37,7 @@ class StreamingOrderEngine:
         risk_overlays: Sequence[BaseRiskOverlay] = (),
         session_flat_time: str | None = None,
         session_bar_minutes: int = 5,
+        edge_center_window: int = 0,
     ) -> None:
         self._edge = edge_estimator
         self._policy = deepcopy(policy)
@@ -43,6 +45,9 @@ class StreamingOrderEngine:
         self._overlays = [deepcopy(ov) for ov in risk_overlays]
         self._flat_minutes = _parse_hhmm(session_flat_time)
         self._bar_minutes = max(int(session_bar_minutes), 1)
+        self._edge_center_window = max(int(edge_center_window), 0)
+        self._edge_buf: deque[float] = deque()
+        self._edge_sum: float = 0.0
         self._prev_weight: float = 0.0
         self.reset()
 
@@ -57,7 +62,19 @@ class StreamingOrderEngine:
         self._turnover.reset()
         for ov in self._overlays:
             ov.reset()
+        self._edge_buf.clear()
+        self._edge_sum = 0.0
         self._prev_weight = 0.0
+
+    def _center_edge(self, edge_t: float) -> float:
+        if self._edge_center_window < 2 or not np.isfinite(edge_t):
+            return edge_t
+        centered = edge_t - (self._edge_sum / float(len(self._edge_buf))) if self._edge_buf else edge_t
+        if len(self._edge_buf) == self._edge_center_window:
+            self._edge_sum -= self._edge_buf.popleft()
+        self._edge_buf.append(float(edge_t))
+        self._edge_sum += float(edge_t)
+        return float(centered)
 
     def step_precomputed(
         self,
@@ -71,9 +88,10 @@ class StreamingOrderEngine:
         std_t: float = 0.0,
     ) -> float:
         tau_rem = self._tau_rem(minute_of_day)
+        eff_edge = self._center_edge(edge_t)
         raw_w = self._policy.step(
             score_t=score_t,
-            edge_bps_t=edge_t,
+            edge_bps_t=eff_edge,
             cost_bps=cost_bps,
             std_bps_t=std_t,
             tau_rem=tau_rem,
@@ -136,6 +154,7 @@ class ComposedOrderEngine:
         risk_overlays: Sequence[BaseRiskOverlay] = (),
         session_flat_time: str | None = None,
         session_bar_minutes: int = 5,
+        edge_center_window: int = 0,
     ) -> None:
         self.edge_estimator = edge_estimator
         self.policy = policy
@@ -143,6 +162,7 @@ class ComposedOrderEngine:
         self.risk_overlays = tuple(risk_overlays)
         self.session_flat_time = session_flat_time
         self.session_bar_minutes = max(int(session_bar_minutes), 1)
+        self.edge_center_window = max(int(edge_center_window), 0)
 
     def create_stream(self) -> StreamingOrderEngine:
         return StreamingOrderEngine(
@@ -152,6 +172,7 @@ class ComposedOrderEngine:
             risk_overlays=self.risk_overlays,
             session_flat_time=self.session_flat_time,
             session_bar_minutes=self.session_bar_minutes,
+            edge_center_window=self.edge_center_window,
         )
 
     def generate_batch(self, ctx: ExecutionContext) -> OrderPlan:

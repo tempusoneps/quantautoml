@@ -91,7 +91,7 @@ _ALLOWED_MODELS = {"lightgbm", "xgboost", "catboost"}
 
 
 class FeaturesConfig(_Strict):
-    mode: Literal["funnel_8"] = "funnel_8"
+    mode: Literal["funnel_stat", "funnel_gbdt"] = "funnel_stat"
     ic_horizons: dict[int, str] = Field(default_factory=dict)
     target_horizon: int | None = None
     # Ingestion derives any ic_horizons column missing from the labels file as
@@ -108,8 +108,11 @@ class FeaturesConfig(_Strict):
     min_cv: float = Field(default=1e-6, ge=0.0)
     max_peak_var_ratio: float | None = Field(default=None, gt=0.0)
     max_temporal_drift: float | None = Field(default=1.5, gt=0.0)
+    max_block_std_ratio: float | None = Field(default=None, gt=1.0)
     max_lag1_autocorr: float = Field(default=0.995, gt=0.0, lt=1.0)
     stationarity_blocks: int = Field(default=4, ge=2)
+    winsorize_quantiles: tuple[float, float] | None = None
+    exclude_patterns: list[str] = Field(default_factory=list)
     max_features: int = Field(default=30, ge=1)
     monotonic_tolerance: float = Field(default=0.05, ge=0.0)
     mi_floor: float = Field(default=0.0, ge=0.0)
@@ -131,6 +134,19 @@ class FeaturesConfig(_Strict):
     gbdt_mix_device: Literal["auto", "cpu", "cuda"] = "cpu"
     gbdt_mix_random_state: int = Field(default=42)
 
+    @field_validator("winsorize_quantiles")
+    @classmethod
+    def _validate_winsorize_quantiles(
+        cls, v: tuple[float, float] | None
+    ) -> tuple[float, float] | None:
+        if v is not None:
+            lo, hi = v
+            if not (0.0 < lo < hi < 1.0):
+                raise ValueError(
+                    f"features.winsorize_quantiles must satisfy 0 < low < high < 1, got {v}"
+                )
+        return v
+
     @field_validator("gbdt_mix_models")
     @classmethod
     def _validate_gbdt_mix_models(cls, v: list[str]) -> list[str]:
@@ -147,12 +163,14 @@ class FeaturesConfig(_Strict):
     def _validate_mode_requirements(self) -> Self:
         if not self.ic_horizons or self.target_horizon is None:
             raise ValueError(
-                "features.ic_horizons and features.target_horizon are required for funnel_8"
+                f"features.ic_horizons and features.target_horizon are required for {self.mode}"
             )
         if self.target_horizon not in self.ic_horizons:
             raise ValueError("features.target_horizon must be a key of features.ic_horizons")
-        if self.gbdt_mix_strategy == "vote" and self.gbdt_mix_min_votes > len(
-            self.gbdt_mix_models
+        if (
+            self.mode == "funnel_gbdt"
+            and self.gbdt_mix_strategy == "vote"
+            and self.gbdt_mix_min_votes > len(self.gbdt_mix_models)
         ):
             raise ValueError(
                 "features.gbdt_mix_min_votes cannot exceed len(features.gbdt_mix_models)"
@@ -165,6 +183,7 @@ class ModelsConfig(_Strict):
     tuning_trials: int = Field(default=50, ge=1)
     n_wf_folds: int = Field(default=5, ge=2)
     diversity_threshold: float = Field(default=0.88, gt=0.0, le=1.0)
+    marginal_gain_metric: Literal["rank_ic", "ic_sharpe"] = "rank_ic"
     marginal_gain_threshold: float = Field(default=0.015, ge=0.0)
     wf_consistency_threshold: float = Field(default=0.60, gt=0.0, le=1.0)
     complexity_penalty: float = Field(default=0.25, ge=0.0)
@@ -197,6 +216,7 @@ class EnsembleConfig(_Strict):
     shrinkage_factor: float = Field(default=0.10, ge=0.0, le=1.0)
     hurdle_ratio: float = Field(default=0.05, ge=0.0)
     max_ece_threshold: float = Field(default=0.05, gt=0.0, le=1.0)
+    min_temperature: float = Field(default=0.01, gt=0.0, le=1.0)
     ic_window: int | None = Field(default=None, ge=20)
     random_state: int = Field(default=42)
     tune_class_multipliers: bool = True
@@ -326,6 +346,8 @@ class ExecutionConfig(_Strict):
     edge_horizon: int = Field(default=21, ge=1)
     execution_price: Literal["close", "next_open"] = "next_open"
     cost_multiplier_grid: list[float] = Field(default_factory=lambda: [1.5, 2.5, 3.5])
+    exit_multiplier_grid: list[float] = Field(default_factory=lambda: [0.0])
+    deadzone_bps_grid: list[float] = Field(default_factory=lambda: [0.0])
     rebalance_delta_grid: list[float] = Field(default_factory=lambda: [0.20, 0.35, 0.50])
     enter_pct_grid: list[float] = Field(default_factory=lambda: [0.10, 0.15, 0.20])
     exit_pct_grid: list[float] = Field(default_factory=lambda: [0.30, 0.40, 0.50, 0.55])
@@ -337,6 +359,9 @@ class ExecutionConfig(_Strict):
     vol_lookback: int = Field(default=42, ge=5)
     min_confidence: float = Field(default=0.0, ge=0.0, lt=1.0)
     min_trades_per_segment: int = Field(default=20, ge=1)
+    min_side_trade_ratio: float = Field(default=0.0, ge=0.0, le=0.5)
+    max_sharpe_drag: float | None = Field(default=None, gt=0.0)
+    edge_center_window: int = Field(default=0, ge=0)
     max_mdd_penalty_threshold: float = Field(default=0.18, gt=0.0)
     mdd_penalty_weight: float = Field(default=5.0, ge=0.0)
     complexity_penalty: float = Field(default=0.05, ge=0.0)
@@ -363,13 +388,13 @@ class ExecutionConfig(_Strict):
             raise ValueError("grid values must be finite and > 0")
         return v
 
-    @field_validator("ev_z_exit_grid")
+    @field_validator("ev_z_exit_grid", "exit_multiplier_grid", "deadzone_bps_grid")
     @classmethod
     def _validate_nonneg_grid(cls, v: list[float]) -> list[float]:
         if not v:
-            raise ValueError("ev_z_exit_grid must not be empty")
+            raise ValueError("grid must not be empty")
         if any(not math.isfinite(x) or x < 0.0 for x in v):
-            raise ValueError("ev_z_exit_grid values must be finite and >= 0")
+            raise ValueError("grid values must be finite and >= 0")
         return v
 
     @field_validator("rebalance_delta_grid")

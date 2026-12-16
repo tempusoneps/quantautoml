@@ -131,10 +131,14 @@ class TemperatureCalibrator:
         task_type: TaskType = TaskType.BINARY_CLASSIFICATION,
         random_state: int = 42,
         max_ece_threshold: float | None = None,
+        min_temperature: float = 0.01,
     ) -> None:
+        if min_temperature <= 0.0 or min_temperature > 1.0:
+            raise ValueError("min_temperature must be in (0.0, 1.0]")
         self.task_type = task_type
         self.random_state = int(random_state)
         self.max_ece_threshold = max_ece_threshold
+        self.min_temperature = float(min_temperature)
         self.temperature_: float = 1.0
         self.result_: CalibrationResult | None = None
 
@@ -191,7 +195,7 @@ class TemperatureCalibrator:
                 return float(loss)
 
             nll_fn = nll_binary
-            res = minimize_scalar(nll_binary, bounds=(0.01, 10.0), method="bounded")
+            res = minimize_scalar(nll_binary, bounds=(self.min_temperature, 10.0), method="bounded")
             self.temperature_ = float(res.x) if res.success else 1.0
 
         elif (
@@ -213,7 +217,7 @@ class TemperatureCalibrator:
                 return float(loss)
 
             nll_fn = nll_multiclass
-            res = minimize_scalar(nll_multiclass, bounds=(0.01, 10.0), method="bounded")
+            res = minimize_scalar(nll_multiclass, bounds=(self.min_temperature, 10.0), method="bounded")
             self.temperature_ = float(res.x) if res.success else 1.0
 
         else:
@@ -223,19 +227,19 @@ class TemperatureCalibrator:
         raw_ece = calc_ece(target, arr if arr.ndim <= 2 else arr.ravel())
         cal_ece = calc_ece(target, calibrated)
 
-        # ECE non-degradation guard: prevent T < 1 sharpening from pushing ECE above threshold
-        if (
-            self.max_ece_threshold is not None
-            and cal_ece > raw_ece
-            and cal_ece > self.max_ece_threshold
-        ):
+        # ECE non-degradation guard:
+        # 1) Never allow T < 1.0 sharpening to make ECE worse than raw_ece (even if still <= max_ece_threshold).
+        # 2) Never allow any T to push ECE above both raw_ece and max_ece_threshold.
+        sharpening_degraded = self.temperature_ < 1.0 and cal_ece > raw_ece + 1e-12
+        threshold_breached = cal_ece > raw_ece + 1e-12 and cal_ece > (self.max_ece_threshold or 0.0)
+        if self.max_ece_threshold is not None and (sharpening_degraded or threshold_breached):
             if nll_fn is not None and self.temperature_ < 1.0:
                 res_smooth = minimize_scalar(nll_fn, bounds=(1.0, 10.0), method="bounded")
                 if res_smooth.success:
                     self.temperature_ = float(res_smooth.x)
                     calibrated = self.calibrate(arr)
                     cal_ece = calc_ece(target, calibrated)
-            if cal_ece > raw_ece:
+            if cal_ece > raw_ece + 1e-12:
                 self.temperature_ = 1.0
                 calibrated = self.calibrate(arr)
                 cal_ece = calc_ece(target, calibrated)
