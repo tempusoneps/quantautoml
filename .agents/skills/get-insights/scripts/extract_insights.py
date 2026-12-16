@@ -3,7 +3,7 @@
 
 Usage:
     python3 extract_insights.py runs/tb5_label_nov24v5
-    python3 extract_insights.py runs/tb5_label_nov24v5 --out insights/tb5_label_nov24v5.md
+    python3 extract_insights.py runs/tb5_label_nov24v5 --out insights/2026Dec/tb5_label_nov24v5.md
     python3 extract_insights.py runs/tb5_label_nov24v4 runs/tb5_label_nov24v5 --compare
     python3 extract_insights.py runs/dec15_01 --parent dec14_01 --hypothesis "..." --verdict improved
     python3 extract_insights.py --check-config config.toml
@@ -828,16 +828,28 @@ def _rel_run_dir(run_dir: Path) -> str:
         return resolved.as_posix()
 
 
-def _run_date_prefix(run_dir: Path) -> str:
+def _run_datetime(run_dir: Path) -> datetime:
     for candidate in (
         run_dir / "00_run_manifest.json",
         run_dir / "07_backtest" / "01_backtest_report.json",
+        run_dir / "06_backtest" / "01_backtest_report.json",
         run_dir,
     ):
         if candidate.exists():
-            dt = datetime.fromtimestamp(candidate.stat().st_mtime)
-            return f"{_MONTH_ABBR[dt.month - 1]}{dt.day:02d}"
-    dt = datetime.now()
+            return datetime.fromtimestamp(candidate.stat().st_mtime)
+    return datetime.now()
+
+
+def _format_yearmonth(dt: datetime) -> str:
+    return f"{dt.year}{_MONTH_ABBR[dt.month - 1].capitalize()}"
+
+
+def _run_yearmonth(run_dir: Path) -> str:
+    return _format_yearmonth(_run_datetime(run_dir))
+
+
+def _run_date_prefix(run_dir: Path) -> str:
+    dt = _run_datetime(run_dir)
     return f"{_MONTH_ABBR[dt.month - 1]}{dt.day:02d}"
 
 
@@ -868,7 +880,7 @@ def _resolve_report_id(
         if m:
             seqs.append(int(m.group(1)))
     if insights_dir.is_dir():
-        for md_file in insights_dir.glob(f"{prefix}_*.md"):
+        for md_file in insights_dir.rglob(f"{prefix}_*.md"):
             m = pat.match(md_file.stem)
             if m:
                 seqs.append(int(m.group(1)))
@@ -888,6 +900,7 @@ def build_registry_entry(
     verdict: str | None,
     existing: dict[str, Any] | None,
     entries_by_id: dict[str, dict[str, Any]],
+    report_path: str | None = None,
 ) -> dict[str, Any]:
     k = _extract_kpis(d)
     flat_cfg = _flatten_config(d.get("config"))
@@ -913,11 +926,16 @@ def build_registry_entry(
 
     ing = d.get("ingestion") or {}
     report_id = d.get("report_id") or d["name"]
+    resolved_report_path = (
+        report_path
+        or prev.get("report_path")
+        or f"insights/{_run_yearmonth(d['path'])}/{report_id}.md"
+    )
     return {
         "run_id": report_id,
         "run_name": d["name"],
         "run_dir": _rel_run_dir(d["path"]),
-        "report_path": f"insights/{report_id}.md",
+        "report_path": resolved_report_path,
         "parent_run_id": resolved_parent,
         "recorded_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "git_commit": prev.get("git_commit") or _git_short_rev(),
@@ -1034,7 +1052,7 @@ def main() -> None:
         "--out",
         type=Path,
         default=None,
-        help="Output markdown path (default: insights/<mmm><dd>_<NN>.md)",
+        help="Output markdown path (default: insights/<YYYYMmm>/<mmm><dd>_<NN>.md, e.g. insights/2026Dec/dec17_01.md)",
     )
     parser.add_argument(
         "--id",
@@ -1099,14 +1117,17 @@ def main() -> None:
         run_data["report_id"] = rid
         reserved_ids.add(rid)
 
+    out_path: Path | None = None
     if not args.registry_only:
         if args.out is not None:
             out_path = args.out
         elif is_compare:
             slug = "_vs_".join(r["report_id"] for r in runs)
-            out_path = Path("insights") / f"compare_{slug}.md"
+            ym = _format_yearmonth(max(_run_datetime(r["path"]) for r in runs))
+            out_path = Path("insights") / ym / f"compare_{slug}.md"
         else:
-            out_path = Path("insights") / f"{runs[0]['report_id']}.md"
+            ym = _run_yearmonth(runs[0]["path"])
+            out_path = Path("insights") / ym / f"{runs[0]['report_id']}.md"
 
         out_path.parent.mkdir(parents=True, exist_ok=True)
         md = render_comparison_report(runs) if is_compare else render_single_report(runs[0], out_path)
@@ -1115,6 +1136,11 @@ def main() -> None:
 
     if not args.no_registry:
         entries_by_id = {e["run_id"]: e for e in existing_list if "run_id" in e}
+        single_report_path = (
+            _rel_run_dir(out_path)
+            if (out_path is not None and not is_compare and len(runs) == 1)
+            else None
+        )
         for run_data in runs:
             entry = build_registry_entry(
                 run_data,
@@ -1123,6 +1149,7 @@ def main() -> None:
                 verdict=args.verdict if len(runs) == 1 else None,
                 existing=entries_by_id.get(run_data["report_id"]),
                 entries_by_id=entries_by_id,
+                report_path=single_report_path,
             )
             updated, same_oos = upsert_registry_entry(args.registry, entry)
             entries_by_id[entry["run_id"]] = entry
