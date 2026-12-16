@@ -16,6 +16,12 @@
   - *Bằng chứng OOS:* Binary directional accuracy trên toàn mẫu khác trung tính chỉ `54.9%`, nhưng nhảy lên `63.3%–64.2%` ở Top 20–30% `|score|` và `65.3%` ở Top 10%.
   - *Hàm ý:* Tối ưu hóa chọn lọc điểm vào ở tầng Execution (`enter_pct_grid`, `cost_multiplier_grid`, `min_confidence`) mang lại tỷ lệ tín hiệu/phí tốt hơn đánh dày toàn mẫu.
 
+- **[L-03] Lịch sử dài từ `2018-08` + `f2b_stationarity` + `horizon_h = 52` là nền tảng ổn định OOS (`nov24_02 → nov29_02`, `dec08_02`, `dec11_02`):**
+  - *Bằng chứng:* Bổ sung `f2b_stationarity` loại `prev_day_close` kéo OOS Rank IC từ `0.0200` (`nov24_01`) lên `0.0579` (`nov24_02`). Giữ toàn bộ lịch sử từ `2018-08` với `horizon_h = 52` giúp `nov29_02` mở khóa ensemble `xgboost+catboost` (`Tier 1 Net Sharpe = 2.28`, `Tier 2 Sharpe = 1.26`, `MDD = 3.18%`) và `dec08_02` đạt `Exec next_open Sharpe = 2.19`, `OOS ICIR = 1.036`.
+
+- **[L-04] Giảm vòng quay bằng `gbdt_mix` + `continuous_vol_target` cải thiện vượt trội hiệu quả sau phí Tier 2 (`dec11_02`):**
+  - *Bằng chứng:* Trên cửa sổ OOS `2025-12-19`, `dec11_02` (`gbdt_mix` 53 features + `xgboost` + `continuous_vol_target`) hạ `Mean Turnover` xuống `0.38%/nến` (hao hụt ma sát chỉ `0.33` Sharpe), đạt `Exec next_open Sharpe = 1.97` và dẫn đầu toàn bộ lịch sử về Tier 2 (`Sharpe = 1.47`, `Sortino = 3.11`, `PF = 1.61`), dù cần lưu ý lệch `95.4%` lệnh Short (`62/65`).
+
 ---
 
 ## 2. Ngõ Cụt & Vết Xe Đổ (Dead Ends — Không Lặp Lại Nếu Không Có Giả Thuyết Mới)
@@ -33,8 +39,17 @@
 - **[D-04] `complexity_penalty = 0.15` + `refit_on_train_cal = true` gây underfit lớp đuôi & trôi ECE (`dec15_01`):**
   - *Bằng chứng:* Optuna cắt tỉa `32/50` trials và ép `catboost` xuống `n_estimators = 50, depth = 4, l2_leaf_reg = 12.05` → `q_reg(z=2)` tối đa chỉ `0.365` (`Recall` lớp `0`/`4` = `0%`). Đồng thời `T = 0.7085` fit trước refit không còn khớp sau refit (`Cal-B ECE = 0.0156` → `OOS ECE = 0.0550`).
 
-- **[D-05] Đánh giá Tier 2 với `realworld.size = 1` cố định làm méo so sánh Buy & Hold (`dec15_01`):**
-  - *Bằng chứng:* `size = 1` trên `cash = 10,000` giữ đòn bẩy thực rất nhỏ (`MDD = 1.42%`, lãi `+0.73%` vs Buy & Hold `+8.15%`, phí `197.49` gấp `2.7×` lãi ròng `72.81`, chiều Long lỗ `-7.37` trong khi Short lãi `+80.18`).
+- **[D-05] Đánh giá Tier 2 với `realworld.size = 1` cố định làm méo so sánh Buy & Hold (`dec12_01`, `dec15_01`):**
+  - *Bằng chứng:* `size = 1` trên `cash = 10,000` giữ đòn bẩy thực rất nhỏ (`dec15_01`: lãi `+0.73%` vs B&H `+8.15%`, phí gấp `2.7×` lãi ròng; `dec12_01`: dù `Exec next_open = 1.97`, Tier 2 chỉ lãi `+1.91%`, `Sharpe = 0.86`, phí gấp `1.74×` lãi ròng).
+
+- **[D-06] Cắt bỏ dữ liệu trước `2020-01-01` (`date_from = 2020-01-01`) làm sụp đổ tổng quát hóa OOS (`nov24_01`, `nov27_03`, `nov27_04`, `nov29_01`):**
+  - *Bằng chứng:* Cả 4/4 lần chạy cắt lịch sử từ `2020-01-01` đều trượt 3–4 Hard Gates (`OOS Rank IC = 0.020–0.048`, `ICIR = 0.17–0.27`, `Net Sharpe = -1.69 → 1.01`). Luôn giữ lịch sử đầy đủ từ `2018-08`.
+
+- **[D-07] Chia `static_ratios = [75, 5, 5, 5, 10]` làm thu nhỏ `cal_a`/`cal_b`/`val` (~4,900 dòng) gây overfit Execution & vỡ Calibration (`nov29_04`, `nov29_05`):**
+  - *Bằng chứng:* `nov29_04` gãy SLSQP (`hurdle -57.23%`) và sụp `Exec Val → OOS Sharpe` từ `4.17 → 0.25`; `nov29_05` trượt `Net Sharpe` (`1.19`) và `OOS ECE` xấu lên `0.0796`. Giữ tỷ lệ `65/10/5/10/10` hoặc rộng hơn cho `cal`/`val`.
+
+- **[D-08] Tăng dung lượng cây quá sâu / thêm đặc trưng nhiễu `prev_30m_*` đẩy vòng quay vọt lên `4.67%/nến` (`dec08_01`, `dec15_02`):**
+  - *Bằng chứng:* `dec08_01` (`catboost depth=7`) có `Gross Sharpe = 2.87` nhưng ma sát xóa `1.70` Sharpe (trượt `Net Sharpe = 1.16`) và `OOS ECE = 0.0883`. `dec15_02` nới `dcor = 0.92` + `261k` raw NaN làm sập CV IC Sharpe còn `0.2885`.
 
 ---
 
@@ -58,5 +73,10 @@ Xếp theo thứ tự ưu tiên (mỗi lần chạy chỉ thay đổi **1 nhóm 
 
 ## 4. Nhắc Nhở Kiểm Soát Đa Kiểm Định (OOS Snooping Guard)
 
-- Tổng số runs đã đánh giá trên cửa sổ OOS `2025-09-15 -> 2026-06-26`: **`2`** (`dec14_01`, `dec15_01`).
-- Khi vượt `15–20` runs trên cùng tập OOS, cần xác thực lại bằng Walk-Forward OOS đa cửa sổ (`backtest/walkforward.py`) hoặc một khung thời gian OOS mới chưa từng chạm tới.
+- Tổng số runs đã ghi nhận trong `insights/registry.jsonl`: **`24`** (22 runs trong `runs/` + 2 runs trước đó `dec14_01`, `dec15_01`), phân bổ theo cửa sổ OOS:
+  - `2025-12-19 -> 2026-10-15`: **`11` runs** (`nov29_02` → `dec15_02`) — đã tiệm cận ngưỡng cảnh báo `15–20` runs!
+  - `2025-12-18 -> 2026-10-15`: **`4` runs** (`nov24_05` → `nov27_02`).
+  - `2026-02-06/09 -> 2026-10-15`: **`4` runs** (`nov24_01`, `nov27_03`, `nov27_04`, `nov29_01`).
+  - `2025-08-14 -> 2026-10-15`: **`3` runs** (`nov24_02` → `nov24_04`).
+  - `2025-09-15 -> 2026-06-26`: **`2` runs** (`dec14_01`, `dec15_01`).
+- Khi bất kỳ cửa sổ OOS nào vượt `15–20` runs, cần xác thực lại bằng Walk-Forward OOS đa cửa sổ (`backtest/walkforward.py`) hoặc một khung thời gian OOS mới chưa từng chạm tới.
