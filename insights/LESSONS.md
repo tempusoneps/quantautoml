@@ -37,8 +37,8 @@
 - **[D-02] Dồn quá lớn quota cho Regime features làm nghẹt tín hiệu định hướng (`dec14_01`):**
   - *Bằng chứng:* `regime_max_features = 20` trên `max_features = 30` (chỉ còn `10` slot định hướng) + `dcor_threshold = 0.92` khiến `ICIR = 0.2869` và `Net Sharpe = 0.703` trượt thẳng 2 Hard Gates.
 
-- **[D-03] Dùng feature volume/flow thô không chuẩn hóa rolling & outlier chưa winsorize (`dec15_01`):**
-  - *Bằng chứng:* `taker_by_ratio_per_trade` chiếm `13.7%` splits của `model_0_regime.onnx` nhưng drift nặng (`KS = 0.37`, `Z_shift = 0.59`, `SD_ratio = 0.32`); `wad` (`max = 5e7`), `zlmacd` (`max = 2e8`), `vwap_bbw_efficiency` (`max = 10.5`) làm méo chuẩn hóa Train và biến `wad`/`chla_fancy` thành dead weight (`0` splits). `28/35` feature vượt `|z| > 3.0` trên OOS.
+- **[D-03] Dùng feature volume/flow thô không chuẩn hóa rolling & outlier chưa winsorize (`dec15_01`, `dec17_01`):**
+  - *Bằng chứng:* `taker_by_ratio_per_trade` chiếm `13.7%` splits của `model_0_regime.onnx` nhưng drift nặng (`KS = 0.37`, `Z_shift = 0.59`, `SD_ratio = 0.32`); `wad` (`max = 5e7`), `zlmacd` (`max = 2e8`), `vwap_bbw_efficiency` (`max = 10.5`) làm méo chuẩn hóa Train và biến `wad`/`chla_fancy` thành dead weight (`0` splits). Trên `dec17_01` (`funnel_stat`, không winsorize + `refit_on_train_cal=true`), bộ 35 feature cũ kết hợp `cal_b` nhỏ (`4,923` dòng) khiến `OOS Rank IC` tụt còn `0.0336`, `OOS ECE = 0.0826`, trượt 4/6 Hard Gates.
 
 - **[D-04] `complexity_penalty = 0.15` + `refit_on_train_cal = true` gây underfit lớp đuôi & trôi ECE (`dec15_01`):**
   - *Bằng chứng:* Optuna cắt tỉa `32/50` trials và ép `catboost` xuống `n_estimators = 50, depth = 4, l2_leaf_reg = 12.05` → `q_reg(z=2)` tối đa chỉ `0.365` (`Recall` lớp `0`/`4` = `0%`). Đồng thời `T = 0.7085` fit trước refit không còn khớp sau refit (`Cal-B ECE = 0.0156` → `OOS ECE = 0.0550`).
@@ -80,8 +80,8 @@ Xếp theo thứ tự ưu tiên (mỗi lần chạy chỉ thay đổi **1 nhóm 
 
 ## 4. Nhắc Nhở Kiểm Soát Đa Kiểm Định (OOS Snooping Guard)
 
-- Tổng số runs đã ghi nhận trong `insights/registry.jsonl`: **`25`** (`dec16_01` vừa bổ sung), phân bổ theo cửa sổ OOS:
-  - `2025-12-19 -> 2026-10-15`: **`11` runs** (`nov29_02` → `dec15_02`) — đã tiệm cận ngưỡng cảnh báo `15–20` runs!
+- Tổng số runs đã ghi nhận trong `insights/registry.jsonl`: **`26`** (`dec17_01` vừa bổ sung), phân bổ theo cửa sổ OOS:
+  - `2025-12-19 -> 2026-10-15`: **`12` runs** (`nov29_02` → `dec15_02`, `dec17_01`) — đã tiệm cận ngưỡng cảnh báo `15–20` runs!
   - `2025-12-18 -> 2026-10-15`: **`4` runs** (`nov24_05` → `nov27_02`).
   - `2026-02-06/09 -> 2026-10-15`: **`4` runs** (`nov24_01`, `nov27_03`, `nov27_04`, `nov29_01`).
   - `2025-08-14 -> 2026-10-15`: **`3` runs** (`nov24_02` → `nov24_04`).
