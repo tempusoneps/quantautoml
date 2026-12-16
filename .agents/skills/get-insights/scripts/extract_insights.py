@@ -149,6 +149,286 @@ def _summarize_tournament(tour: dict[str, Any] | None) -> list[dict[str, Any]]:
     return rows
 
 
+def _spearman_rank_ic_np(x: Any, y: Any) -> float | None:
+    """Fast pure-NumPy Spearman Rank IC with average tie handling."""
+    import numpy as np
+
+    mask = np.isfinite(x) & np.isfinite(y) & (y != -1)
+    if int(np.sum(mask)) < 10:
+        return None
+    xv = np.asarray(x[mask], dtype=np.float64)
+    yv = np.asarray(y[mask], dtype=np.float64)
+
+    def _avg_ranks(arr: Any) -> Any:
+        _, inv, counts = np.unique(arr, return_inverse=True, return_counts=True)
+        csum = np.cumsum(counts, dtype=np.float64)
+        starts = csum - counts
+        avg = starts + (counts - 1.0) * 0.5
+        return avg[inv]
+
+    rx = _avg_ranks(xv)
+    ry = _avg_ranks(yv)
+    rx -= rx.mean()
+    ry -= ry.mean()
+    denom = float(np.sqrt(np.dot(rx, rx) * np.dot(ry, ry)))
+    if denom <= 1e-12:
+        return 0.0
+    return float(np.dot(rx, ry) / denom)
+
+
+def _extract_selected_matrix(
+    seg_path: Path,
+    bundle_dir: Path,
+    input_features: list[str],
+    model_features: list[str],
+) -> tuple[Any, Any] | None:
+    """Return (X_selected [N, F], y [N]) using preprocessor.onnx or pure-NumPy fallback."""
+    import numpy as np
+
+    if not seg_path.is_file():
+        return None
+    data = np.load(seg_path)
+    if "X" not in data:
+        return None
+    X_raw = np.asarray(data["X"], dtype=np.float32)
+    y = np.asarray(data["y"], dtype=np.float64) if "y" in data else None
+
+    pre_path = bundle_dir / "preprocessor.onnx"
+    if pre_path.is_file():
+        try:
+            import onnxruntime as ort
+
+            sess = ort.InferenceSession(str(pre_path), providers=["CPUExecutionProvider"])
+            inp_name = sess.get_inputs()[0].name
+            X_sel = np.asarray(sess.run(None, {inp_name: np.ascontiguousarray(X_raw)})[0], dtype=np.float32)
+            if X_sel.shape[1] == len(model_features):
+                return X_sel, y
+        except Exception:
+            pass
+
+    if not input_features or X_raw.shape[1] != len(input_features):
+        return None
+    idx_map = {name: i for i, name in enumerate(input_features)}
+    cols: list[Any] = []
+    for fname in model_features:
+        if fname in idx_map:
+            col = X_raw[:, idx_map[fname]].copy()
+            col[~np.isfinite(col)] = np.nan
+            cols.append(col)
+        elif fname.startswith("is_nan_") and fname[7:] in idx_map:
+            raw_col = X_raw[:, idx_map[fname[7:]]]
+            cols.append((~np.isfinite(raw_col)).astype(np.float32))
+        else:
+            return None
+    return np.column_stack(cols) if cols else np.empty((X_raw.shape[0], 0), dtype=np.float32), y
+
+
+def _extract_onnx_split_shares(bundle_dir: Path, n_features: int) -> dict[str, Any] | None:
+    """Parse TreeEnsembleClassifier split counts from model_*.onnx files."""
+    if not bundle_dir.is_dir() or n_features <= 0:
+        return None
+    model_files = sorted(bundle_dir.glob("model_*.onnx"))
+    if not model_files:
+        return None
+    try:
+        import numpy as np
+        import onnx
+    except Exception:
+        return None
+
+    total_counts = np.zeros(n_features, dtype=np.int64)
+    dir_counts = np.zeros(n_features, dtype=np.int64)
+    reg_counts = np.zeros(n_features, dtype=np.int64)
+    has_factorized = any("_dir.onnx" in p.name or "_regime.onnx" in p.name for p in model_files)
+
+    for mp in model_files:
+        try:
+            model = onnx.load(str(mp))
+        except Exception:
+            continue
+        c = np.zeros(n_features, dtype=np.int64)
+        for node in model.graph.node:
+            if "TreeEnsemble" not in node.op_type:
+                continue
+            attrs = {a.name: a for a in node.attribute}
+            if "nodes_featureids" not in attrs or "nodes_modes" not in attrs:
+                continue
+            fids = attrs["nodes_featureids"].ints
+            modes = attrs["nodes_modes"].strings
+            for fid, mode in zip(fids, modes):
+                m_str = mode.decode("utf-8", errors="ignore") if isinstance(mode, bytes) else str(mode)
+                if m_str != "LEAF" and 0 <= fid < n_features:
+                    c[fid] += 1
+        total_counts += c
+        if "_dir.onnx" in mp.name:
+            dir_counts += c
+        elif "_regime.onnx" in mp.name:
+            reg_counts += c
+
+    tot_sum = int(total_counts.sum())
+    if tot_sum == 0:
+        return None
+    return {
+        "has_factorized": has_factorized,
+        "total_splits": tot_sum,
+        "counts": total_counts.tolist(),
+        "pct": [float(v) / tot_sum * 100.0 for v in total_counts],
+        "dir_pct": [float(v) / max(int(dir_counts.sum()), 1) * 100.0 for v in dir_counts] if has_factorized else None,
+        "reg_pct": [float(v) / max(int(reg_counts.sum()), 1) * 100.0 for v in reg_counts] if has_factorized else None,
+    }
+
+
+def _analyze_selected_features(
+    run_dir: Path,
+    selected_features: dict[str, Any] | None,
+    task: dict[str, Any] | None,
+    config: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Compute per-feature ONNX split share, Train/OOS Rank IC, and OOS drift diagnostics."""
+    try:
+        import numpy as np
+    except Exception:
+        return None
+
+    bundle_dir = run_dir / "05_packaging" / "bundle"
+    schema = _load_json(bundle_dir / "features_schema.json") or {}
+    model_features: list[str] = list(
+        schema.get("model_features")
+        or (selected_features or {}).get("selected_features")
+        or []
+    )
+    if not model_features:
+        return None
+
+    input_features: list[str] = list(
+        schema.get("input_features")
+        or (task or {}).get("feature_names")
+        or []
+    )
+    seg_dir = run_dir / "01_data" / "segments"
+    train_mat = _extract_selected_matrix(seg_dir / "train.npz", bundle_dir, input_features, model_features)
+    oos_mat = _extract_selected_matrix(seg_dir / "oos.npz", bundle_dir, input_features, model_features)
+    splits = _extract_onnx_split_shares(bundle_dir, len(model_features))
+
+    if train_mat is None and oos_mat is None and splits is None:
+        return None
+
+    drift_z_thr = float(((config or {}).get("packaging") or {}).get("drift_z_threshold", 3.0))
+    schema_mean = schema.get("train_mean")
+    schema_std = schema.get("train_std")
+    schema_bin = schema.get("is_binary")
+
+    X_tr, y_tr = train_mat if train_mat is not None else (None, None)
+    X_oos, y_oos = oos_mat if oos_mat is not None else (None, None)
+
+    rows: list[dict[str, Any]] = []
+    for i, fname in enumerate(model_features):
+        is_bin = bool(schema_bin[i]) if (schema_bin and i < len(schema_bin)) else False
+        tr_mean = float(schema_mean[i]) if (schema_mean and i < len(schema_mean)) else None
+        tr_std = float(schema_std[i]) if (schema_std and i < len(schema_std)) else None
+
+        if X_tr is not None and (tr_mean is None or tr_std is None):
+            col_tr = np.asarray(X_tr[:, i], dtype=np.float64)
+            fin_tr = col_tr[np.isfinite(col_tr)]
+            if fin_tr.size > 0:
+                tr_mean = float(np.mean(fin_tr))
+                tr_std = float(max(np.std(fin_tr), 1e-8))
+                is_bin = bool(np.all((fin_tr == 0.0) | (fin_tr == 1.0)))
+
+        tr_ic = _spearman_rank_ic_np(X_tr[:, i], y_tr) if (X_tr is not None and y_tr is not None) else None
+        oos_ic = _spearman_rank_ic_np(X_oos[:, i], y_oos) if (X_oos is not None and y_oos is not None) else None
+        ic_flipped = bool(
+            tr_ic is not None
+            and oos_ic is not None
+            and (tr_ic * oos_ic < 0.0)
+            and abs(tr_ic) >= 0.01
+            and abs(oos_ic) >= 0.01
+        )
+
+        oos_nan_pct: float | None = None
+        z_shift: float | None = None
+        sd_ratio: float | None = None
+        outlier_pct: float | None = None
+        if X_oos is not None and X_oos.shape[0] > 0:
+            col_oos = np.asarray(X_oos[:, i], dtype=np.float64)
+            fin_mask = np.isfinite(col_oos)
+            oos_nan_pct = float(1.0 - np.mean(fin_mask))
+            fin_oos = col_oos[fin_mask]
+            if fin_oos.size > 0 and tr_mean is not None and tr_std is not None and tr_std > 1e-12:
+                if not is_bin:
+                    z_shift = float((np.mean(fin_oos) - tr_mean) / tr_std)
+                    sd_ratio = float(np.std(fin_oos) / tr_std)
+                    outlier_pct = float(np.mean(np.abs((fin_oos - tr_mean) / tr_std) > drift_z_thr))
+                else:
+                    z_shift = 0.0
+                    sd_ratio = 1.0
+                    outlier_pct = 0.0
+
+        split_cnt = splits["counts"][i] if splits else None
+        split_pct = splits["pct"][i] if splits else None
+        dir_pct = splits["dir_pct"][i] if (splits and splits["dir_pct"] is not None) else None
+        reg_pct = splits["reg_pct"][i] if (splits and splits["reg_pct"] is not None) else None
+
+        flags: list[str] = []
+        if split_cnt is not None and split_cnt == 0:
+            flags.append("DEAD")
+        if not is_bin and (
+            (z_shift is not None and abs(z_shift) > 0.5)
+            or (sd_ratio is not None and (sd_ratio < 0.5 or sd_ratio > 2.0))
+        ):
+            flags.append("DRIFT")
+        if outlier_pct is not None and outlier_pct > 0.01:
+            flags.append("OUTLIER")
+        if ic_flipped:
+            flags.append("FLIP")
+
+        rows.append(
+            {
+                "name": fname,
+                "is_binary": is_bin,
+                "split_count": split_cnt,
+                "split_pct": split_pct,
+                "dir_pct": dir_pct,
+                "reg_pct": reg_pct,
+                "train_ic": tr_ic,
+                "oos_ic": oos_ic,
+                "ic_flipped": ic_flipped,
+                "oos_nan_pct": oos_nan_pct,
+                "z_shift": z_shift,
+                "sd_ratio": sd_ratio,
+                "outlier_pct": outlier_pct,
+                "flags": flags,
+            }
+        )
+
+    if splits is not None:
+        rows.sort(key=lambda r: (r["split_pct"] or 0.0, abs(r["oos_ic"] or 0.0)), reverse=True)
+    else:
+        rows.sort(key=lambda r: abs(r["oos_ic"] or 0.0), reverse=True)
+
+    tr_abs = [abs(r["train_ic"]) for r in rows if r["train_ic"] is not None]
+    oos_abs = [abs(r["oos_ic"]) for r in rows if r["oos_ic"] is not None]
+    same_sign = sum(
+        1 for r in rows if r["train_ic"] is not None and r["oos_ic"] is not None and (r["train_ic"] * r["oos_ic"] > 0)
+    )
+    ic_pairs = sum(1 for r in rows if r["train_ic"] is not None and r["oos_ic"] is not None)
+    return {
+        "n_features": len(rows),
+        "has_splits": splits is not None,
+        "has_factorized": bool(splits["has_factorized"]) if splits else False,
+        "drift_z_threshold": drift_z_thr,
+        "n_dead": sum(1 for r in rows if "DEAD" in r["flags"]) if splits is not None else None,
+        "n_drifted": sum(1 for r in rows if "DRIFT" in r["flags"]),
+        "n_outlier": sum(1 for r in rows if "OUTLIER" in r["flags"]),
+        "n_flipped": sum(1 for r in rows if "FLIP" in r["flags"]),
+        "same_sign_ic": same_sign,
+        "ic_pairs": ic_pairs,
+        "median_train_abs_ic": statistics.median(tr_abs) if tr_abs else None,
+        "median_oos_abs_ic": statistics.median(oos_abs) if oos_abs else None,
+        "rows": rows,
+    }
+
+
 def load_run_data(run_dir: Path) -> dict[str, Any]:
     run_dir = run_dir.resolve()
     bt_dir = (
@@ -156,16 +436,20 @@ def load_run_data(run_dir: Path) -> dict[str, Any]:
         if (run_dir / "07_backtest").is_dir()
         else run_dir / "06_backtest"
     )
+    config = _load_toml(run_dir / "config.toml")
+    task = _load_json(run_dir / "01_data" / "02_task.json")
+    selected_features = _load_json(run_dir / "02_features" / "02_selected_features.json")
     return {
         "name": run_dir.name,
         "path": run_dir,
         "manifest": _load_json(run_dir / "00_run_manifest.json"),
-        "config": _load_toml(run_dir / "config.toml"),
+        "config": config,
         "ingestion": _load_json(run_dir / "01_data" / "01_ingestion_report.json"),
-        "task": _load_json(run_dir / "01_data" / "02_task.json"),
+        "task": task,
         "split": _load_json(run_dir / "01_data" / "03_split_report.json"),
         "funnel": _load_json(run_dir / "02_features" / "01_funnel_report.json"),
-        "selected_features": _load_json(run_dir / "02_features" / "02_selected_features.json"),
+        "selected_features": selected_features,
+        "feature_diagnostics": _analyze_selected_features(run_dir, selected_features, task, config),
         "tournament": _summarize_tournament(
             _load_json(run_dir / "03_models" / "01_tournament_report.json")
         ),
@@ -274,6 +558,10 @@ def _extract_kpis(d: dict[str, Any]) -> dict[str, Any]:
         "exec_oos_cost_drag_pct": ex_oos.get("cost_drag_pct"),
         "exec_oos_mdd": ex_oos.get("max_drawdown"),
         "exec_oos_n_trades": ex_oos.get("n_trades"),
+        "feat_n_dead": (d.get("feature_diagnostics") or {}).get("n_dead"),
+        "feat_n_drifted": (d.get("feature_diagnostics") or {}).get("n_drifted"),
+        "feat_n_flipped": (d.get("feature_diagnostics") or {}).get("n_flipped"),
+        "feat_median_oos_abs_ic": (d.get("feature_diagnostics") or {}).get("median_oos_abs_ic"),
     }
 
 
@@ -296,7 +584,7 @@ def render_single_report(d: dict[str, Any], out_file: Path) -> str:
         f"> **Kết quả:** {verdict} | **Bài toán:** `{k['task_type'] or '—'}` | "
         f"**Nhãn:** `{k['label_col'] or '—'}` | **Mô hình:** `{k['selected_models'] or '—'}` | "
         f"**Thời điểm tạo:** {now}",
-        f"> **Thư mục chạy:** `{d['path']}` | **Cổng không đạt:** `{failed}`",
+        f"> **Thư mục chạy:** `{_rel_run_dir(d['path'])}` | **Cổng không đạt:** `{failed}`",
         "",
         "---",
         "",
@@ -409,6 +697,44 @@ def render_single_report(d: dict[str, Any], out_file: Path) -> str:
     sel_feats = (d["selected_features"] or {}).get("selected_features")
     if sel_feats:
         lines.append(f"**Các tính năng được chọn ({len(sel_feats)}):** " + ", ".join(f"`{f}`" for f in sel_feats))
+        lines.append("")
+
+    fdiag = d.get("feature_diagnostics")
+    if fdiag and fdiag.get("rows"):
+        n_f = fdiag["n_features"]
+        z_thr = fdiag.get("drift_z_threshold", 3.0)
+        dead_str = f"`{fdiag['n_dead']}/{n_f}` dead (0 splits)" if fdiag.get("has_splits") else "*(chạy bằng `.venv/bin/python` để hiện ONNX split %)*"
+        lines += [
+            "### Đánh Giá Các Tính Năng Được Chọn (Selected Features Diagnostics)",
+            "",
+            f"- **Tóm tắt ({n_f} features):** {dead_str} | "
+            f"**Giữ dấu IC (Train → OOS):** `{fdiag['same_sign_ic']}/{fdiag['ic_pairs']}` "
+            f"(đảo dấu mạnh: `{fdiag['n_flipped']}`) | "
+            f"**Median |IC|:** `{_fmt(fdiag['median_train_abs_ic'])}` → `{_fmt(fdiag['median_oos_abs_ic'])}` | "
+            f"**Drift OOS:** `{fdiag['n_drifted']}/{n_f}` | **Outlier (`|z|>{z_thr:g}` > 1%):** `{fdiag['n_outlier']}/{n_f}`",
+            "",
+        ]
+        if fdiag.get("has_factorized"):
+            lines += [
+                "| Tính năng | Split % (Dir / Reg) | Train IC | OOS IC | OOS NaN% | Z-shift | SD ratio | %\\|z\\|>3 | Cảnh báo |",
+                "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |",
+            ]
+        else:
+            lines += [
+                "| Tính năng | Split % | Train IC | OOS IC | OOS NaN% | Z-shift | SD ratio | %\\|z\\|>3 | Cảnh báo |",
+                "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |",
+            ]
+        for row in fdiag["rows"]:
+            if fdiag.get("has_factorized"):
+                sp_str = f"{_fmt(row['split_pct'], '.1f', '%')} ({_fmt(row['dir_pct'], '.1f')}/{_fmt(row['reg_pct'], '.1f')})"
+            else:
+                sp_str = _fmt(row["split_pct"], ".1f", "%")
+            flag_str = ", ".join(row["flags"]) if row["flags"] else "OK"
+            lines.append(
+                f"| `{row['name']}` | {sp_str} | {_fmt(row['train_ic'])} | {_fmt(row['oos_ic'])} | "
+                f"{_pct(row['oos_nan_pct'], 1)} | {_fmt(row['z_shift'], '+.2f')} | {_fmt(row['sd_ratio'], '.2f')} | "
+                f"{_pct(row['outlier_pct'], 1)} | `{flag_str}` |"
+            )
         lines.append("")
 
     # 5. Model Tournament, Decision & Tuning
@@ -791,6 +1117,10 @@ def _detect_failure_modes(d: dict[str, Any], k: dict[str, Any]) -> list[str]:
         modes.append("oos_ece_drift")
     if k.get("rw_profit_factor") is not None and k["rw_profit_factor"] < 1.15:
         modes.append("low_tier2_edge")
+    n_sel = k.get("n_selected_features") or 0
+    n_drift = k.get("feat_n_drifted")
+    if n_sel > 0 and n_drift is not None and (n_drift / n_sel) >= 0.30:
+        modes.append("high_feature_drift")
     return modes
 
 
@@ -822,10 +1152,11 @@ def _write_registry(path: Path, entries: list[dict[str, Any]]) -> None:
 
 def _rel_run_dir(run_dir: Path) -> str:
     resolved = run_dir.resolve()
+    cwd = Path.cwd().resolve()
     try:
-        return resolved.relative_to(Path.cwd().resolve()).as_posix()
+        return resolved.relative_to(cwd).as_posix()
     except ValueError:
-        return resolved.as_posix()
+        return os.path.relpath(resolved, cwd).replace("\\", "/")
 
 
 def _run_datetime(run_dir: Path) -> datetime:
@@ -1007,7 +1338,7 @@ def check_config_against_registry(config_path: Path, registry_path: Path) -> int
     flat_cfg = _flatten_config(_load_toml(config_path))
     cfg_hash = _config_hash(flat_cfg)
     entries = load_registry(registry_path)
-    print(f"Candidate config: {config_path} | hash={cfg_hash} | registry_runs={len(entries)}")
+    print(f"Candidate config: {_rel_run_dir(config_path)} | hash={cfg_hash} | registry_runs={len(entries)}")
     if not entries:
         print("Registry is empty — safe to run.")
         return 0
@@ -1132,7 +1463,7 @@ def main() -> None:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         md = render_comparison_report(runs) if is_compare else render_single_report(runs[0], out_path)
         out_path.write_text(md, encoding="utf-8")
-        print(f"Wrote insights report: {out_path}")
+        print(f"Wrote insights report: {_rel_run_dir(out_path)}")
 
     if not args.no_registry:
         entries_by_id = {e["run_id"]: e for e in existing_list if "run_id" in e}
