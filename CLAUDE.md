@@ -89,6 +89,8 @@ Các ngưỡng, bộ lọc và cổng chất lượng khác (FDR, hurdle ensembl
 | **RULE-1** | **Zero Look-Ahead Leakage** | `fit()` chỉ được gọi trên tập Train. Cấm xáo trộn dữ liệu (`shuffle=False`). Áp dụng Purging & Embargo $h$ nến giữa các ranh giới thời gian. | Pipeline lập tức dừng, ném `DataLeakageError`. Code không được merge. |
 | **RULE-2** | **Decoupled Inference Engine** | Script suy luận `predictor.py` xuất ra trong Model Bundle **không được phép `import quantautoml`**, PyTorch, LightGBM, Scikit-Learn hay Optuna. Chỉ dùng `numpy` và `onnxruntime`. `order_engine.py` chỉ dùng `numpy` và thư viện chuẩn. | Đảm bảo tính siêu nhẹ, độc lập nền tảng và độ trễ suy luận $< 5.0\text{ ms/row}$. |
 | **RULE-3** | **Nghiệm Thu Sau Chi Phí Ma Sát** | Nghiệm thu OOS (Giai đoạn 6) bắt buộc tính toán **Net Sharpe sau khi trừ chi phí giao dịch (Fees + Slippage)** và có cơ chế kiểm soát vòng quay danh mục (Hysteresis Buffer Bands hoặc turnover governor của tầng Execution). | Loại bỏ các chiến lược "lãi ảo trên giấy" nhưng lỗ nặng trong thực tế vì phí sàn. |
+| **RULE-4** | **Cấm Tự Chạy Pipeline Training** | AI Agent **không bao giờ được phép tự chạy** `.venv/bin/quantautoml run`, `uv run quantautoml run`, `quantautoml run` hay `python -m quantautoml run`. Chỉ chuẩn bị/kiểm duyệt config rồi đưa lệnh để người dùng tự chạy. | Tránh chiếm tài nguyên và tự ý kích hoạt các lượt chạy dài ngoài kiểm soát. |
+| **RULE-5** | **Test Case Nhanh, Chỉ Kiểm Tra Cú Pháp** | Các test case **chỉ nên kiểm tra cú pháp, import, schema và hợp đồng giao diện**, không viết test kiểm tra logic nặng. **Tuyệt đối không được phép có test case chạy lâu.** | Giữ tốc độ phản hồi và kiểm thử gần như tức thời. |
 
 ---
 
@@ -162,20 +164,25 @@ quantautoml/
 │       │   ├── fdr.py                # Kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (FDR)
 │       │   ├── calibration.py        # Đánh giá sai số hiệu chuẩn xác suất (ECE - Expected Calibration Error)
 │       │   └── classification.py     # OOS classification metrics (Accuracy, Macro/Weighted F1, AUC, ECE, class_multipliers)
-│       ├── features/                 # Tầng phễu lọc tính năng thông minh chống rò rỉ (F1 -> F8)
+│       ├── features/                 # Tầng phễu lọc tính năng thông minh chống rò rỉ (funnel_8: F1 -> F8)
 │       │   ├── __init__.py
-│       │   ├── _binning.py           # Hàm rời rạc hóa quantile dùng chung cho MI/JMI & barrier-regime
-│       │   ├── base.py               # BaseFeatureFilter (Hợp đồng: fit trên Train, transform trên all)
-│       │   ├── triage.py             # F1: NaN/Inf Triage, MCAR/MAR/MNAR indicator, MI score
-│       │   ├── variance.py           # F2a: Multi-Metric Variance Check (CV, PeakVar, UniqueRatio)
-│       │   ├── stationarity.py       # F2b: Stationarity Check (lag-1 autocorrelation & temporal drift)
-│       │   ├── barrier_regime.py     # Dual-gate barrier-regime track (debiased MI-IR & G-test FDR)
-│       │   ├── ic_stability.py       # F3+7: Rolling IC Stability, Multi-Horizon Term Structure, FDR & regime_f3_top_k
-│       │   ├── collinearity.py       # F4: Fast Distance Correlation (dCor O(N log N) / Subsampling)
-│       │   ├── clustering.py         # F5: IC-Behavior Hierarchical Clustering với Max-MI
-│       │   ├── regime_synergy.py     # F6: Regime-Aware MI & Synergistic Pairs Detection
-│       │   ├── jmi.py                # F8: Joint Mutual Information feature selection (kèm regime quota)
-│       │   └── funnel.py             # FeatureFunnel điều phối tuần tự 8 tầng lọc không rò rỉ
+│       │   ├── funnel.py             # FeatureFunnel điều phối 8 tầng lọc tuần tự (F1 -> F8) không rò rỉ
+│       │   ├── base/                 # Nền tảng & tiền xử lý F1/F2
+│       │   │   ├── __init__.py
+│       │   │   ├── filter.py         # BaseFeatureFilter & FitContext (fit trên Train, transform trên all)
+│       │   │   ├── _binning.py       # Hàm rời rạc hóa quantile dùng chung cho MI/JMI & barrier-regime
+│       │   │   ├── triage.py         # F1: NaN/Inf Triage, MCAR/MAR/MNAR indicator, MI score
+│       │   │   ├── variance.py       # (tạm gỡ khỏi funnel) Multi-Metric Variance Check (CV, PeakVar, UniqueRatio)
+│       │   │   └── stationarity.py   # F2: Stationarity Check (lag-1 autocorrelation & temporal drift)
+│       │   └── funnel_8/             # Các tầng lọc chuyên sâu của funnel_8 (F3 -> F8)
+│       │       ├── __init__.py
+│       │       ├── barrier_regime.py # Dual-gate barrier-regime track (debiased MI-IR & G-test FDR)
+│       │       ├── ic_stability.py   # F3: Rolling IC Stability, Multi-Horizon Term Structure, FDR & regime_f3_top_k
+│       │       ├── gbdt_mix.py       # F4: GBDTImportanceMixFilter (gộp top-K importance XGBoost/CatBoost/LightGBM)
+│       │       ├── collinearity.py   # F5: Fast Distance Correlation (dCor O(N log N))
+│       │       ├── clustering.py     # F6: IC-Behavior Hierarchical Clustering với Max-MI
+│       │       ├── regime_synergy.py # F7: Regime-Aware MI & Synergistic Pairs Detection
+│       │       └── jmi.py            # F8: Joint Mutual Information feature selection (kèm regime quota)
 │       ├── models/                   # Tầng đấu loại mô hình & tối ưu siêu tham số
 │       │   ├── __init__.py
 │       │   ├── candidates.py         # Modern GBDT Trio wrappers (LightGBM, CatBoost, XGBoost) hỗ trợ sample_weight
