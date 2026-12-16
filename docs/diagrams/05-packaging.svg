@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1240 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="step05-packaging-title step05-packaging-desc" id="d-05-packaging-root">
+        <title id="step05-packaging-title">Step 05 ONNX Model Bundle Packaging and Precision Gate</title>
+        <desc id="step05-packaging-desc">Eight-node atomic packaging flow converting the feature preprocessor and GBDT candidates to ONNX, generating the Train-only schema contract and decoupled predictor.py, verifying float32 parity on Val below 1e-4, and atomically publishing 05_packaging/bundle.</desc>
+
+        <defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #d-05-packaging-root { --color-paper: #f5f5f5;
+      --color-paper-2: #ececec;
+      --color-ink: #2d3142;
+      --color-ink-strong: #111111;
+      --color-muted: #4f5d75;
+      --color-soft: #5a6580;
+      --color-rule: rgba(45, 49, 66, 0.12);
+      --color-rule-solid: #bfc0c0;
+      --color-accent: #bf4520;
+      --color-accent-tint: rgba(191, 69, 32, 0.08);
+      --color-link: #2e5aa8;
+      --font-sans: 'Geist', system-ui, -apple-system, sans-serif;
+      --font-serif: 'Instrument Serif', Georgia, serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace; }
+      #d-05-packaging-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #d-05-packaging-root .container { max-width: 1280px; margin: 0 auto; }
+      #d-05-packaging-root .header-eyebrow { font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 600;
+      letter-spacing: 0.16em; text-transform: uppercase; color: var(--color-accent);
+      margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem; }
+      #d-05-packaging-root .header-eyebrow::before { content: ""; display: inline-block; width: 6px; height: 6px;
+      background: var(--color-accent); border-radius: 50%; }
+      #d-05-packaging-root .subtitle { font-size: 0.9375rem; color: var(--color-muted); max-width: 86ch; line-height: 1.55; }
+      #d-05-packaging-root .diagram-container { background: var(--color-paper-2); border-radius: 8px;
+      border: 1px solid var(--color-rule); padding: 1.25rem; overflow-x: auto; }
+      #d-05-packaging-root .card-header { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem;
+      padding-bottom: 0.75rem; border-bottom: 1px solid rgba(45, 49, 66, 0.08); }
+      #d-05-packaging-root .card-dot { width: 7px; height: 7px; border-radius: 50%; }
+      #d-05-packaging-root .card-dot.coral { background: var(--color-accent); }
+      #d-05-packaging-root .card-dot.ink { background: var(--color-ink); }
+      #d-05-packaging-root .card-dot.muted { background: var(--color-muted); }
+      @media print {
+#d-05-packaging-root .diagram-container { overflow-x: visible; background: transparent; border: none; padding: 0; }
+}</style>
+          <pattern id="d-05-packaging-step05-grid-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+            <circle cx="2" cy="2" r="0.8" fill="#2d3142" fill-opacity="0.08"/>
+          </pattern>
+          <marker id="d-05-packaging-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="d-05-packaging-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+          <marker id="d-05-packaging-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+          </marker>
+        </defs>
+
+        <!-- 1. Background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="url(#d-05-packaging-step05-grid-dots)" opacity="0.6"/>
+
+        <!-- 2. Zones -->
+        <rect x="36" y="48" width="348" height="484" rx="8"
+              fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+        <rect x="76" y="52" width="268" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="210" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">1 · PREPROCESSOR &amp; SCHEMA CONTRACT</text>
+
+        <rect x="424" y="48" width="392" height="484" rx="8"
+              fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+        <rect x="476" y="52" width="288" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="620" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">2 · ONNX EXPORT &amp; DECOUPLED PREDICTOR</text>
+
+        <rect x="856" y="48" width="348" height="484" rx="8"
+              fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+        <rect x="896" y="52" width="268" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1030" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">3 · PRECISION GATE &amp; ATOMIC BUNDLE</text>
+
+        <!-- 3. Connectors -->
+        <!-- C1: N1 -> N2 -->
+        <line x1="210" y1="180" x2="210" y2="240" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#d-05-packaging-arrow)"/>
+
+        <!-- C2: N2 -> N3 -->
+        <line x1="210" y1="340" x2="210" y2="396" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-05-packaging-arrow)"/>
+
+        <!-- C3: N3 -> N4 -->
+        <path d="M 348,448 H 396 Q 404,448 404,440 V 146 Q 404,138 412,138 H 464"
+              fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-05-packaging-arrow-accent)"/>
+
+        <!-- C4: N4 -> N5 -->
+        <line x1="620" y1="192" x2="620" y2="244" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-05-packaging-arrow-accent)"/>
+
+        <!-- C5: N5 -> N6 -->
+        <line x1="620" y1="348" x2="620" y2="400" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-05-packaging-arrow)"/>
+
+        <!-- C6: N6 -> N7 -->
+        <path d="M 776,450 H 828 Q 836,450 836,442 V 178 Q 836,170 844,170 H 892"
+              fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-05-packaging-arrow-accent)"/>
+
+        <!-- C7: N7 -> N8 -->
+        <line x1="1030" y1="232" x2="1030" y2="316" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-05-packaging-arrow-accent)"/>
+
+        <!-- 4. Arrow Labels -->
+        <rect x="218" y="204" width="80" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="258" y="213" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CANDIDATES</text>
+
+        <rect x="218" y="362" width="92" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="264" y="371" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PREPROC.ONNX</text>
+
+        <rect x="316" y="204" width="80" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="356" y="213" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">TEMP BUILD</text>
+
+        <rect x="628" y="212" width="92" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="674" y="221" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">MODEL_K.ONNX</text>
+
+        <rect x="628" y="368" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="666" y="377" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">VAL PROBA</text>
+
+        <rect x="844" y="266" width="80" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="884" y="275" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PY VS ONNX</text>
+
+        <rect x="1038" y="268" width="88" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1082" y="277" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ATOMIC SWAP</text>
+
+        <!-- 5. Nodes -->
+
+        <!-- N1: Optional Train+Cal Refit -->
+        <rect x="72" y="84" width="276" height="96" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="84" width="276" height="96" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="82" y="92" width="52" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="108" y="102" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">OPT-IN</text>
+        <text x="210" y="126" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Optional Train+Cal Refit</text>
+        <text x="210" y="146" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">refit_on_train_cal &amp; STATIC_5WAY</text>
+        <text x="210" y="162" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">params, weights &amp; T stay locked</text>
+
+        <!-- N2: Preprocessor ONNX -->
+        <rect x="72" y="240" width="276" height="100" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="240" width="276" height="100" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="82" y="248" width="56" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="110" y="258" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">OPSET 17</text>
+        <text x="210" y="284" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Preprocessor ONNX Graph</text>
+        <text x="210" y="304" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">10 ops: IsInf -&gt; IsNaN -&gt; Gather</text>
+        <text x="210" y="320" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">preprocessor.onnx (IR v9, float32)</text>
+
+        <!-- N3: Schema & Drift Contract -->
+        <rect x="72" y="396" width="276" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="396" width="276" height="104" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="82" y="404" width="52" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="108" y="414" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">SCHEMA</text>
+        <text x="210" y="438" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Schema &amp; Drift Contract</text>
+        <text x="210" y="458" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">stats on X_train_raw only (RULE-1)</text>
+        <text x="210" y="474" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">train_mean, train_std, is_binary</text>
+        <text x="210" y="490" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">check_input(Val) -&gt; features_schema</text>
+
+        <!-- N4: GBDT -> ONNX Converters (FOCAL #1) -->
+        <rect x="464" y="84" width="312" height="108" rx="6" fill="#f5f5f5"/>
+        <rect x="464" y="84" width="312" height="108" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <rect x="474" y="92" width="56" height="14" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="502" y="102" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">OPSET 15</text>
+        <text x="620" y="128" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">GBDT -&gt; ONNX Converters</text>
+        <text x="620" y="148" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">LightGBM · XGBoost · CatBoost</text>
+        <text x="620" y="164" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">_normalize_io(): strip ZipMap &amp; label</text>
+        <text x="620" y="180" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">X [N, F] -&gt; probabilities [N, C]</text>
+
+        <!-- N5: Decoupled predictor.py -->
+        <rect x="464" y="244" width="312" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="464" y="244" width="312" height="104" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="474" y="252" width="52" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="500" y="262" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">RULE-2</text>
+        <text x="620" y="286" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Decoupled predictor.py</text>
+        <text x="620" y="306" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">numpy + onnxruntime ONLY</text>
+        <text x="620" y="322" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ensemble_meta.json (w, T, classes)</text>
+        <text x="620" y="338" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">drift z-score warning (|z| &gt; 3.0)</text>
+
+        <!-- N6: Python Reference vs ONNX on Val -->
+        <rect x="464" y="400" width="312" height="100" rx="6" fill="#f5f5f5"/>
+        <rect x="464" y="400" width="312" height="100" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="474" y="408" width="56" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="502" y="418" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">VAL CHECK</text>
+        <text x="620" y="442" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Python Reference on Val</text>
+        <text x="620" y="462" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">_python_reference(X_val_model)</text>
+        <text x="620" y="478" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">vs predictor.predict_proba(X_val_raw)</text>
+
+        <!-- N7: Float32 Precision Gate (FOCAL #2) -->
+        <rect x="892" y="108" width="276" height="124" rx="6" fill="#f5f5f5"/>
+        <rect x="892" y="108" width="276" height="124" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <rect x="902" y="116" width="48" height="14" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="926" y="126" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">PARITY</text>
+        <text x="1030" y="154" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Float32 Precision Gate</text>
+        <text x="1030" y="176" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">max |y_py - y_onnx| &lt; 1e-4</text>
+        <text x="1030" y="192" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">assert float32, shape, finite</text>
+        <text x="1030" y="212" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">FAIL -&gt; clean tmp &amp; raise error</text>
+
+        <!-- N8: Atomic Bundle Store -->
+        <rect x="892" y="316" width="276" height="164" rx="6" fill="#f5f5f5"/>
+        <rect x="892" y="316" width="276" height="164" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="902" y="324" width="52" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="928" y="334" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">BUNDLE</text>
+        <text x="1030" y="362" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">05_packaging/bundle/</text>
+        <text x="1030" y="384" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">os.replace() from .bundle-build-*</text>
+        <text x="1030" y="402" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">preprocessor.onnx · model_k.onnx</text>
+        <text x="1030" y="420" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">features_schema · ensemble_meta.json</text>
+        <text x="1030" y="438" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">predictor.py · bundle_manifest.json</text>
+        <text x="1030" y="460" fill="#2e5aa8" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">latency budget &lt; 5.0 ms/row</text>
+
+        <!-- 6. Legend Strip -->
+        <line x1="36" y1="556" x2="1204" y2="556" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+        <text x="36" y="576" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="120" y="567" width="16" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <text x="144" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Focal Core (ONNX Export / Parity Gate)</text>
+
+        <rect x="388" y="567" width="16" height="12" rx="2" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <text x="412" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Packaging &amp; Validation Step</text>
+
+        <rect x="600" y="567" width="16" height="12" rx="2" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="624" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Opt-In Train+Cal Refit</text>
+
+        <rect x="784" y="567" width="16" height="12" rx="2" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <text x="808" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Published Model Bundle</text>
+
+        <line x1="976" y1="573" x2="1004" y2="573" stroke="#bf4520" stroke-width="1.4"/>
+        <text x="1012" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Verified Atomic Publish</text>
+      </svg>

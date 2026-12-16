@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1240 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="step07-backtest-title step07-backtest-desc" id="d-07-backtest-root">
+        <title id="step07-backtest-title">Step 07 Friction-Aware Blind OOS Backtest and RealWorld Acceptance</title>
+        <desc id="step07-backtest-desc">Eight-node OOS evaluation pipeline verifying blind disjoint indices and schema, generating positions via execution override or HysteresisBuffer, deducting fee and slippage friction, enforcing six hard Tier 1 acceptance gates, and conditionally replaying orders in Tier 2 tempusonebt alongside read-only diagnostics.</desc>
+
+        <defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #d-07-backtest-root { --color-paper: #f5f5f5;
+      --color-paper-2: #ececec;
+      --color-ink: #2d3142;
+      --color-ink-strong: #111111;
+      --color-muted: #4f5d75;
+      --color-soft: #5a6580;
+      --color-rule: rgba(45, 49, 66, 0.12);
+      --color-rule-solid: #bfc0c0;
+      --color-accent: #bf4520;
+      --color-accent-tint: rgba(191, 69, 32, 0.08);
+      --color-link: #2e5aa8;
+      --font-sans: 'Geist', system-ui, -apple-system, sans-serif;
+      --font-serif: 'Instrument Serif', Georgia, serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace; }
+      #d-07-backtest-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #d-07-backtest-root .container { max-width: 1280px; margin: 0 auto; }
+      #d-07-backtest-root .header-eyebrow { font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 600;
+      letter-spacing: 0.16em; text-transform: uppercase; color: var(--color-accent);
+      margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem; }
+      #d-07-backtest-root .header-eyebrow::before { content: ""; display: inline-block; width: 6px; height: 6px;
+      background: var(--color-accent); border-radius: 50%; }
+      #d-07-backtest-root .subtitle { font-size: 0.9375rem; color: var(--color-muted); max-width: 86ch; line-height: 1.55; }
+      #d-07-backtest-root .diagram-container { background: var(--color-paper-2); border-radius: 8px;
+      border: 1px solid var(--color-rule); padding: 1.25rem; overflow-x: auto; }
+      #d-07-backtest-root .card-header { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem;
+      padding-bottom: 0.75rem; border-bottom: 1px solid rgba(45, 49, 66, 0.08); }
+      #d-07-backtest-root .card-dot { width: 7px; height: 7px; border-radius: 50%; }
+      #d-07-backtest-root .card-dot.coral { background: var(--color-accent); }
+      #d-07-backtest-root .card-dot.ink { background: var(--color-ink); }
+      #d-07-backtest-root .card-dot.muted { background: var(--color-muted); }
+      @media print {
+#d-07-backtest-root .diagram-container { overflow-x: visible; background: transparent; border: none; padding: 0; }
+}</style>
+          <pattern id="d-07-backtest-step07-grid-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+            <circle cx="2" cy="2" r="0.8" fill="#2d3142" fill-opacity="0.08"/>
+          </pattern>
+          <marker id="d-07-backtest-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="d-07-backtest-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+          <marker id="d-07-backtest-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+          </marker>
+        </defs>
+
+        <!-- 1. Background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="url(#d-07-backtest-step07-grid-dots)" opacity="0.6"/>
+
+        <!-- 2. Zones -->
+        <rect x="36" y="48" width="348" height="484" rx="8"
+              fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+        <rect x="72" y="52" width="276" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="210" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">1 · TIER 1 BLIND OOS &amp; FRICTION (RULE-3)</text>
+
+        <rect x="424" y="48" width="392" height="484" rx="8"
+              fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+        <rect x="476" y="52" width="288" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="620" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">2 · 6 ACCEPTANCE GATES &amp; AUX EVAL</text>
+
+        <rect x="856" y="48" width="348" height="484" rx="8"
+              fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+        <rect x="892" y="52" width="276" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1030" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">3 · TIER 2 REALWORLD (TEMPUSONEBT)</text>
+
+        <!-- 3. Connectors -->
+        <line x1="210" y1="180" x2="210" y2="240" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-07-backtest-arrow)"/>
+        <line x1="210" y1="344" x2="210" y2="400" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-07-backtest-arrow)"/>
+
+        <path d="M 348,450 H 396 Q 404,450 404,442 V 154 Q 404,146 412,146 H 464"
+              fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-07-backtest-arrow-accent)"/>
+
+        <line x1="620" y1="208" x2="620" y2="268" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-07-backtest-arrow-accent)"/>
+        <line x1="620" y1="368" x2="620" y2="412" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#d-07-backtest-arrow)"/>
+
+        <!-- Straight horizontal N4 -> N7 at y=170 -->
+        <line x1="776" y1="170" x2="892" y2="170" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-07-backtest-arrow-accent)"/>
+
+        <line x1="1030" y1="232" x2="1030" y2="316" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-07-backtest-arrow-accent)"/>
+
+        <!-- 4. Arrow Labels -->
+        <rect x="218" y="204" width="56" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="246" y="213" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SCORES</text>
+
+        <rect x="218" y="366" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="256" y="375" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">POSITIONS</text>
+
+        <rect x="308" y="204" width="88" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="352" y="213" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NET RETURNS</text>
+
+        <rect x="628" y="232" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="660" y="241" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">6 GATES</text>
+
+        <rect x="628" y="384" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="666" y="393" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">READ-ONLY</text>
+
+        <rect x="800" y="150" width="68" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="834" y="159" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ACCEPTED</text>
+
+        <rect x="1038" y="268" width="92" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1084" y="277" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">EVENT REPLAY</text>
+
+        <!-- 5. Nodes -->
+
+        <!-- N1: Blind OOS & Schema Gate -->
+        <rect x="72" y="84" width="276" height="96" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="84" width="276" height="96" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="82" y="92" width="52" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="108" y="102" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">RULE-1</text>
+        <text x="210" y="126" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Blind OOS &amp; Schema Gate</text>
+        <text x="210" y="146" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">frozen bundle + oos.npz (disjoint)</text>
+        <text x="210" y="162" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">latency_ms · Acc / F1 / AUC / ECE</text>
+
+        <!-- N2: Hysteresis or Execution Override -->
+        <rect x="72" y="240" width="276" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="240" width="276" height="104" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="82" y="248" width="60" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="112" y="258" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">POSITIONS</text>
+        <text x="210" y="282" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Hysteresis / Override</text>
+        <text x="210" y="302" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">if 06_execution: positions_override</text>
+        <text x="210" y="318" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">else: HysteresisBuffer (EMA -&gt; pct)</text>
+        <text x="210" y="334" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">top/exit bands · min_hold · eod_flat</text>
+
+        <!-- N3: Friction Cost Model -->
+        <rect x="72" y="400" width="276" height="100" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="400" width="276" height="100" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="82" y="408" width="52" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="108" y="418" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">RULE-3</text>
+        <text x="210" y="442" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Friction Cost Model</text>
+        <text x="210" y="462" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">align close or next_open returns</text>
+        <text x="210" y="478" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">deduct Fee (4bps) + Slippage (1bps)</text>
+
+        <!-- N4: OOS 6-Gate Acceptance (FOCAL #1) -->
+        <rect x="464" y="84" width="312" height="124" rx="6" fill="#f5f5f5"/>
+        <rect x="464" y="84" width="312" height="124" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <rect x="474" y="92" width="56" height="14" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="502" y="102" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">6 GATES</text>
+        <text x="620" y="128" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">OOS 6-Gate Acceptance</text>
+        <text x="620" y="148" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Rank IC &gt; 0.035 · ICIR &gt; 0.40</text>
+        <text x="620" y="164" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Net Sharpe &gt; 1.20 · MaxDD &lt; 18%</text>
+        <text x="620" y="180" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Downside IC &gt;= 0.0 (worst 20% stress)</text>
+        <text x="620" y="196" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">Latency &lt; 5.0 ms/row (RULE-2)</text>
+
+        <!-- N5: Tier 1 Report -->
+        <rect x="464" y="268" width="312" height="100" rx="6" fill="#f5f5f5"/>
+        <rect x="464" y="268" width="312" height="100" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="474" y="276" width="48" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="498" y="286" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">TIER 1</text>
+        <text x="620" y="310" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">01_backtest_report.json</text>
+        <text x="620" y="330" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">OOSMetrics · Daily Sharpe · DSR</text>
+        <text x="620" y="346" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">accepted = all(6 gates PASS)</text>
+
+        <!-- N6: Aux Read-Only Eval -->
+        <rect x="464" y="412" width="312" height="88" rx="6" fill="#f5f5f5"/>
+        <rect x="464" y="412" width="312" height="88" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="474" y="420" width="56" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="502" y="430" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">AUX EVAL</text>
+        <text x="620" y="452" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Diagnostics &amp; Walk-Forward OOS</text>
+        <text x="620" y="470" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">diagnose_run_dir() -&gt; 03_regime_diag</text>
+        <text x="620" y="486" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">WalkForwardOOSRunner (purge=h)</text>
+
+        <!-- N7: RealWorldBacktestRunner (FOCAL #2) -->
+        <rect x="892" y="108" width="276" height="124" rx="6" fill="#f5f5f5"/>
+        <rect x="892" y="108" width="276" height="124" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <rect x="902" y="116" width="48" height="14" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="926" y="126" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">TIER 2</text>
+        <text x="1030" y="154" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">RealWorldBacktestRunner</text>
+        <text x="1030" y="176" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">gate: accepted &amp; enabled &amp; OHLCV</text>
+        <text x="1030" y="192" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">tempusonebt · fill at Open[t+1]</text>
+        <text x="1030" y="212" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">cash $1M · comm 5bps · margin 1.0</text>
+
+        <!-- N8: Tier 2 Reports -->
+        <rect x="892" y="316" width="276" height="164" rx="6" fill="#f5f5f5"/>
+        <rect x="892" y="316" width="276" height="164" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="902" y="324" width="52" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="928" y="334" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">REPORTS</text>
+        <text x="1030" y="362" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">07_backtest/ Tier 2 Output</text>
+        <text x="1030" y="384" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">02_realworld_report.json</text>
+        <text x="1030" y="402" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">backtest_report.html (interactive)</text>
+        <text x="1030" y="420" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">trades.csv (order-level ledger)</text>
+        <text x="1030" y="438" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">returns_curve.png (PnL curve)</text>
+        <text x="1030" y="460" fill="#2e5aa8" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">final production sign-off</text>
+
+        <!-- 6. Legend Strip -->
+        <line x1="36" y1="556" x2="1204" y2="556" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+        <text x="36" y="576" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="120" y="567" width="16" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <text x="144" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Focal Gate (6 OOS Gates / Tier 2)</text>
+
+        <rect x="372" y="567" width="16" height="12" rx="2" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <text x="396" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Tier 1 Vectorized Step</text>
+
+        <rect x="556" y="567" width="16" height="12" rx="2" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="580" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Standalone Diagnostics / WF OOS</text>
+
+        <rect x="788" y="567" width="16" height="12" rx="2" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <text x="812" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">OOS Input / Backtest Reports</text>
+
+        <line x1="996" y1="573" x2="1024" y2="573" stroke="#bf4520" stroke-width="1.4"/>
+        <text x="1032" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Accepted OOS Path</text>
+      </svg>

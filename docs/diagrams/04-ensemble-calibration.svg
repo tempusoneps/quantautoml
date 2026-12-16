@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1240 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="step04-ensemble-title step04-ensemble-desc" id="d-04-ensemble-calibration-root">
+        <title id="step04-ensemble-title">Step 04 Convex Ensemble Optimization and Probability Calibration</title>
+        <desc id="step04-ensemble-desc">Eight-node causal calibration flow separating Cal-A for Moving Block Bootstrap Smooth SLSQP weight optimization, 1/K shrinkage, and OOB hurdle gating from Cal-B for rank-invariant Temperature Scaling and ECE verification.</desc>
+
+        <defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #d-04-ensemble-calibration-root { --color-paper: #f5f5f5;
+      --color-paper-2: #ececec;
+      --color-ink: #2d3142;
+      --color-ink-strong: #111111;
+      --color-muted: #4f5d75;
+      --color-soft: #5a6580;
+      --color-rule: rgba(45, 49, 66, 0.12);
+      --color-rule-solid: #bfc0c0;
+      --color-accent: #bf4520;
+      --color-accent-tint: rgba(191, 69, 32, 0.08);
+      --color-link: #2e5aa8;
+      --font-sans: 'Geist', system-ui, -apple-system, sans-serif;
+      --font-serif: 'Instrument Serif', Georgia, serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace; }
+      #d-04-ensemble-calibration-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #d-04-ensemble-calibration-root .container { max-width: 1280px; margin: 0 auto; }
+      #d-04-ensemble-calibration-root .header-eyebrow { font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 600;
+      letter-spacing: 0.16em; text-transform: uppercase; color: var(--color-accent);
+      margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem; }
+      #d-04-ensemble-calibration-root .header-eyebrow::before { content: ""; display: inline-block; width: 6px; height: 6px;
+      background: var(--color-accent); border-radius: 50%; }
+      #d-04-ensemble-calibration-root .subtitle { font-size: 0.9375rem; color: var(--color-muted); max-width: 86ch; line-height: 1.55; }
+      #d-04-ensemble-calibration-root .diagram-container { background: var(--color-paper-2); border-radius: 8px;
+      border: 1px solid var(--color-rule); padding: 1.25rem; overflow-x: auto; }
+      #d-04-ensemble-calibration-root .card-header { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem;
+      padding-bottom: 0.75rem; border-bottom: 1px solid rgba(45, 49, 66, 0.08); }
+      #d-04-ensemble-calibration-root .card-dot { width: 7px; height: 7px; border-radius: 50%; }
+      #d-04-ensemble-calibration-root .card-dot.coral { background: var(--color-accent); }
+      #d-04-ensemble-calibration-root .card-dot.ink { background: var(--color-ink); }
+      #d-04-ensemble-calibration-root .card-dot.muted { background: var(--color-muted); }
+      @media print {
+#d-04-ensemble-calibration-root .diagram-container { overflow-x: visible; background: transparent; border: none; padding: 0; }
+}</style>
+          <pattern id="d-04-ensemble-calibration-step04-grid-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+            <circle cx="2" cy="2" r="0.8" fill="#2d3142" fill-opacity="0.08"/>
+          </pattern>
+          <marker id="d-04-ensemble-calibration-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="d-04-ensemble-calibration-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+          <marker id="d-04-ensemble-calibration-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+          </marker>
+        </defs>
+
+        <!-- 1. Background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="url(#d-04-ensemble-calibration-step04-grid-dots)" opacity="0.6"/>
+
+        <!-- 2. Zones -->
+        <rect x="36" y="48" width="348" height="484" rx="8"
+              fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+        <rect x="76" y="52" width="268" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="210" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">1 · CAL-A / CAL-B PREPARATION</text>
+
+        <rect x="424" y="48" width="392" height="484" rx="8"
+              fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+        <rect x="476" y="52" width="288" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="620" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">2 · CONVEX ENSEMBLE ON CAL-A (SLSQP)</text>
+
+        <rect x="856" y="48" width="348" height="484" rx="8"
+              fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+        <rect x="896" y="52" width="268" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1030" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">3 · CALIBRATION ON CAL-B (ECE)</text>
+
+        <!-- 3. Connectors -->
+        <!-- C1: N1 -> N3 (Static 5-Way via left channel x=54) -->
+        <path d="M 72,134 H 62 Q 54,134 54,142 V 440 Q 54,448 62,448 H 72"
+              fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-04-ensemble-calibration-arrow-accent)"/>
+
+        <!-- C2: N2 -> N3 (OOF mode straight down) -->
+        <line x1="210" y1="340" x2="210" y2="396" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#d-04-ensemble-calibration-arrow)"/>
+
+        <!-- C3: N3 -> N4 -->
+        <path d="M 348,448 H 396 Q 404,448 404,440 V 146 Q 404,138 412,138 H 464"
+              fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-04-ensemble-calibration-arrow-accent)"/>
+
+        <!-- C4: N4 -> N5 -->
+        <line x1="620" y1="192" x2="620" y2="244" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-04-ensemble-calibration-arrow-accent)"/>
+
+        <!-- C5: N5 -> N6 -->
+        <line x1="620" y1="344" x2="620" y2="396" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-04-ensemble-calibration-arrow-accent)"/>
+
+        <!-- C6: N6 -> N7 -->
+        <path d="M 776,448 H 828 Q 836,448 836,440 V 178 Q 836,170 844,170 H 892"
+              fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-04-ensemble-calibration-arrow-accent)"/>
+
+        <!-- C7: N7 -> N8 -->
+        <line x1="1030" y1="232" x2="1030" y2="316" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-04-ensemble-calibration-arrow-accent)"/>
+
+        <!-- 4. Arrow Labels -->
+        <!-- Label C1 (right of x=54 in open band between N1 and N2) -->
+        <rect x="62" y="206" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="100" y="215" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">STATIC 5W</text>
+
+        <!-- Label C2 -->
+        <rect x="218" y="362" width="72" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="254" y="371" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">OOF MODE</text>
+
+        <!-- Label C3 (left of x=404 in open band between N1 and N2) -->
+        <rect x="304" y="206" width="92" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="350" y="215" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CAL-A PREDS</text>
+
+        <!-- Label C4 -->
+        <rect x="628" y="212" width="92" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="674" y="221" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">W_BOOT + OOB</text>
+
+        <!-- Label C5 -->
+        <rect x="628" y="364" width="72" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="664" y="373" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SHRUNK W</text>
+
+        <!-- Label C6 (right of x=836 in open band between N7 and N8) -->
+        <rect x="844" y="266" width="72" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="880" y="275" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">LOCKED W</text>
+
+        <!-- Label C7 -->
+        <rect x="1038" y="268" width="92" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1084" y="277" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SCALED PROBA</text>
+
+        <!-- 5. Nodes -->
+
+        <!-- N1: Static Cal-A & Cal-B -->
+        <rect x="72" y="84" width="276" height="100" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="84" width="276" height="100" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="82" y="92" width="60" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="112" y="102" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">STATIC 5W</text>
+        <text x="210" y="128" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Static Cal-A &amp; Cal-B</text>
+        <text x="210" y="148" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">cal_a, cal_b via funnel.transform()</text>
+        <text x="210" y="164" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">use Train-fitted tuned_candidates</text>
+
+        <!-- N2: OOF True-Out-of-Fold Split -->
+        <rect x="72" y="240" width="276" height="100" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="240" width="276" height="100" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="82" y="248" width="56" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="110" y="258" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">OOF MODE</text>
+        <text x="210" y="284" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">True-OOF Cal-A &amp; Cal-B</text>
+        <text x="210" y="304" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">oof_folds[-2] -&gt; Cal-A · [-1] -&gt; Cal-B</text>
+        <text x="210" y="320" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">fit_oof_candidates() on tr_a, tr_b</text>
+
+        <!-- N3: Cal-A Score Matrix -->
+        <rect x="72" y="396" width="276" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="396" width="276" height="104" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="82" y="404" width="56" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="110" y="414" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">MATRIX</text>
+        <text x="210" y="438" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Cal-A Score Matrix</text>
+        <text x="210" y="458" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">predict(cal_a.X) -&gt; float32 [N_A, K]</text>
+        <text x="210" y="474" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">rank-transform y &amp; preds to [0, 1]</text>
+        <text x="210" y="490" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">centered covariance c, Sigma</text>
+
+        <!-- N4: Block Bootstrap Smooth SLSQP (FOCAL #1) -->
+        <rect x="464" y="84" width="312" height="108" rx="6" fill="#f5f5f5"/>
+        <rect x="464" y="84" width="312" height="108" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <rect x="474" y="92" width="48" height="14" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="498" y="102" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">SLSQP</text>
+        <text x="620" y="128" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Block Bootstrap Smooth SLSQP</text>
+        <text x="620" y="148" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">200 Moving Block Bootstraps (block=20)</text>
+        <text x="620" y="164" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">C2 Rank-Pearson + analytical Jacobian</text>
+        <text x="620" y="180" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">bounds [0.05, 0.60] · accumulate OOB</text>
+
+        <!-- N5: Median & 1/K Shrinkage -->
+        <rect x="464" y="244" width="312" height="100" rx="6" fill="#f5f5f5"/>
+        <rect x="464" y="244" width="312" height="100" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="474" y="252" width="52" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="500" y="262" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">SHRINK</text>
+        <text x="620" y="286" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Median &amp; 1/K Shrinkage</text>
+        <text x="620" y="306" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">raw_med = median(w_boot) -&gt; norm</text>
+        <text x="620" y="322" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">w = (1 - 0.10)*raw_med + 0.10*(1/K)</text>
+
+        <!-- N6: OOB Hurdle Gate -->
+        <rect x="464" y="396" width="312" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="464" y="396" width="312" height="104" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="474" y="404" width="52" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="500" y="414" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">HURDLE</text>
+        <text x="620" y="438" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">OOB Hurdle Gate (+5%)</text>
+        <text x="620" y="458" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">OOB IC Sharpe &gt;= +5% vs baseline</text>
+        <text x="620" y="474" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">FAIL -&gt; fallback Single Best or 1/K</text>
+        <text x="620" y="490" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">write 04_ensemble/01_ensemble_report</text>
+
+        <!-- N7: Temperature Scaling on Cal-B (FOCAL #2) -->
+        <rect x="892" y="108" width="276" height="124" rx="6" fill="#f5f5f5"/>
+        <rect x="892" y="108" width="276" height="124" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <rect x="902" y="116" width="60" height="14" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="932" y="126" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">CALIBRATE</text>
+        <text x="1030" y="154" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Temperature Scaling (Cal-B)</text>
+        <text x="1030" y="176" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">combine Cal-B preds with locked w</text>
+        <text x="1030" y="192" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">opt T in [0.01, 10.0] min NLL</text>
+        <text x="1030" y="212" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">Prior-Power decoder (multiclass)</text>
+
+        <!-- N8: ECE & Rank-Invariance Report -->
+        <rect x="892" y="316" width="276" height="164" rx="6" fill="#f5f5f5"/>
+        <rect x="892" y="316" width="276" height="164" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="902" y="324" width="48" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="926" y="334" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">STORE</text>
+        <text x="1030" y="362" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">ECE &amp; Calibration Report</text>
+        <text x="1030" y="384" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">verify_rank_invariance() == True</text>
+        <text x="1030" y="402" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">uncalibrated_ece vs calibrated_ece</text>
+        <text x="1030" y="424" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">04_ensemble/01_ensemble_report.json</text>
+        <text x="1030" y="440" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">04_ensemble/02_calibration_report.json</text>
+        <text x="1030" y="460" fill="#2e5aa8" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">locked (w, T) -&gt; Phase 05</text>
+
+        <!-- 6. Legend Strip -->
+        <line x1="36" y1="556" x2="1204" y2="556" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+        <text x="36" y="576" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="120" y="567" width="16" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <text x="144" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Focal Core (SLSQP / Temperature)</text>
+
+        <rect x="372" y="567" width="16" height="12" rx="2" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <text x="396" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Shrinkage &amp; Hurdle Step</text>
+
+        <rect x="564" y="567" width="16" height="12" rx="2" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <text x="588" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Static Input / Report Store</text>
+
+        <line x1="772" y1="573" x2="800" y2="573" stroke="#bf4520" stroke-width="1.4"/>
+        <text x="808" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Causal Cal-A -&gt; Cal-B Flow</text>
+
+        <line x1="984" y1="573" x2="1012" y2="573" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4"/>
+        <text x="1020" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Small-N OOF Branch</text>
+      </svg>
