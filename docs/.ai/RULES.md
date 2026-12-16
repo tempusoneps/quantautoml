@@ -15,6 +15,7 @@ Các ngưỡng, bộ lọc và cổng chất lượng khác (FDR, hurdle ensembl
 | **RULE-3** | **Nghiệm Thu Sau Chi Phí Ma Sát** | Nghiệm thu OOS (Giai đoạn 6) bắt buộc tính toán **Net Sharpe sau khi trừ chi phí giao dịch (Fees + Slippage)** và có cơ chế kiểm soát vòng quay danh mục (Hysteresis Buffer Bands hoặc turnover governor của tầng Execution). | Loại bỏ các chiến lược "lãi ảo trên giấy" nhưng lỗ nặng trong thực tế vì phí sàn. |
 | **RULE-4** | **Cấm Tự Chạy Pipeline Training** | AI Agent **không bao giờ được phép tự chạy** `.venv/bin/quantautoml run`, `uv run quantautoml run`, `quantautoml run` hay `python -m quantautoml run`. Chỉ chuẩn bị/kiểm duyệt config rồi đưa lệnh để người dùng tự chạy. | Tránh chiếm tài nguyên và tự ý kích hoạt các lượt chạy dài ngoài kiểm soát. |
 | **RULE-5** | **Test Case Nhanh, Chỉ Kiểm Tra Cú Pháp** | Các test case **chỉ nên kiểm tra cú pháp, import, schema và hợp đồng giao diện**, không viết test kiểm tra logic nặng. **Tuyệt đối không được phép có test case chạy lâu.** | Giữ tốc độ phản hồi và kiểm thử gần như tức thời. |
+| **RULE-6** | **Đồng Bộ Tài Liệu Khi Đổi Code** | Mọi thay đổi về hành vi, công thức, cấu hình, CLI/API, artifact đầu ra hoặc cấu trúc module **phải cập nhật tài liệu tương ứng ngay trong cùng task** (theo bảng ánh xạ tại `.agents/rules/keep-docs-in-sync.md`) và chạy lại `scripts/generate_readme.sh` / `scripts/generate_agents_markdown.sh` khi sửa file nguồn. | Tránh lệch tài liệu–mã nguồn; đảm bảo `docs/`, `README.md` và `AGENTS.md`/`GEMINI.md`/`CLAUDE.md` luôn phản ánh đúng code hiện tại. |
 
 ---
 
