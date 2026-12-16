@@ -217,6 +217,7 @@ def run_ensemble_stage(
         task_type=dataset.task_type,
         random_state=cfg.ensemble.random_state,
         max_ece_threshold=cfg.ensemble.max_ece_threshold,
+        min_temperature=cfg.ensemble.min_temperature,
     )
     calibrator.fit(cal_b_comb, cal_b_seg.y)
     calibration_result = calibrator.get_result()
@@ -229,9 +230,12 @@ def run_ensemble_stage(
         cal_a_scores_oos = (cal_a_proba_2d @ classes_arr).astype(np.float32)
         cal_b_scores_oos = (cal_b_proba_2d @ classes_arr).astype(np.float32)
         if cfg.ensemble.tune_class_multipliers and split.train.y is not None:
+            # Pool strictly pre-Val OOS calibration slices (Cal-A + Cal-B) to ~3x tail class support.
+            cal_probs_pool = np.vstack([cal_a_proba_2d, cal_b_proba_2d])
+            cal_y_pool = np.concatenate([cal_a_seg.y, cal_b_seg.y])
             mults, beta = tune_prior_power_multipliers(
-                cal_b_proba_2d,
-                cal_b_seg.y,
+                cal_probs_pool,
+                cal_y_pool,
                 split.train.y,
                 max_accuracy_drop=cfg.ensemble.max_accuracy_drop,
             )

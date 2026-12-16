@@ -202,8 +202,8 @@ def build_config_content(
             [
                 "",
                 "[features]",
-                '# Leakage-free 8-stage feature selection funnel (F1 -> F8)',
-                'mode = "funnel_8"',
+                '# Leakage-free 8-stage feature selection funnel ("funnel_stat" | "funnel_gbdt")',
+                'mode = "funnel_stat"',
                 'ic_horizons = { 1 = "fwd_ret_1", 5 = "fwd_ret_5", 10 = "fwd_ret_10", 21 = "fwd_ret_21" }',
                 f"target_horizon = {target_horizon}",
                 f'price_col = "{price_col}"',

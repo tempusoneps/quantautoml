@@ -14,12 +14,13 @@ from quantautoml.common.types import Dataset, IngestionReport, SplitResult, Task
 from quantautoml.data.splitter import AdaptiveTimeSeriesSplitter
 from quantautoml.features import FeatureFunnel
 from quantautoml.features.base import BaseFeatureFilter, FitContext
+from quantautoml.features.funnel import FUNNEL_STAGE_FACTORIES
 
 STAGES = (
     "f1_triage",
+    "f2a_variance",
     "f2_stationarity",
     "f3_ic_stability",
-    "f4_gbdt_mix",
     "f5_collinearity",
     "f6_clustering",
     "f7_regime_synergy",
@@ -104,6 +105,12 @@ def test_reports_cover_seven_stages_in_order(fitted) -> None:
     funnel, _, ds = fitted
     assert tuple(r.stage for r in funnel.reports_) == STAGES
     assert funnel.reports_[0].n_in == len(ds.feature_names)
+
+
+def test_funnel_stage_factories_expose_stat_and_gbdt_modes() -> None:
+    assert set(FUNNEL_STAGE_FACTORIES) == {"funnel_stat", "funnel_gbdt"}
+    assert len(FUNNEL_STAGE_FACTORIES["funnel_stat"]) == 8
+    assert len(FUNNEL_STAGE_FACTORIES["funnel_gbdt"]) == 8
 
 
 def test_report_counts_chain_including_f1_indicators(fitted) -> None:

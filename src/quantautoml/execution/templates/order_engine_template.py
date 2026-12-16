@@ -25,6 +25,7 @@ class OrderEngine:
             self._vars = np.ones(len(self._means), dtype=np.float64)
         self._edge_horizon: int = max(int(cfg.get("edge_horizon", 21)), 1)
         self._bar_minutes: int = max(int(cfg.get("session_bar_minutes", 5)), 1)
+        self._edge_center_window: int = max(int(cfg.get("edge_center_window", 0)), 0)
         self._params: dict[str, object] = dict(cfg["policy_params"])
         self._delta: float = float(cfg["rebalance_delta"])
         vta = cfg.get("vol_target_annual")
@@ -44,6 +45,8 @@ class OrderEngine:
         self._policy_state: float = 0.0
         self._score_buf: deque[float] = deque()
         self._score_sorted: list[float] = []
+        self._edge_buf: deque[float] = deque()
+        self._edge_sum: float = 0.0
         self._prev_close: float | None = None
         self._rets: deque[float] = deque()
         self._ret_sum: float = 0.0
@@ -175,9 +178,17 @@ class OrderEngine:
         edge_t = float(p @ self._means)
         var_t = float(np.sum(p * (self._vars + (self._means - edge_t) ** 2)))
         std_t = float(np.sqrt(max(var_t, 1.0)))
+        if self._edge_center_window >= 2 and np.isfinite(edge_t):
+            eff_edge = edge_t - (self._edge_sum / float(len(self._edge_buf))) if self._edge_buf else edge_t
+            if len(self._edge_buf) == self._edge_center_window:
+                self._edge_sum -= self._edge_buf.popleft()
+            self._edge_buf.append(edge_t)
+            self._edge_sum += edge_t
+        else:
+            eff_edge = edge_t
         tau_rem = self._tau_rem(minute_of_day)
         conf_t = self._confidence(p)
-        adj_w = self._policy_step(float(score_t), edge_t, float(cost_bps), std_t, tau_rem)
+        adj_w = self._policy_step(float(score_t), eff_edge, float(cost_bps), std_t, tau_rem)
 
         # Volatility targeting overlay
         if self._prev_close is not None and self._prev_close > 0.0 and np.isfinite(close_t):

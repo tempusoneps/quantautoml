@@ -137,3 +137,4 @@ class PreprocessorSpec:
     keep_idx: tuple[int, ...]
     final_idx: tuple[int, ...]
     output_names: tuple[str, ...]
+    clip_bounds: tuple[tuple[int, float, float], ...] = ()

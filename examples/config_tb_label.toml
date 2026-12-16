@@ -38,8 +38,8 @@ horizon_h = 52
 static_ratios = [65, 10, 5, 10, 10]
 
 [features]
-# Leakage-free 8-stage feature selection funnel (F1 -> F8)
-mode = "funnel_8"
+# Leakage-free 8-stage feature selection funnel ("funnel_stat" | "funnel_gbdt")
+mode = "funnel_stat"
 ic_horizons = { 1 = "fwd_ret_1", 5 = "fwd_ret_5", 10 = "fwd_ret_10", 21 = "fwd_ret_21" }
 target_horizon = 5
 price_col = "Close"
@@ -48,7 +48,7 @@ fdr_alpha = 0.05
 rolling_window = 63
 dcor_threshold = 0.85
 cluster_distance = 0.30
-max_nan_ratio = 0.60
+max_nan_ratio = 0.31
 min_unique_ratio = 0.0001
 min_cv = 1e-6
 max_peak_var_ratio = 50.0

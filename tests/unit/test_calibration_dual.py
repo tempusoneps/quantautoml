@@ -105,3 +105,61 @@ def test_tune_prior_power_multipliers_recovers_tail_recall_without_distorting_pr
     tail4_recall = float(np.mean(dec_pred[y_cal == 4] == 4))
     assert tail0_recall > 0.3
     assert tail4_recall > 0.3
+
+
+def test_ece_guard_blocks_sharpening_even_when_cal_ece_below_threshold() -> None:
+    """Reproduces dec15_02 bug: raw_ece < 0.05 and T < 1 pushes cal_ece slightly higher (still < 0.05)."""
+    n = 2000
+    y = np.tile(np.arange(5, dtype=np.int32), n // 5)
+    probs = np.zeros((n, 5), dtype=np.float32)
+    # Exactly 40% top-1 accuracy with constant max_prob = 0.40 -> raw_ece == 0.00!
+    # On wrong rows, true class has low prob (0.05) and wrong top class has 0.40, while on
+    # correct rows true class has 0.40 and 4 others 0.15 -> NLL sharpens T < 1 slightly,
+    # pushing top-1 confidence to ~0.43 (0.00 < cal_ece ~ 0.03 < 0.05).
+    for i in range(n):
+        c = int(y[i])
+        if i % 5 < 2:  # 40% correct
+            p = np.full(5, 0.15, dtype=np.float32)
+            p[c] = 0.40
+        else:  # 60% wrong, runner-up prob mild -> NLL gently sharpens T < 1 (0 < cal_ece < 0.05)
+            p = np.full(5, (0.60 - 0.158) / 3.0, dtype=np.float32)
+            p[(c + 1) % 5] = 0.40
+            p[c] = 0.158
+        probs[i] = p
+
+    # Verify unguarded NLL really chooses T < 1 and degrades ECE while staying < 0.05
+    cal_u = TemperatureCalibrator(
+        task_type=TaskType.MULTICLASS_CLASSIFICATION,
+        max_ece_threshold=None,
+    ).fit(probs, y)
+    res_u = cal_u.get_result()
+    assert res_u.temperature < 1.0
+    assert res_u.uncalibrated_ece < res_u.calibrated_ece < 0.05
+
+    cal_g = TemperatureCalibrator(
+        task_type=TaskType.MULTICLASS_CLASSIFICATION,
+        max_ece_threshold=0.05,
+    ).fit(probs, y)
+    res_g = cal_g.get_result()
+    assert res_g.calibrated_ece <= res_g.uncalibrated_ece + 1e-6
+    assert res_g.temperature >= 1.0 - 1e-6
+
+
+def test_min_temperature_enforces_lower_bound() -> None:
+    cfg = EnsembleConfig(min_temperature=0.85)
+    assert cfg.min_temperature == pytest.approx(0.85)
+    with pytest.raises(ValidationError):
+        EnsembleConfig(min_temperature=0.0)
+    with pytest.raises(ValidationError):
+        EnsembleConfig(min_temperature=1.5)
+
+    rng = np.random.default_rng(5)
+    n = 800
+    y = rng.integers(0, 2, size=n, dtype=np.int32)
+    # Underconfident predictions that would normally push T << 0.5
+    p = np.where(y == 1, 0.55, 0.45).astype(np.float32)
+    cal = TemperatureCalibrator(
+        task_type=TaskType.BINARY_CLASSIFICATION,
+        min_temperature=0.85,
+    ).fit(p, y)
+    assert cal.get_result().temperature >= 0.85 - 1e-6

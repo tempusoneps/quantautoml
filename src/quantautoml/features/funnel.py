@@ -23,6 +23,7 @@ from quantautoml.common.types import (
 from quantautoml.features.base import (
     BaseFeatureFilter,
     FitContext,
+    MultiMetricVarianceFilter,
     NaNInfTriage,
     StationarityFilter,
 )
@@ -37,16 +38,30 @@ from quantautoml.features.funnel_8 import (
 
 StageFactory = Callable[[FeaturesConfig], BaseFeatureFilter]
 
-STAGE_FACTORIES: tuple[StageFactory, ...] = (
-    NaNInfTriage,
-    StationarityFilter,
-    ICStabilityFilter,
-    GBDTImportanceMixFilter,
-    FastNonlinearCollinearityFilter,
-    ICBehaviorClusterFilter,
-    RegimeSynergyFilter,
-    JMIFeatureSelector,
-)
+FUNNEL_STAGE_FACTORIES: dict[str, tuple[StageFactory, ...]] = {
+    "funnel_stat": (
+        NaNInfTriage,
+        MultiMetricVarianceFilter,
+        StationarityFilter,
+        ICStabilityFilter,
+        FastNonlinearCollinearityFilter,
+        ICBehaviorClusterFilter,
+        RegimeSynergyFilter,
+        JMIFeatureSelector,
+    ),
+    "funnel_gbdt": (
+        NaNInfTriage,
+        StationarityFilter,
+        ICStabilityFilter,
+        GBDTImportanceMixFilter,
+        FastNonlinearCollinearityFilter,
+        ICBehaviorClusterFilter,
+        RegimeSynergyFilter,
+        JMIFeatureSelector,
+    ),
+}
+
+STAGE_FACTORIES: tuple[StageFactory, ...] = FUNNEL_STAGE_FACTORIES["funnel_stat"]
 
 SKIPPED_NOTE = "skipped: no features left"
 
@@ -111,7 +126,7 @@ class FeatureFunnel:
         X: NDArray[np.float32] = train.X
         fitted: list[BaseFeatureFilter] = []
         reports: list[FilterReport] = []
-        for factory in STAGE_FACTORIES:
+        for factory in FUNNEL_STAGE_FACTORIES[self.cfg.mode]:
             stage = factory(self.cfg)
             if not names:
                 skipped = FilterReport(
@@ -196,6 +211,9 @@ def _preprocessor_spec(funnel: FeatureFunnel) -> PreprocessorSpec:
         keep_idx=tuple(int(j) for j in triage.keep_idx_),
         final_idx=tuple(int(j) for j in final),
         output_names=funnel.selected_features_,
+        clip_bounds=tuple(
+            sorted((int(j), float(lo), float(hi)) for j, (lo, hi) in triage.clip_bounds_.items())
+        ),
     )
 
 

@@ -70,6 +70,9 @@ class ExecutionMetricsSummary(BaseModel):
     n_trades: int
     avg_hold_bars: float
     active_ratio: float
+    long_trades: int = 0
+    short_trades: int = 0
+    side_balance_ratio: float = 0.5
 
 
 class PolicyArtifact(BaseModel):
@@ -92,5 +95,6 @@ class PolicyArtifact(BaseModel):
     execution_price: Literal["close", "next_open"]
     session_flat_time: str | None = None
     session_bar_minutes: int = 5
+    edge_center_window: int = 0
     fitted_on_segments: list[str]
     selected_on_segment: str

@@ -16,7 +16,7 @@ Skipped phase directories are not created. Segment ``.npz`` files keep the unfil
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from quantautoml.artifacts import (
@@ -27,8 +27,16 @@ from quantautoml.artifacts import (
     save_segment as _save_segment,
 )
 from quantautoml.backtest import OOSMetrics, RealWorldMetrics
+from quantautoml.backtest.walkforward import (
+    WalkForwardOOSReport,
+    WalkForwardOOSRunner,
+    WalkForwardWindowResult,
+    WalkForwardWindowSpec,
+)
 from quantautoml.common.config import PipelineConfig, load_config
-from quantautoml.common.types import Dataset, SplitResult
+from quantautoml.common.types import Dataset, Segment, SplitResult
+from quantautoml.data.ingestion import DataIngestion
+from quantautoml.data.splitter import AdaptiveTimeSeriesSplitter
 from quantautoml.ensemble import CalibrationResult, EnsembleWeightsResult
 from quantautoml.features.funnel import FeatureFunnel
 from quantautoml.models.decision_engine import DecisionReport
@@ -54,7 +62,7 @@ from quantautoml.stages.candidates import (
 )
 from quantautoml.stages.packaging import identity_spec as _identity_spec
 
-__all__ = ["PipelineResult", "run_pipeline"]
+__all__ = ["PipelineResult", "run_pipeline", "run_walkforward_pipeline"]
 
 
 @dataclass(frozen=True)
@@ -117,4 +125,119 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
         bundle_manifest=packaging.bundle_manifest,
         backtest_metrics=backtest.metrics,
         realworld_metrics=backtest.realworld,
+    )
+
+
+def run_walkforward_pipeline(
+    config: PipelineConfig | str | Path,
+    out_dir: str | Path,
+    *,
+    n_windows: int = 4,
+    min_train_ratio: float = 0.5,
+    min_oos_bars: int = 200,
+) -> WalkForwardOOSReport:
+    """Run multi-window purged Walk-Forward OOS validation end-to-end."""
+    src_config_path = Path(config) if isinstance(config, (str, Path)) else None
+    cfg = load_config(src_config_path) if src_config_path is not None else config
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    _save_config_snapshot(out / "config.toml", cfg, src_config_path)
+
+    dataset = DataIngestion(cfg).load()
+    runner = WalkForwardOOSRunner(
+        n_windows=n_windows,
+        horizon_h=cfg.split.horizon_h,
+        min_train_ratio=min_train_ratio,
+        min_oos_bars=min_oos_bars,
+    )
+
+    def _eval_window(
+        spec: WalkForwardWindowSpec,
+        prefix_ds: Dataset,
+        oos_seg: Segment,
+    ) -> WalkForwardWindowResult:
+        win_out = out / f"window_{spec.window_id:02d}"
+        win_out.mkdir(parents=True, exist_ok=True)
+        _save_config_snapshot(win_out / "config.toml", cfg, src_config_path)
+        t_start = str(oos_seg.timestamps[0])
+        t_end = str(oos_seg.timestamps[-1])
+
+        prefix_split = AdaptiveTimeSeriesSplitter(
+            static_ratios=cfg.split.static_ratios
+        ).split(prefix_ds, cfg.split.horizon_h)
+        win_split = replace(prefix_split, oos=oos_seg)
+
+        data_dir = win_out / "01_data"
+        seg_dir = data_dir / "segments"
+        _dump_json(data_dir / "01_ingestion_report.json", prefix_ds.report.to_dict())
+        _dump_json(
+            data_dir / "02_task.json",
+            {
+                "task_type": prefix_ds.task_type.value if prefix_ds.task_type else None,
+                "classes": None if prefix_ds.classes_ is None else prefix_ds.classes_.tolist(),
+                "feature_names": list(prefix_ds.feature_names),
+            },
+        )
+        _dump_json(data_dir / "03_split_report.json", win_split.report.to_dict())
+        segments = {"train": win_split.train, "val": win_split.val, "oos": win_split.oos}
+        if win_split.cal_a is not None and win_split.cal_b is not None:
+            segments |= {"cal_a": win_split.cal_a, "cal_b": win_split.cal_b}
+        for name, seg in segments.items():
+            _save_segment(seg_dir / f"{name}.npz", seg)
+
+        ctx = RunContext(cfg=cfg, out=win_out)
+        features = run_features_stage(ctx, prefix_ds, win_split)
+        models = run_models_stage(ctx, prefix_ds, win_split, features.funnel)
+        ensemble = run_ensemble_stage(ctx, prefix_ds, win_split, features.funnel, models.tuning_result)
+        packaging = run_packaging_stage(
+            ctx,
+            prefix_ds,
+            win_split,
+            features.funnel,
+            models.tuning_result,
+            ensemble.ensemble_result,
+            ensemble.calibration_result,
+        )
+        execution = run_execution_stage(ctx, packaging.bundle_manifest)
+        backtest = run_backtest_stage(
+            ctx,
+            prefix_ds,
+            win_split,
+            packaging.bundle_dir,
+            packaging.bundle_manifest,
+            execution.positions,
+        )
+        m = backtest.metrics
+        if m is None:
+            return WalkForwardWindowResult(
+                window_id=spec.window_id,
+                train_n_rows=len(prefix_ds.timestamps),
+                oos_n_rows=len(oos_seg.X),
+                t_start=t_start,
+                t_end=t_end,
+                status="skipped",
+                reason="backtest metrics unavailable",
+            )
+        return WalkForwardWindowResult(
+            window_id=spec.window_id,
+            train_n_rows=len(prefix_ds.timestamps),
+            oos_n_rows=len(oos_seg.X),
+            t_start=t_start,
+            t_end=t_end,
+            status="ok",
+            rank_ic=m.rank_ic,
+            icir=m.icir,
+            gross_sharpe=m.gross_sharpe,
+            net_sharpe=m.net_sharpe,
+            daily_net_sharpe=m.daily_net_sharpe,
+            max_drawdown=m.max_drawdown,
+            mean_turnover=m.mean_turnover,
+            downside_ic=m.downside_ic,
+            accepted=m.accepted,
+        )
+
+    return runner.run(
+        dataset,
+        window_evaluator=_eval_window,
+        out_path=out / "walkforward_oos_report.json",
     )

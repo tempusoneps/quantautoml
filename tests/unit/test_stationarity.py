@@ -132,3 +132,25 @@ def test_unsupervised_raises() -> None:
     ctx = FitContext(feature_names=("a",), labels_aux={}, task_type=TaskType.UNSUPERVISED)
     with pytest.raises(InvalidDataError):
         flt.fit(np.zeros((20, 1), dtype=np.float32), np.zeros(20, dtype=np.int32), ctx)
+
+
+def test_drops_variance_drift_feature_when_max_block_std_ratio_set() -> None:
+    rng = np.random.default_rng(99)
+    n = 2000
+    stable = rng.normal(0.0, 1.0, size=n)
+    # Block 0 has std ~ 3.0, block 3 collapses to std ~ 0.3 (ratio ~ 10 > 3.0)
+    vol_drift = np.concatenate(
+        [
+            rng.normal(0.0, 3.0, size=n // 4),
+            rng.normal(0.0, 2.0, size=n // 4),
+            rng.normal(0.0, 1.0, size=n // 4),
+            rng.normal(0.0, 0.3, size=n // 4),
+        ]
+    )
+    X = np.column_stack([stable, vol_drift]).astype(np.float32)
+    y = rng.integers(0, 2, size=n, dtype=np.int32)
+
+    flt = StationarityFilter(_cfg(max_block_std_ratio=3.0)).fit(X, y, _ctx(("stable", "vol_drift")))
+    assert flt.output_names_ == ("stable",)
+    assert "vol_drift" in flt.report_.dropped
+    assert "block_std_ratio" in flt.report_.dropped["vol_drift"]

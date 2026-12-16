@@ -122,9 +122,11 @@ def _base_cfg(**overrides) -> FeaturesConfig:
     return FeaturesConfig(**params)
 
 
-def test_features_config_defaults_and_funnel_8_only() -> None:
+def test_features_config_defaults_and_funnel_modes() -> None:
     cfg_funnel = FeaturesConfig(ic_horizons={1: "fwd_1"}, target_horizon=1)
-    assert cfg_funnel.mode == "funnel_8"
+    assert cfg_funnel.mode == "funnel_stat"
+    cfg_gbdt = FeaturesConfig(mode="funnel_gbdt", ic_horizons={1: "fwd_1"}, target_horizon=1)
+    assert cfg_gbdt.mode == "funnel_gbdt"
     assert cfg_funnel.max_features == 30
     assert cfg_funnel.regime_max_features == 20
     assert cfg_funnel.regime_f3_top_k is None
@@ -135,7 +137,10 @@ def test_features_config_defaults_and_funnel_8_only() -> None:
 
 def test_features_config_validation_errors() -> None:
     with pytest.raises(ValidationError):
-        FeaturesConfig(mode="funnel_8")  # missing ic_horizons & target_horizon
+        FeaturesConfig(mode="funnel_stat")  # missing ic_horizons & target_horizon
+
+    with pytest.raises(ValidationError):
+        FeaturesConfig(mode="funnel_8", ic_horizons={1: "fwd_1"}, target_horizon=1)  # type: ignore[arg-type]
 
     with pytest.raises(ValidationError):
         FeaturesConfig(mode="gbdt_mix", ic_horizons={1: "fwd_1"}, target_horizon=1)  # type: ignore[arg-type]
@@ -326,6 +331,7 @@ def _make_funnel_split_and_dataset(
 def test_feature_funnel_f8_gbdt_mix_and_preprocessor_spec(tmp_path: Path) -> None:
     split, dataset = _make_funnel_split_and_dataset(n_train=400, n_val=60, p=12)
     cfg = _base_cfg(
+        mode="funnel_gbdt",
         rolling_window=40,
         icir_min=0.2,
         max_features=8,

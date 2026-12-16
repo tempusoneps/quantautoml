@@ -42,7 +42,8 @@ class StationarityFilter(BaseFeatureFilter):
     def _fit(self, X: NDArray[np.float32], y: NDArray[np.int32], ctx: FitContext) -> None:
         names = ctx.feature_names
         max_drift = self.cfg.max_temporal_drift
-        if max_drift is None:
+        max_std_ratio = self.cfg.max_block_std_ratio
+        if max_drift is None and max_std_ratio is None:
             self.metrics_ = {}
             self._keep_idx = np.arange(len(names), dtype=np.intp)
             self.output_names_ = tuple(names)
@@ -80,11 +81,19 @@ class StationarityFilter(BaseFeatureFilter):
             drift = _temporal_drift(col, std, n_blocks)
             metrics[name] = (rho1, drift)
 
-            if rho1 > max_rho and drift > max_drift:
+            if max_drift is not None and rho1 > max_rho and drift > max_drift:
                 dropped[name] = (
                     f"non-stationary: lag1_autocorr={rho1:.5f} > {max_rho} "
                     f"and temporal_drift={drift:.3f} > {max_drift}"
                 )
+            elif max_std_ratio is not None:
+                std_ratio = _block_std_ratio(col, n_blocks)
+                if std_ratio > max_std_ratio:
+                    dropped[name] = (
+                        f"variance drift: block_std_ratio={std_ratio:.3f} > {max_std_ratio}"
+                    )
+                else:
+                    keep.append(j)
             else:
                 keep.append(j)
 
@@ -127,3 +136,21 @@ def _temporal_drift(col: NDArray[np.float64], std: float, n_blocks: int) -> floa
     if len(means) < 2:
         return 0.0
     return float((max(means) - min(means)) / std)
+
+
+def _block_std_ratio(col: NDArray[np.float64], n_blocks: int) -> float:
+    """Max-to-min standard deviation ratio across contiguous chronological blocks."""
+    stds: list[float] = []
+    for block in np.array_split(col, n_blocks):
+        fin = np.isfinite(block)
+        if int(fin.sum()) >= 2:
+            s = float(block[fin].std(dtype=np.float64))
+            if np.isfinite(s):
+                stds.append(s)
+    if len(stds) < 2:
+        return 1.0
+    mx = max(stds)
+    mn = min(stds)
+    if mx < _EPS:
+        return 1.0
+    return float(mx / max(mn, _EPS))

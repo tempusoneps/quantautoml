@@ -43,10 +43,30 @@ def build_preprocessor_onnx(spec: PreprocessorSpec, path: Path) -> None:
         helper.make_node("Cast", ["ind_b"], ["ind"], to=TensorProto.FLOAT),
         helper.make_node("And", ["is_nan", "fill_mask"], ["do_fill"]),
         helper.make_node("Where", ["do_fill", "fill_val", "Xc"], ["Xf"]),
-        helper.make_node("Gather", ["Xf", "keep_idx"], ["Xk"], axis=1),
+    ]
+    gather_src = "Xf"
+    if spec.clip_bounds:
+        clip_lo = np.full((1, spec.n_in), -np.inf, dtype=np.float32)
+        clip_hi = np.full((1, spec.n_in), np.inf, dtype=np.float32)
+        for j, lo, hi in spec.clip_bounds:
+            clip_lo[0, j] = np.float32(lo)
+            clip_hi[0, j] = np.float32(hi)
+        inits.extend([
+            numpy_helper.from_array(clip_lo, "clip_lo"),
+            numpy_helper.from_array(clip_hi, "clip_hi"),
+        ])
+        nodes.extend([
+            helper.make_node("IsNaN", ["Xf"], ["xf_nan"]),
+            helper.make_node("Min", ["Xf", "clip_hi"], ["X_hi"]),
+            helper.make_node("Max", ["X_hi", "clip_lo"], ["X_clip"]),
+            helper.make_node("Where", ["xf_nan", "nan", "X_clip"], ["Xw"]),
+        ])
+        gather_src = "Xw"
+    nodes.extend([
+        helper.make_node("Gather", [gather_src, "keep_idx"], ["Xk"], axis=1),
         helper.make_node("Concat", ["Xk", "ind"], ["T"], axis=1),
         helper.make_node("Gather", ["T", "final_idx"], ["Xp"], axis=1),
-    ]
+    ])
     graph = helper.make_graph(
         nodes,
         "preprocessor",

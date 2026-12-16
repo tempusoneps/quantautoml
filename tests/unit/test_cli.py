@@ -123,3 +123,47 @@ def test_diagnose_command_returns_nonzero_on_missing_run_dir(tmp_path: Path, cap
     code = main(["diagnose", "--run-dir", str(tmp_path / "does_not_exist")])
     assert code == 1
     assert "error" in capsys.readouterr().err.lower()
+
+
+def test_walkforward_command_runs_and_writes_report(tmp_path: Path, make_frames, capsys) -> None:
+    import json
+
+    feats, labels = make_frames(n=3000)
+    fp, lp = tmp_path / "f.parquet", tmp_path / "l.parquet"
+    feats.write_parquet(fp)
+    labels.write_parquet(lp)
+    cfg_path = tmp_path / "wf.toml"
+    cfg_path.write_text(
+        f'[data]\nfeatures_path = "{fp}"\nlabels_path = "{lp}"\n'
+        '[labels]\nselected = "y_dir"\n[split]\nhorizon_h = 21\n',
+        encoding="utf-8",
+    )
+    out = tmp_path / "wf_out"
+    code = main([
+        "walkforward",
+        "--config", str(cfg_path),
+        "--out", str(out),
+        "--n-windows", "2",
+        "--min-train-ratio", "0.6",
+        "--min-oos-bars", "100",
+    ])
+    assert code == 0
+    rep_path = out / "walkforward_oos_report.json"
+    assert rep_path.is_file()
+    rep = json.loads(rep_path.read_text(encoding="utf-8"))
+    assert rep["n_windows"] == 2
+    assert rep["horizon_h"] == 21
+    assert len(rep["windows"]) == 2
+    stdout = capsys.readouterr().out
+    assert "windows=" in stdout
+
+
+def test_walkforward_command_returns_nonzero_on_invalid_windows(tmp_path: Path, make_frames, capsys) -> None:
+    feats, labels = make_frames(n=3000)
+    fp, lp = tmp_path / "f.parquet", tmp_path / "l.parquet"
+    feats.write_parquet(fp)
+    labels.write_parquet(lp)
+    cfg_path = _toml(tmp_path, fp, lp)
+    code = main(["walkforward", "--config", str(cfg_path), "--out", str(tmp_path / "wf_err"), "--n-windows", "1"])
+    assert code == 1
+    assert "error" in capsys.readouterr().err.lower()

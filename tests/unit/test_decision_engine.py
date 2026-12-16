@@ -316,3 +316,64 @@ def test_decision_engine_pruning_keeps_higher_ranked_model_when_first_and_second
     assert report.decision == DecisionType.ENSEMBLE
     assert report.selected_models == ["xgboost", "catboost"]
     assert report.pruned_models == ["lightgbm"]
+
+
+def test_decision_engine_ic_sharpe_metric_unlocks_variance_reducing_ensemble() -> None:
+    """When ensemble modestly lifts mean IC (+0.005 < 0.015) but cuts fold variance so
+    relative IC Sharpe jumps >= 5%, marginal_gain_metric='ic_sharpe' unlocks ENSEMBLE."""
+    n_folds = 5
+    fold_len = 200
+    n = n_folds * fold_len
+    rng = np.random.default_rng(123)
+    y_true = rng.normal(size=n).astype(np.float32)
+
+    # Model 1 is strong on even folds, weak on odd folds; Model 2 is complementary.
+    p1 = np.empty(n, dtype=np.float64)
+    p2 = np.empty(n, dtype=np.float64)
+    for k in range(n_folds):
+        sl = slice(k * fold_len, (k + 1) * fold_len)
+        s1 = 0.28 if k % 2 == 0 else 0.04
+        s2 = 0.04 if k % 2 == 0 else 0.28
+        p1[sl] = s1 * y_true[sl] + rng.normal(size=fold_len)
+        p2[sl] = s2 * y_true[sl] + rng.normal(size=fold_len)
+
+    t_res = create_mock_tournament_result(
+        oof_preds={"catboost": p1.tolist(), "xgboost": p2.tolist()},
+        test_indices=list(range(n)),
+        fold_test_lens=[fold_len] * n_folds,
+        best_sharpes={"catboost": 1.2, "xgboost": 1.15},
+    )
+
+    cfg_ic_sharpe = ModelsConfig(
+        diversity_threshold=0.88,
+        marginal_gain_metric="ic_sharpe",
+        marginal_gain_threshold=0.05,
+        wf_consistency_threshold=0.40,
+    )
+    rep = ModelDecisionEngine(cfg=cfg_ic_sharpe).evaluate(t_res, y_true)
+    assert rep.ic_sharpe_gain >= 0.05
+    assert rep.decision == DecisionType.ENSEMBLE
+    assert set(rep.selected_models) == {"catboost", "xgboost"}
+
+
+def test_decision_engine_ic_sharpe_metric_rejects_noisy_model() -> None:
+    rng = np.random.default_rng(7)
+    n = 600
+    y_true = rng.normal(size=n).astype(np.float32)
+    p1 = (0.4 * y_true + rng.normal(size=n)).tolist()
+    p2 = rng.normal(size=n).tolist()  # pure noise
+    t_res = create_mock_tournament_result(
+        oof_preds={"catboost": p1, "xgboost": p2},
+        test_indices=list(range(n)),
+        fold_test_lens=[200, 200, 200],
+        best_sharpes={"catboost": 1.5, "xgboost": 0.1},
+    )
+    cfg = ModelsConfig(
+        diversity_threshold=0.88,
+        marginal_gain_metric="ic_sharpe",
+        marginal_gain_threshold=0.05,
+    )
+    rep = ModelDecisionEngine(cfg=cfg).evaluate(t_res, y_true)
+    assert rep.decision == DecisionType.SINGLE_MODEL
+    assert rep.selected_models == ["catboost"]
+    assert "IC Sharpe" in rep.rationale

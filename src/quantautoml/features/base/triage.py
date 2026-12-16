@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 from typing import ClassVar, Literal
 
 import numpy as np
@@ -66,6 +67,7 @@ class NaNInfTriage(BaseFeatureFilter):
         self._keep_idx: NDArray[np.intp] = np.empty(0, dtype=np.intp)
         self._indicator_idx: NDArray[np.intp] = np.empty(0, dtype=np.intp)
         self._bool_fill: dict[int, float] = {}
+        self._clip_bounds: dict[int, tuple[float, float]] = {}
 
     def _fit(self, X: NDArray[np.float32], y: NDArray[np.int32], ctx: FitContext) -> None:
         names = ctx.feature_names
@@ -76,8 +78,12 @@ class NaNInfTriage(BaseFeatureFilter):
 
         dropped: dict[str, str] = {}
         keep: list[int] = []
+        patterns = self.cfg.exclude_patterns
         for j, name in enumerate(names):
-            if nan_mask[:, j].all():
+            matched_pat = next((p for p in patterns if fnmatch.fnmatchcase(name, p)), None)
+            if matched_pat is not None:
+                dropped[name] = f"excluded by pattern '{matched_pat}'"
+            elif nan_mask[:, j].all():
                 dropped[name] = "all NaN/Inf"
             elif nan_ratio[j] > self.cfg.max_nan_ratio:
                 dropped[name] = (
@@ -85,6 +91,22 @@ class NaNInfTriage(BaseFeatureFilter):
                 )
             else:
                 keep.append(j)
+
+        clip_bounds: dict[int, tuple[float, float]] = {}
+        if self.cfg.winsorize_quantiles is not None:
+            q_lo, q_hi = self.cfg.winsorize_quantiles
+            for j in keep:
+                if names[j] in discrete:
+                    continue
+                observed = Xc[~nan_mask[:, j], j]
+                if observed.size < 2:
+                    continue
+                lo_f32 = np.float32(np.quantile(observed.astype(np.float64), q_lo))
+                hi_f32 = np.float32(np.quantile(observed.astype(np.float64), q_hi))
+                if np.isfinite(lo_f32) and np.isfinite(hi_f32) and hi_f32 > lo_f32:
+                    clip_bounds[j] = (float(lo_f32), float(hi_f32))
+                    col = Xc[:, j]
+                    Xc[:, j] = np.where(nan_mask[:, j], np.float32(np.nan), np.clip(col, lo_f32, hi_f32))
 
         bool_fill: dict[int, float] = {}
         imputed = np.empty((len(Xc), len(keep)), dtype=np.float64)
@@ -118,6 +140,7 @@ class NaNInfTriage(BaseFeatureFilter):
         self._keep_idx = np.asarray(keep, dtype=np.intp)
         self._indicator_idx = np.asarray(indicators, dtype=np.intp)
         self._bool_fill = bool_fill
+        self._clip_bounds = clip_bounds
         self.output_names_ = tuple(names[j] for j in keep) + tuple(
             f"{_INDICATOR_PREFIX}{names[j]}" for j in indicators
         )
@@ -187,9 +210,16 @@ class NaNInfTriage(BaseFeatureFilter):
     def bool_fill_(self) -> dict[int, float]:
         return dict(self._bool_fill)
 
+    @property
+    def clip_bounds_(self) -> dict[int, tuple[float, float]]:
+        return dict(self._clip_bounds)
+
     def _transform(self, X: NDArray[np.float32]) -> NDArray[np.float32]:
         Xc = np.where(np.isinf(X), np.nan, X).astype(np.float32)
         indicators = np.isnan(Xc[:, self._indicator_idx]).astype(np.float32)
         for j, fill in self._bool_fill.items():
             Xc[:, j] = np.where(np.isnan(Xc[:, j]), np.float32(fill), Xc[:, j])
+        for j, (lo, hi) in self._clip_bounds.items():
+            col = Xc[:, j]
+            Xc[:, j] = np.where(np.isnan(col), np.float32(np.nan), np.clip(col, np.float32(lo), np.float32(hi)))
         return np.hstack([Xc[:, self._keep_idx], indicators]).astype(np.float32)
