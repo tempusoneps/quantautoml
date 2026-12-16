@@ -25,22 +25,23 @@ From the repository root:
 
 ```bash
 # Single run -> auto-named insights/<YYYYMmm>/<mmm><dd>_<NN>.md + auto-upsert insights/registry.jsonl
-python3 .agents/skills/get-insights/scripts/extract_insights.py runs/<any_run_dir> \
+# (Use .venv/bin/python for full ONNX split importance; python3 still works with NumPy-only fallback)
+.venv/bin/python .agents/skills/get-insights/scripts/extract_insights.py runs/<any_run_dir> \
   --parent <parent_report_id> \
   --hypothesis "1-sentence hypothesis tested in this run" \
   --verdict improved
 
 # Explicit ID override (optional)
-python3 .agents/skills/get-insights/scripts/extract_insights.py runs/<any_run_dir> --id dec15_05
+.venv/bin/python .agents/skills/get-insights/scripts/extract_insights.py runs/<any_run_dir> --id dec15_05
 
 # Update registry.jsonl only (preserve hand-edited Section 8 in insights/<YYYYMmm>/<id>.md)
-python3 .agents/skills/get-insights/scripts/extract_insights.py runs/<any_run_dir> --registry-only --verdict improved
+.venv/bin/python .agents/skills/get-insights/scripts/extract_insights.py runs/<any_run_dir> --registry-only --verdict improved
 
 # Multi-run comparison -> insights/<YYYYMmm>/compare_<id1>_vs_<id2>.md (+ upsert both to registry.jsonl)
-python3 .agents/skills/get-insights/scripts/extract_insights.py runs/<run1> runs/<run2> --compare
+.venv/bin/python .agents/skills/get-insights/scripts/extract_insights.py runs/<run1> runs/<run2> --compare
 
 # Pre-run guard: check candidate config.toml against prior runs (exits 2 if exact duplicate)
-python3 .agents/skills/get-insights/scripts/extract_insights.py --check-config config.toml
+.venv/bin/python .agents/skills/get-insights/scripts/extract_insights.py --check-config config.toml
 ```
 
 The script automatically:
@@ -49,6 +50,7 @@ The script automatically:
 - Auto-upserts a structured record into `insights/registry.jsonl` with `config_hash`, `parent_run_id`, exact `config_diff`, deterministic `failure_modes`, key metrics (Tier 1, Execution `next_open`, Tier 2, OOS classification), and tracks the count of runs sharing the same OOS window (multiple-testing guard).
 - Renders OOS label-prediction metrics (Accuracy, Balanced Accuracy, Macro/Weighted F1, Log Loss, ROC-AUC, OOS ECE, per-class Precision/Recall/F1, and Confusion Matrix) when `classification_metrics` is present in `01_backtest_report.json`.
 - Aggregates `01_tournament_report.json` (which can exceed 100k lines) into a compact best-per-family table.
+- Computes per-feature **Selected Features Diagnostics** in Section 4 (`Split %` from `model_*.onnx` including `Dir / Reg` breakdown when factorized, Train vs OOS univariate Spearman Rank IC & sign-flip detection, `OOS NaN%`, `Z-shift`, `SD ratio`, `% |z| > drift_z_threshold`, and `DEAD` / `DRIFT` / `OUTLIER` / `FLIP` flags).
 - Computes Long vs Short trade breakdowns from `trades.csv` and friction drag (`gross_sharpe - net_sharpe`).
 - Embeds `returns_curve.png` via relative path when present.
 
@@ -64,6 +66,7 @@ The script automatically:
      - **Side asymmetry:** Long vs Short PnL / win-rate imbalance in `trades.csv`.
      - **Regime / Fold variance:** Wide `Fold IC Min` vs `Fold IC Max`, or segment drop in `03_regime_diagnostics.json`.
      - **Generalization:** Cal-A / Train IC Sharpe vs OOS Rank IC / ICIR.
+     - **Selected features health:** Dead-weight features (`0` splits), high-split features with OOS `DRIFT` (`|Z-shift| > 0.5` or `SD ratio` outside `[0.5, 2.0]`), `OUTLIER` (`%|z|>3 > 1%`), or `FLIP` (Train → OOS IC sign flip).
    - **Thử nghiệm tiếp theo (2–3 concrete actions):** Focus on labels, features, model/training behavior, or allowed config parameters (e.g., `execution_price = "next_open"`, `complexity_penalty`, `refit_on_train_cal`) with expected effect. **NEVER** suggest changing `eod_flat_time`, `signal_ema_span`, or `min_hold_bars`.
 
 ### Step 3: Update Distilled Lessons (`insights/LESSONS.md`)
