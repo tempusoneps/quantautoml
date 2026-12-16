@@ -22,6 +22,10 @@
 - **[L-04] Giảm vòng quay bằng `gbdt_mix` + `continuous_vol_target` cải thiện vượt trội hiệu quả sau phí Tier 2 (`dec11_02`):**
   - *Bằng chứng:* Trên cửa sổ OOS `2025-12-19`, `dec11_02` (`gbdt_mix` 53 features + `xgboost` + `continuous_vol_target`) hạ `Mean Turnover` xuống `0.38%/nến` (hao hụt ma sát chỉ `0.33` Sharpe), đạt `Exec next_open Sharpe = 1.97` và dẫn đầu toàn bộ lịch sử về Tier 2 (`Sharpe = 1.47`, `Sortino = 3.11`, `PF = 1.61`), dù cần lưu ý lệch `95.4%` lệnh Short (`62/65`).
 
+- **[L-05] Loại `neutral_cross` + ONNX `Clip` winsorization + chặt `ECE guard` (`min_temperature = 0.85`, `refit = false`, `60/10/10/10/10`) cải thiện vượt trội CV stability, OOS ECE & Execution (`dec15_01` A/B & `dec16_01`):**
+  - *Bằng chứng 1 (Execution A/B trên đúng bundle `dec15_01`):* Bỏ `neutral_cross` (từng sụp `Val → OOS` ở 6/7 runs và lỗ chiều Long ở 3/3 runs), chỉ giữ `["cost_aware_deadzone", "risk_adjusted_ev", "continuous_vol_target"]` kéo `Exec next_open OOS Net Sharpe` từ `1.174 → 1.800` (`+53.3%`), giảm `MDD` từ `4.80% → 1.33%`, giảm `Mean Turnover` từ `1.89% → 0.85%`.
+  - *Bằng chứng 2 (`dec16_01` vs `dec15_01`):* Train-fitted ONNX `Clip` `[0.5%, 99.5%]` + `max_block_std_ratio = 3.5` + `max_nan_ratio = 0.45` nâng Walk-Forward CV IC Sharpe của cả 3 họ lên kỷ lục (`catboost: 0.439 → 0.687`, `lightgbm: 0.405 → 0.649`, `xgboost: 0.414 → 0.603`, `0` fold âm); đồng thời `OOS ECE` hạ từ `0.0550 → 0.0300` và `Recall` lớp biên `4` nhảy từ `0% → 17.5%` (`prior_power_beta = 0.85` trên `Cal-A + Cal-B`).
+
 ---
 
 ## 2. Ngõ Cụt & Vết Xe Đổ (Dead Ends — Không Lặp Lại Nếu Không Có Giả Thuyết Mới)
@@ -51,6 +55,9 @@
 - **[D-08] Tăng dung lượng cây quá sâu / thêm đặc trưng nhiễu `prev_30m_*` đẩy vòng quay vọt lên `4.67%/nến` (`dec08_01`, `dec15_02`):**
   - *Bằng chứng:* `dec08_01` (`catboost depth=7`) có `Gross Sharpe = 2.87` nhưng ma sát xóa `1.70` Sharpe (trượt `Net Sharpe = 1.16`) và `OOS ECE = 0.0883`. `dec15_02` nới `dcor = 0.92` + `261k` raw NaN làm sập CV IC Sharpe còn `0.2885`.
 
+- **[D-09] `neutral_cross` overfit `Val` có hệ thống & `cost_multiplier >= 3.0` làm nghẹt lệnh khi `n_estimators × lr` quá nhỏ (`dec16_01`):**
+  - *Bằng chứng:* `neutral_cross` sụp `Val → OOS` ở 6/7 runs (`4.17 → 0.25`, `3.66 → 0.20`) và là nguyên nhân gây lỗ chiều Long ở `nov29_03`, `dec15_01`, `dec15_02`. Ngược lại ở `dec16_01`, `catboost` (`n_estimators=50, lr=0.0101`) tạo xác suất hiệu chuẩn rất mịn (`OOS ECE=0.030`) nhưng biên độ `edge_bps` thấp nên `cost_multiplier_grid = [3.0, 4.5, 6.0]` làm `cost_aware_deadzone` chỉ còn `9` lệnh OOS (`active_ratio = 1.5%`, `Net Sharpe = 0.41`). Luôn bao gồm mức `1.0–2.0` trong `cost_multiplier_grid` (hoặc đặt sàn `n_estimators >= 80` / dùng `edge_center_window`).
+
 ---
 
 ## 3. Giả Thuyết Đang Mở (Open Hypotheses Backlog)
@@ -73,10 +80,10 @@ Xếp theo thứ tự ưu tiên (mỗi lần chạy chỉ thay đổi **1 nhóm 
 
 ## 4. Nhắc Nhở Kiểm Soát Đa Kiểm Định (OOS Snooping Guard)
 
-- Tổng số runs đã ghi nhận trong `insights/registry.jsonl`: **`24`** (22 runs trong `runs/` + 2 runs trước đó `dec14_01`, `dec15_01`), phân bổ theo cửa sổ OOS:
+- Tổng số runs đã ghi nhận trong `insights/registry.jsonl`: **`25`** (`dec16_01` vừa bổ sung), phân bổ theo cửa sổ OOS:
   - `2025-12-19 -> 2026-10-15`: **`11` runs** (`nov29_02` → `dec15_02`) — đã tiệm cận ngưỡng cảnh báo `15–20` runs!
   - `2025-12-18 -> 2026-10-15`: **`4` runs** (`nov24_05` → `nov27_02`).
   - `2026-02-06/09 -> 2026-10-15`: **`4` runs** (`nov24_01`, `nov27_03`, `nov27_04`, `nov29_01`).
   - `2025-08-14 -> 2026-10-15`: **`3` runs** (`nov24_02` → `nov24_04`).
-  - `2025-09-15 -> 2026-06-26`: **`2` runs** (`dec14_01`, `dec15_01`).
+  - `2025-09-15 -> 2026-06-26`: **`3` runs** (`dec14_01`, `dec15_01`, `dec16_01`).
 - Khi bất kỳ cửa sổ OOS nào vượt `15–20` runs, cần xác thực lại bằng Walk-Forward OOS đa cửa sổ (`backtest/walkforward.py`) hoặc một khung thời gian OOS mới chưa từng chạm tới.
