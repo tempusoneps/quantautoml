@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1240 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="step01-data-title step01-data-desc" id="d-01-data-ingestion-split-root">
+        <title id="step01-data-title">Step 01 Data Ingestion, Task Inference and Adaptive Temporal Split</title>
+        <desc id="step01-data-desc">Eight-node pipeline showing UTC timestamp normalization, feature encoding and inner join, forward-return derivation, automatic task inference, adaptive 5-way or OOF-assisted temporal splitting with horizon purging, and zero-leakage verification writing 01_data artifacts.</desc>
+
+        <defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #d-01-data-ingestion-split-root { --color-paper: #f5f5f5;
+      --color-paper-2: #ececec;
+      --color-ink: #2d3142;
+      --color-ink-strong: #111111;
+      --color-muted: #4f5d75;
+      --color-soft: #5a6580;
+      --color-rule: rgba(45, 49, 66, 0.12);
+      --color-rule-solid: #bfc0c0;
+      --color-accent: #bf4520;
+      --color-accent-tint: rgba(191, 69, 32, 0.08);
+      --color-link: #2e5aa8;
+      --font-sans: 'Geist', system-ui, -apple-system, sans-serif;
+      --font-serif: 'Instrument Serif', Georgia, serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace; }
+      #d-01-data-ingestion-split-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #d-01-data-ingestion-split-root .container { max-width: 1280px;
+      margin: 0 auto; }
+      #d-01-data-ingestion-split-root .header-eyebrow { font-family: var(--font-mono);
+      font-size: 0.6875rem;
+      font-weight: 600;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--color-accent);
+      margin-bottom: 0.5rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem; }
+      #d-01-data-ingestion-split-root .header-eyebrow::before { content: "";
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      background: var(--color-accent);
+      border-radius: 50%; }
+      #d-01-data-ingestion-split-root .subtitle { font-size: 0.9375rem;
+      color: var(--color-muted);
+      max-width: 86ch;
+      line-height: 1.55; }
+      #d-01-data-ingestion-split-root .diagram-container { background: var(--color-paper-2);
+      border-radius: 8px;
+      border: 1px solid var(--color-rule);
+      padding: 1.25rem;
+      overflow-x: auto; }
+      #d-01-data-ingestion-split-root .card-header { display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid rgba(45, 49, 66, 0.08); }
+      #d-01-data-ingestion-split-root .card-dot { width: 7px;
+      height: 7px;
+      border-radius: 50%; }
+      #d-01-data-ingestion-split-root .card-dot.coral { background: var(--color-accent); }
+      #d-01-data-ingestion-split-root .card-dot.ink { background: var(--color-ink); }
+      #d-01-data-ingestion-split-root .card-dot.muted { background: var(--color-muted); }
+      @media print {
+#d-01-data-ingestion-split-root .diagram-container { overflow-x: visible; background: transparent; border: none; padding: 0; }
+}</style>
+          <pattern id="d-01-data-ingestion-split-step01-grid-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+            <circle cx="2" cy="2" r="0.8" fill="#2d3142" fill-opacity="0.08"/>
+          </pattern>
+          <marker id="d-01-data-ingestion-split-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="d-01-data-ingestion-split-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+          <marker id="d-01-data-ingestion-split-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+          </marker>
+        </defs>
+
+        <!-- 1. Background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="url(#d-01-data-ingestion-split-step01-grid-dots)" opacity="0.6"/>
+
+        <!-- 2. Zones -->
+        <!-- Zone 1: Ingestion & Alignment -->
+        <rect x="36" y="48" width="348" height="484" rx="8"
+              fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+        <rect x="76" y="52" width="268" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="210" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">1 · INGESTION &amp; ALIGNMENT (INGESTION.PY)</text>
+
+        <!-- Zone 2: Task & Temporal Split -->
+        <rect x="424" y="48" width="392" height="484" rx="8"
+              fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+        <rect x="476" y="52" width="288" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="620" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">2 · TASK &amp; TEMPORAL SPLIT (SPLITTER.PY)</text>
+
+        <!-- Zone 3: Zero-Leakage Gate & Output -->
+        <rect x="856" y="48" width="348" height="484" rx="8"
+              fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+        <rect x="896" y="52" width="268" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1030" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">3 · ZERO-LEAKAGE GATE &amp; ARTIFACTS</text>
+
+        <!-- 3. Connectors (drawn before nodes) -->
+        <!-- C1: N1 -> N2 -->
+        <line x1="210" y1="180" x2="210" y2="240" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-01-data-ingestion-split-arrow)"/>
+
+        <!-- C2: N2 -> N3 -->
+        <line x1="210" y1="336" x2="210" y2="396" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-01-data-ingestion-split-arrow)"/>
+
+        <!-- C3: N3 -> N4 (elbow right+up+right) -->
+        <path d="M 348,448 H 396 Q 404,448 404,440 V 132 Q 404,124 412,124 H 464"
+              fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-01-data-ingestion-split-arrow-accent)"/>
+
+        <!-- C4: N4 -> N5 (Static 5-way, primary path) -->
+        <line x1="620" y1="184" x2="620" y2="248" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-01-data-ingestion-split-arrow-accent)"/>
+
+        <!-- C5: N4 -> N6 (OOF-Assisted, alternate branch via left channel x=444) -->
+        <path d="M 464,160 H 452 Q 444,160 444,168 V 440 Q 444,448 452,448 H 464"
+              fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#d-01-data-ingestion-split-arrow)"/>
+
+        <!-- C6: N5 -> N7 (elbow right+up+right, x=832) -->
+        <path d="M 776,300 H 824 Q 832,300 832,292 V 196 Q 832,188 840,188 H 892"
+              fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-01-data-ingestion-split-arrow-accent)"/>
+
+        <!-- C7: N6 -> N7 (elbow right+up+right, parallel offset x=844, distinct port y=220) -->
+        <path d="M 776,448 H 836 Q 844,448 844,440 V 228 Q 844,220 852,220 H 892"
+              fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#d-01-data-ingestion-split-arrow)"/>
+
+        <!-- C8: N7 -> N8 -->
+        <line x1="1030" y1="264" x2="1030" y2="348" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-01-data-ingestion-split-arrow-accent)"/>
+
+        <!-- 4. Arrow Labels (opaque paper masks, 8px gap from strokes) -->
+        <!-- Label C1 -->
+        <rect x="218" y="204" width="84" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="260" y="213" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">UTC + ENCODE</text>
+
+        <!-- Label C2 -->
+        <rect x="218" y="360" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="256" y="369" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">X FLOAT32</text>
+
+        <!-- Label C3 (left of x=404 in open band between N1 and N2) -->
+        <rect x="336" y="204" width="60" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="366" y="213" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">DATASET</text>
+
+        <!-- Label C4 -->
+        <rect x="628" y="210" width="84" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="670" y="219" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">N &gt;= 10,000</text>
+
+        <!-- Label C5 (right of x=444 in open band between N5 and N6) -->
+        <rect x="452" y="368" width="80" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="492" y="377" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">N &lt; 10,000</text>
+
+        <!-- Label C8 -->
+        <rect x="1038" y="300" width="104" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1090" y="309" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">VERIFIED SPLIT</text>
+
+        <!-- 5. Nodes (opaque paper mask + styled box + tag + name + sublabels) -->
+
+        <!-- N1: Raw Features & Labels -->
+        <rect x="72" y="84" width="276" height="96" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="84" width="276" height="96" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="82" y="92" width="44" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="104" y="102" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">INPUT</text>
+        <text x="210" y="128" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Raw Features &amp; Labels</text>
+        <text x="210" y="148" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">.parquet / .csv · [date_from, date_to]</text>
+        <text x="210" y="164" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">UTC datetime64[us] · strictly monotonic</text>
+
+        <!-- N2: Encode & Inner Join -->
+        <rect x="72" y="240" width="276" height="96" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="240" width="276" height="96" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="82" y="248" width="44" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="104" y="258" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">ALIGN</text>
+        <text x="210" y="284" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Encode &amp; Inner Join</text>
+        <text x="210" y="304" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Bool/Str -&gt; Ordinal · match &gt;= 0.95</text>
+        <text x="210" y="320" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">x64 -&gt; float32 (overflow guard)</text>
+
+        <!-- N3: Labels & Forward Returns -->
+        <rect x="72" y="396" width="276" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="396" width="276" height="104" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="82" y="404" width="52" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="108" y="414" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">LABELS</text>
+        <text x="210" y="438" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Labels &amp; Forward Returns</text>
+        <text x="210" y="458" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">mapping · preserve trailing NaN</text>
+        <text x="210" y="474" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">fwd_ret_h = P[t+h]/P[t] - 1</text>
+        <text x="210" y="490" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">gate: max_trailing_nan &lt;= horizon_h</text>
+
+        <!-- N4: Task Type Inference (FOCAL #1) -->
+        <rect x="464" y="84" width="312" height="100" rx="6" fill="#f5f5f5"/>
+        <rect x="464" y="84" width="312" height="100" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <rect x="474" y="92" width="44" height="14" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="496" y="102" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">INFER</text>
+        <text x="620" y="130" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Task Type Inference</text>
+        <text x="620" y="150" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Binary (K=2) · Multiclass (3..10) · Unsup</text>
+        <text x="620" y="166" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">codes: int32 (0..K-1) · UNLABELED = -1</text>
+
+        <!-- N5: Static 5-Way Split -->
+        <rect x="464" y="248" width="312" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="464" y="248" width="312" height="104" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="474" y="256" width="60" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="504" y="266" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">STATIC 5W</text>
+        <text x="620" y="290" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Static 5-Way Split</text>
+        <text x="620" y="310" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">train | cal_a | cal_b | val | oos</text>
+        <text x="620" y="326" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">static_ratios (default 60/10/10/10/10)</text>
+        <text x="620" y="342" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">purge horizon_h at every boundary</text>
+
+        <!-- N6: OOF-Assisted Split -->
+        <rect x="464" y="396" width="312" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="464" y="396" width="312" height="104" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="474" y="404" width="60" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="504" y="414" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">OOF MODE</text>
+        <text x="620" y="438" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">OOF-Assisted Split</text>
+        <text x="620" y="458" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">80% train | 10% val | 10% oos</text>
+        <text x="620" y="474" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">5 expanding OOF folds inside train</text>
+        <text x="620" y="490" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">purge horizon_h on splits &amp; folds</text>
+
+        <!-- N7: verify_split() Hard Gate (FOCAL #2) -->
+        <rect x="892" y="140" width="276" height="124" rx="6" fill="#f5f5f5"/>
+        <rect x="892" y="140" width="276" height="124" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <rect x="902" y="148" width="52" height="14" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="928" y="158" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">RULE-1</text>
+        <text x="1030" y="186" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">verify_split() Hard Gate</text>
+        <text x="1030" y="208" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">strictly increasing index &amp; UTC ts</text>
+        <text x="1030" y="224" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">gap == horizon_h between segments</text>
+        <text x="1030" y="244" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">raises DataLeakageError on breach</text>
+
+        <!-- N8: 01_data/ Artifacts -->
+        <rect x="892" y="348" width="276" height="132" rx="6" fill="#f5f5f5"/>
+        <rect x="892" y="348" width="276" height="132" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="902" y="356" width="48" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="926" y="366" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">STORE</text>
+        <text x="1030" y="394" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">01_data/ Artifacts</text>
+        <text x="1030" y="416" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">01_ingestion_report.json</text>
+        <text x="1030" y="432" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">02_task.json · 03_split_report.json</text>
+        <text x="1030" y="452" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">segments/{train,cal_a,cal_b,val,oos}.npz</text>
+
+        <!-- 6. Legend Strip (horizontal at bottom) -->
+        <line x1="36" y1="556" x2="1204" y2="556" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+        <text x="36" y="576" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" letter-spacing="0.14em">LEGEND</text>
+
+        <!-- Item 1: Focal Gate -->
+        <rect x="120" y="567" width="16" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <text x="144" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Focal Gate (Task Inference / RULE-1)</text>
+
+        <!-- Item 2: Core Process -->
+        <rect x="380" y="567" width="16" height="12" rx="2" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <text x="404" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Core Ingestion / Split Step</text>
+
+        <!-- Item 3: Input / Artifact Store -->
+        <rect x="580" y="567" width="16" height="12" rx="2" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <text x="604" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Input / Disk Artifact Store</text>
+
+        <!-- Item 4: Alternate OOF Path -->
+        <line x1="780" y1="573" x2="808" y2="573" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4"/>
+        <text x="816" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Small-N OOF Branch (500–9,999 rows)</text>
+
+        <!-- Item 5: Primary Flow -->
+        <line x1="1044" y1="573" x2="1072" y2="573" stroke="#bf4520" stroke-width="1.4"/>
+        <text x="1080" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Primary Verified Flow</text>
+      </svg>

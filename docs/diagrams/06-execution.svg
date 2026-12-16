@@ -1,0 +1,210 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1240 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="step06-execution-title step06-execution-desc" id="d-06-execution-root">
+        <title id="step06-execution-title">Step 06 Predict-to-Order Execution Engine and Policy Selector</title>
+        <desc id="step06-execution-desc">Eight-node execution layer fitting ExpectedReturnEdge on Train, selecting the best order policy across Cal-A/Cal-B and Val with hurdle gating, running the four-stage causal OrderEngine with risk and turnover overlays, exporting decoupled order_engine.py, and generating a single-pass blind OOS order plan.</desc>
+
+        <defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #d-06-execution-root { --color-paper: #f5f5f5;
+      --color-paper-2: #ececec;
+      --color-ink: #2d3142;
+      --color-ink-strong: #111111;
+      --color-muted: #4f5d75;
+      --color-soft: #5a6580;
+      --color-rule: rgba(45, 49, 66, 0.12);
+      --color-rule-solid: #bfc0c0;
+      --color-accent: #bf4520;
+      --color-accent-tint: rgba(191, 69, 32, 0.08);
+      --color-link: #2e5aa8;
+      --font-sans: 'Geist', system-ui, -apple-system, sans-serif;
+      --font-serif: 'Instrument Serif', Georgia, serif;
+      --font-mono: 'Geist Mono', ui-monospace, monospace; }
+      #d-06-execution-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #d-06-execution-root .container { max-width: 1280px; margin: 0 auto; }
+      #d-06-execution-root .header-eyebrow { font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 600;
+      letter-spacing: 0.16em; text-transform: uppercase; color: var(--color-accent);
+      margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.5rem; }
+      #d-06-execution-root .header-eyebrow::before { content: ""; display: inline-block; width: 6px; height: 6px;
+      background: var(--color-accent); border-radius: 50%; }
+      #d-06-execution-root .subtitle { font-size: 0.9375rem; color: var(--color-muted); max-width: 86ch; line-height: 1.55; }
+      #d-06-execution-root .diagram-container { background: var(--color-paper-2); border-radius: 8px;
+      border: 1px solid var(--color-rule); padding: 1.25rem; overflow-x: auto; }
+      #d-06-execution-root .card-header { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem;
+      padding-bottom: 0.75rem; border-bottom: 1px solid rgba(45, 49, 66, 0.08); }
+      #d-06-execution-root .card-dot { width: 7px; height: 7px; border-radius: 50%; }
+      #d-06-execution-root .card-dot.coral { background: var(--color-accent); }
+      #d-06-execution-root .card-dot.ink { background: var(--color-ink); }
+      #d-06-execution-root .card-dot.muted { background: var(--color-muted); }
+      @media print {
+#d-06-execution-root .diagram-container { overflow-x: visible; background: transparent; border: none; padding: 0; }
+}</style>
+          <pattern id="d-06-execution-step06-grid-dots" width="20" height="20" patternUnits="userSpaceOnUse">
+            <circle cx="2" cy="2" r="0.8" fill="#2d3142" fill-opacity="0.08"/>
+          </pattern>
+          <marker id="d-06-execution-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="d-06-execution-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+          <marker id="d-06-execution-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+          </marker>
+        </defs>
+
+        <!-- 1. Background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="url(#d-06-execution-step06-grid-dots)" opacity="0.6"/>
+
+        <!-- 2. Zones -->
+        <rect x="36" y="48" width="348" height="484" rx="8"
+              fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+        <rect x="72" y="52" width="276" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="210" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">1 · EDGE FIT &amp; POLICY SELECTOR (ZERO OOS)</text>
+
+        <rect x="424" y="48" width="392" height="484" rx="8"
+              fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+        <rect x="472" y="52" width="296" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="620" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">2 · 4-STAGE CAUSAL ORDER ENGINE (ENGINE.PY)</text>
+
+        <rect x="856" y="48" width="348" height="484" rx="8"
+              fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
+        <rect x="892" y="52" width="276" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1030" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">3 · DECOUPLED EXPORT &amp; BLIND OOS PLAN</text>
+
+        <!-- 3. Connectors -->
+        <line x1="210" y1="180" x2="210" y2="240" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-06-execution-arrow)"/>
+        <line x1="210" y1="344" x2="210" y2="400" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-06-execution-arrow-accent)"/>
+
+        <path d="M 348,450 H 396 Q 404,450 404,442 V 140 Q 404,132 412,132 H 464"
+              fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-06-execution-arrow-accent)"/>
+
+        <line x1="620" y1="180" x2="620" y2="236" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-06-execution-arrow)"/>
+        <line x1="620" y1="340" x2="620" y2="396" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#d-06-execution-arrow)"/>
+
+        <path d="M 776,448 H 828 Q 836,448 836,440 V 178 Q 836,170 844,170 H 892"
+              fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-06-execution-arrow-accent)"/>
+
+        <line x1="1030" y1="232" x2="1030" y2="316" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-06-execution-arrow-accent)"/>
+
+        <!-- 4. Arrow Labels -->
+        <rect x="218" y="204" width="80" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="258" y="213" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">MU_C (BPS)</text>
+
+        <rect x="218" y="366" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="256" y="375" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">TOP-5 CAL</text>
+
+        <rect x="312" y="204" width="84" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="354" y="213" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">BEST POLICY</text>
+
+        <rect x="628" y="202" width="84" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="670" y="211" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">EDGE + CONF</text>
+
+        <rect x="628" y="362" width="80" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="668" y="371" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">RAW WEIGHT</text>
+
+        <rect x="844" y="266" width="72" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="880" y="275" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">TARGET W</text>
+
+        <rect x="1038" y="268" width="80" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1078" y="277" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">1-PASS OOS</text>
+
+        <!-- 5. Nodes -->
+
+        <!-- N1: ExpectedReturnEdge.fit() -->
+        <rect x="72" y="84" width="276" height="96" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="84" width="276" height="96" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="82" y="92" width="44" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="104" y="102" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">EDGE</text>
+        <text x="210" y="126" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">ExpectedReturnEdge.fit()</text>
+        <text x="210" y="146" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">train.npz (fallback cal_a.npz)</text>
+        <text x="210" y="162" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">zero-centered mu_c (horizon=21)</text>
+
+        <!-- N2: PolicySelector on Cal-A/B -->
+        <rect x="72" y="240" width="276" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="240" width="276" height="104" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="82" y="248" width="60" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="112" y="258" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">CAL TOURN</text>
+        <text x="210" y="282" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">PolicySelector (Cal-A / Cal-B)</text>
+        <text x="210" y="302" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">deadzone · neutral_cross · vol_target</text>
+        <text x="210" y="318" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">NetSharpe - MDD/Trade/Comp penalty</text>
+        <text x="210" y="334" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">shortlist top-5 by cal_score</text>
+
+        <!-- N3: Val Selection & Hurdle Gate (FOCAL #1) -->
+        <rect x="72" y="400" width="276" height="100" rx="6" fill="#f5f5f5"/>
+        <rect x="72" y="400" width="276" height="100" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <rect x="82" y="408" width="56" height="14" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="110" y="418" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">VAL GATE</text>
+        <text x="210" y="442" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Val Selection &amp; Hurdle</text>
+        <text x="210" y="462" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">eval top-5 on val.npz (OOS blind)</text>
+        <text x="210" y="478" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">hurdle +5% vs simplest baseline</text>
+
+        <!-- N4: Stage 1 Edge & Confidence -->
+        <rect x="464" y="84" width="312" height="96" rx="6" fill="#f5f5f5"/>
+        <rect x="464" y="84" width="312" height="96" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="474" y="92" width="52" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="500" y="102" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">STAGE 1</text>
+        <text x="620" y="126" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Edge &amp; Entropy Confidence</text>
+        <text x="620" y="146" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">edge_bps_t = sum p_{t,c} * mu_c</text>
+        <text x="620" y="162" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Shannon conf_t · Batch == Streaming</text>
+
+        <!-- N5: Stage 2 BaseOrderPolicy -->
+        <rect x="464" y="236" width="312" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="464" y="236" width="312" height="104" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="474" y="244" width="52" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="500" y="254" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">STAGE 2</text>
+        <text x="620" y="278" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Pluggable Order Policy</text>
+        <text x="620" y="298" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">CostAwareDeadzone · NeutralCross</text>
+        <text x="620" y="314" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">ContinuousVolTarget · step()</text>
+        <text x="620" y="330" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">outputs raw_w in [-1.0, +1.0]</text>
+
+        <!-- N6: Stage 3-4 Risk Overlays & Turnover -->
+        <rect x="464" y="396" width="312" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="464" y="396" width="312" height="104" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="474" y="404" width="60" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="504" y="414" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">STAGE 3–4</text>
+        <text x="620" y="438" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Risk Overlays &amp; Turnover Band</text>
+        <text x="620" y="458" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">VolTarget (15% ann) · EntropyGate</text>
+        <text x="620" y="474" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Session Flat Guard (EOD flat)</text>
+        <text x="620" y="490" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">NoTradeBandController (delta)</text>
+
+        <!-- N7: export_order_engine() (FOCAL #2) -->
+        <rect x="892" y="108" width="276" height="124" rx="6" fill="#f5f5f5"/>
+        <rect x="892" y="108" width="276" height="124" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <rect x="902" y="116" width="52" height="14" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="928" y="126" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">RULE-2</text>
+        <text x="1030" y="154" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Decoupled order_engine.py</text>
+        <text x="1030" y="176" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Python stdlib + numpy ONLY</text>
+        <text x="1030" y="192" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">02_policy_artifact.json (frozen)</text>
+        <text x="1030" y="212" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">01_policy_tournament.json</text>
+
+        <!-- N8: Blind OOS Order Plan -->
+        <rect x="892" y="316" width="276" height="164" rx="6" fill="#f5f5f5"/>
+        <rect x="892" y="316" width="276" height="164" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="902" y="324" width="60" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="932" y="334" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">BLIND OOS</text>
+        <text x="1030" y="362" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">06_execution/ OOS Plan</text>
+        <text x="1030" y="384" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">generate_batch(oos_ctx) (1 pass)</text>
+        <text x="1030" y="402" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">03_oos_order_plan.npz</text>
+        <text x="1030" y="424" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">04_oos_execution_report.json</text>
+        <text x="1030" y="446" fill="#2e5aa8" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">-&gt; positions_override (Phase 07)</text>
+
+        <!-- 6. Legend Strip -->
+        <line x1="36" y1="556" x2="1204" y2="556" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+        <text x="36" y="576" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="120" y="567" width="16" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <text x="144" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Focal Gate (Val Hurdle / RULE-2 Export)</text>
+
+        <rect x="392" y="567" width="16" height="12" rx="2" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <text x="416" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Causal Execution Stage</text>
+
+        <rect x="572" y="567" width="16" height="12" rx="2" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <text x="596" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Frozen OOS Order Plan Artifact</text>
+
+        <line x1="800" y1="573" x2="828" y2="573" stroke="#bf4520" stroke-width="1.4"/>
+        <text x="836" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Selected Policy &amp; Blind OOS Flow</text>
+      </svg>
