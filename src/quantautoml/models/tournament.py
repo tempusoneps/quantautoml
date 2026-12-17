@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+import math
 from typing import Any
 
 import numpy as np
@@ -64,6 +66,7 @@ class TrialScore(BaseModel):
     fold_ics: list[float]
     mean_ic: float
     ic_sharpe: float
+    mean_logloss: float | None = None
 
 
 class TournamentResult(BaseModel):
@@ -144,6 +147,9 @@ class ModelTournament:
         X: NDArray[np.float32],
         y: NDArray[np.float32 | np.int32],
         embargo_bars: int = 0,
+        *,
+        regime_feature_idx: Sequence[int] | None = None,
+        direction_feature_idx: Sequence[int] | None = None,
     ) -> TournamentResult:
         """Run tournament across enabled models on X and y.
 
@@ -164,9 +170,19 @@ class ModelTournament:
         test_indices = [int(idx) for _, t_idx in folds for idx in t_idx]
         fold_test_lens = [len(t_idx) for _, t_idx in folds]
 
+        use_dual_logloss = (
+            self.cfg.tuning_objective == "dual_head"
+            and self.task_type == TaskType.MULTICLASS_CLASSIFICATION
+        )
+        y_int_all = np.asarray(y, dtype=np.int32)
+        y_labeled = y_int_all[y_int_all != -1] if np.any(y_int_all != -1) else y_int_all
+        n_classes = max(2, int(len(np.unique(y_labeled))))
+        log_n_classes = math.log(n_classes)
+
         rankings: list[TrialScore] = []
         best_per_model: dict[str, TrialScore] = {}
         oof_predictions: dict[str, list[float]] = {}
+        trial_obj_map: dict[int, float] = {}
 
         global_trial_id = 0
 
@@ -185,6 +201,7 @@ class ModelTournament:
 
                 fold_ics: list[float] = []
                 sub_ics: list[float] = []
+                fold_loglosses: list[float] = []
                 oof_preds_list: list[float] = []
 
                 for train_idx, test_idx in folds:
@@ -197,9 +214,27 @@ class ModelTournament:
                         multiclass_mode=self.cfg.multiclass_mode,
                         regime_balance_power=self.cfg.regime_balance_power,
                         direction_tier_power=self.cfg.direction_tier_power,
+                        regime_feature_idx=regime_feature_idx,
+                        direction_feature_idx=direction_feature_idx,
                     )
                     candidate.fit(X[train_idx], y[train_idx])
-                    pred = candidate.predict(X[test_idx])
+                    if use_dual_logloss:
+                        probs = candidate.predict_proba(X[test_idx])
+                        assert candidate.classes_ is not None
+                        classes = candidate.classes_
+                        pred = (probs @ classes.astype(np.float32)).astype(np.float32)
+                        y_te = np.asarray(y[test_idx], dtype=np.int32)
+                        pos = np.searchsorted(classes, y_te)
+                        valid = (pos < len(classes)) & (
+                            classes[np.minimum(pos, len(classes) - 1)] == y_te
+                        )
+                        if np.any(valid):
+                            p_true = np.clip(
+                                probs[valid, pos[valid]].astype(np.float64), 1e-7, 1.0 - 1e-7
+                            )
+                            fold_loglosses.append(float(-np.mean(np.log(p_true))))
+                    else:
+                        pred = candidate.predict(X[test_idx])
                     oof_preds_list.extend(pred.tolist())
 
                     ic = calc_rank_ic(pred, y[test_idx])[0]
@@ -210,6 +245,13 @@ class ModelTournament:
 
                 mean_ic = float(np.mean(fold_ics))
                 sharpe = float(calc_ic_sharpe(np.array(sub_ics, dtype=np.float64)))
+                mean_logloss: float | None = None
+                obj_value = sharpe
+                if use_dual_logloss and fold_loglosses:
+                    mean_logloss = float(np.mean(fold_loglosses))
+                    obj_value = sharpe - self.cfg.tournament_logloss_weight * (
+                        mean_logloss - log_n_classes
+                    )
 
                 score = TrialScore(
                     trial_id=global_trial_id,
@@ -218,16 +260,20 @@ class ModelTournament:
                     fold_ics=fold_ics,
                     mean_ic=mean_ic,
                     ic_sharpe=sharpe,
+                    mean_logloss=mean_logloss,
                 )
                 model_trial_scores.append(score)
                 trial_oof_map[global_trial_id] = oof_preds_list
+                trial_obj_map[global_trial_id] = obj_value
                 global_trial_id += 1
-                return sharpe
+                return obj_value
 
             study.optimize(objective, n_trials=self.cfg.tournament_trials)
 
             # Sort this model's trials
-            model_trial_scores.sort(key=lambda s: (s.ic_sharpe, s.mean_ic), reverse=True)
+            model_trial_scores.sort(
+                key=lambda s: (trial_obj_map[s.trial_id], s.mean_ic), reverse=True
+            )
             best_trial = model_trial_scores[0]
             best_per_model[model_name] = best_trial
             oof_predictions[model_name] = trial_oof_map[best_trial.trial_id]
@@ -235,7 +281,7 @@ class ModelTournament:
             rankings.extend(model_trial_scores)
 
         # Global rankings sorted descending
-        rankings.sort(key=lambda s: (s.ic_sharpe, s.mean_ic), reverse=True)
+        rankings.sort(key=lambda s: (trial_obj_map[s.trial_id], s.mean_ic), reverse=True)
 
         return TournamentResult(
             rankings=rankings,

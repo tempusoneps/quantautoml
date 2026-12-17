@@ -16,6 +16,7 @@ from quantautoml.common.config import (
     PipelineConfig,
     SplitConfig,
 )
+from quantautoml.common.exceptions import InvalidDataError
 from quantautoml.common.types import (
     Dataset,
     IngestionReport,
@@ -26,6 +27,10 @@ from quantautoml.common.types import (
     TaskType,
 )
 from quantautoml.features.funnel import FeatureFunnel
+from quantautoml.models.candidates import create_candidate
+from quantautoml.models.tournament import ModelTournament
+from quantautoml.models.tuner import TunedCandidate
+from quantautoml.stages.candidates import fit_oof_candidates, unpack_head_params
 from quantautoml.stages.context import RunContext
 from quantautoml.stages.features import run_features_stage
 
@@ -81,7 +86,7 @@ def _tiny_split(
     rng = np.random.default_rng(42)
     X = rng.normal(size=(n, p)).astype(np.float32)
     if multiclass:
-        y = np.tile(np.array([-2, -1, 0, 1, 2], dtype=np.int32), n // 5 + 1)[:n]
+        y = np.tile(np.array([0, 1, 2, 3, 4], dtype=np.int32), n // 5 + 1)[:n]
         task_type = TaskType.MULTICLASS_CLASSIFICATION
         classes = np.array([-2, -1, 0, 1, 2], dtype=np.int32)
     else:
@@ -234,3 +239,101 @@ def test_features_stage_writes_dual_head_selected_features(tmp_path: Path) -> No
         outcome.funnel.selected_features_[i]
         for i in (outcome.funnel.direction_feature_indices_ or ())
     ]
+
+
+def test_factorized_candidate_decoupled_heads_and_bounds() -> None:
+    split, _ = _tiny_multiclass_split(n=80, p=6)
+    X_tr, y_tr = split.train.X, split.train.y
+    assert y_tr is not None
+
+    reg_p = {"n_estimators": 8, "max_depth": 4, "learning_rate": 0.05}
+    dir_p = {"n_estimators": 6, "max_depth": 3, "learning_rate": 0.03}
+    cand = create_candidate(
+        "lightgbm",
+        TaskType.MULTICLASS_CLASSIFICATION,
+        random_state=42,
+        multiclass_mode="factorized",
+        regime_params=reg_p,
+        direction_params=dir_p,
+        regime_feature_idx=(0, 1, 2),
+        direction_feature_idx=(3, 4, 5),
+    )
+    cand.fit(X_tr, y_tr)
+    probs = cand.predict_proba(split.val.X)
+    assert probs.shape == (len(split.val.X), 5)
+    assert probs.dtype == np.float32
+    assert np.allclose(probs.sum(axis=1), 1.0, atol=1e-5)
+    assert getattr(cand, "is_factorized_") is True
+    assert getattr(cand, "regime_feature_idx_") == (0, 1, 2)
+    assert getattr(cand, "direction_feature_idx_") == (3, 4, 5)
+    assert getattr(cand, "regime_params_") == reg_p
+    assert getattr(cand, "direction_params_") == dir_p
+    assert 0.0 <= cand.complexity_score() <= 1.0
+
+    # unpack_head_params handles both flat and nested dicts
+    assert unpack_head_params({"regime": reg_p, "direction": dir_p}) == (reg_p, dir_p)
+    assert unpack_head_params(reg_p) == (reg_p, reg_p)
+
+    # fit_oof_candidates forwards nested params and per-head feature indices
+    tuned = TunedCandidate(
+        model_name="lightgbm",
+        best_params={"regime": reg_p, "direction": dir_p},
+        best_score=0.1,
+        best_ic_sharpe=0.1,
+        complexity_score=cand.complexity_score(),
+        fitted_model=cand,
+    )
+    oof_cands = fit_oof_candidates(
+        [tuned],
+        X_tr,
+        y_tr,
+        np.arange(len(X_tr)),
+        TaskType.MULTICLASS_CLASSIFICATION,
+        random_state=42,
+        multiclass_mode="factorized",
+        regime_feature_idx=(0, 1, 2),
+        direction_feature_idx=(3, 4, 5),
+    )
+    assert len(oof_cands) == 1
+    assert getattr(oof_cands[0].fitted_model, "regime_feature_idx_") == (0, 1, 2)
+    assert getattr(oof_cands[0].fitted_model, "direction_feature_idx_") == (3, 4, 5)
+    assert getattr(oof_cands[0].fitted_model, "regime_params_") == reg_p
+    assert getattr(oof_cands[0].fitted_model, "direction_params_") == dir_p
+
+    # Out-of-bounds feature index raises InvalidDataError
+    bad = create_candidate(
+        "lightgbm",
+        TaskType.MULTICLASS_CLASSIFICATION,
+        multiclass_mode="factorized",
+        regime_feature_idx=(0, 99),
+    )
+    with pytest.raises(InvalidDataError):
+        bad.fit(X_tr, y_tr)
+
+
+def test_tournament_dual_head_logloss_and_feature_routing_contract() -> None:
+    split, _ = _tiny_multiclass_split(n=80, p=6)
+    X_tr, y_tr = split.train.X, split.train.y
+    assert y_tr is not None
+
+    cfg = ModelsConfig(
+        enabled_models=["lightgbm"],
+        tournament_trials=1,
+        n_wf_folds=2,
+        multiclass_mode="factorized",
+        tuning_objective="dual_head",
+        tournament_logloss_weight=0.25,
+        random_state=42,
+    )
+    res = ModelTournament(cfg=cfg, task_type=TaskType.MULTICLASS_CLASSIFICATION).run(
+        X_tr,
+        y_tr,
+        embargo_bars=1,
+        regime_feature_idx=(0, 1, 2),
+        direction_feature_idx=(3, 4, 5),
+    )
+    assert len(res.rankings) == 1
+    score = res.rankings[0]
+    assert score.mean_logloss is not None
+    assert np.isfinite(score.mean_logloss) and score.mean_logloss > 0.0
+    assert len(res.oof_predictions["lightgbm"]) == len(res.test_indices)

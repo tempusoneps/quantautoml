@@ -2,16 +2,30 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, Self
 
 import numpy as np
 from numpy.typing import NDArray
 
-from quantautoml.common.exceptions import ModelError
+from quantautoml.common.exceptions import InvalidDataError, ModelError
 from quantautoml.common.types import TaskType
 from quantautoml.models.candidates import BaseGBDCandidate, create_candidate
 
 _UNLABELED = -1
+
+
+def _validate_and_slice(
+    X: NDArray[np.float32], idx: tuple[int, ...] | None, head_name: str
+) -> NDArray[np.float32]:
+    if idx is None:
+        return X
+    n_cols = X.shape[1]
+    if not idx or any(i < 0 or i >= n_cols for i in idx):
+        raise InvalidDataError(
+            f"FactorizedGBDCandidate {head_name} feature indices {idx} out of bounds for {n_cols} columns"
+        )
+    return np.ascontiguousarray(X[:, list(idx)], dtype=np.float32)
 
 
 class FactorizedGBDCandidate(BaseGBDCandidate):
@@ -38,6 +52,10 @@ class FactorizedGBDCandidate(BaseGBDCandidate):
         *,
         regime_balance_power: float = 0.5,
         direction_tier_power: float = 1.0,
+        regime_params: dict[str, Any] | None = None,
+        direction_params: dict[str, Any] | None = None,
+        regime_feature_idx: Sequence[int] | None = None,
+        direction_feature_idx: Sequence[int] | None = None,
     ) -> None:
         self.name = base_name
         super().__init__(
@@ -48,6 +66,20 @@ class FactorizedGBDCandidate(BaseGBDCandidate):
         )
         self.regime_balance_power = float(regime_balance_power)
         self.direction_tier_power = float(direction_tier_power)
+        self.regime_params_: dict[str, Any] = dict(
+            regime_params if regime_params is not None else self.params
+        )
+        self.direction_params_: dict[str, Any] = dict(
+            direction_params if direction_params is not None else self.params
+        )
+        self.regime_feature_idx_: tuple[int, ...] | None = (
+            None if regime_feature_idx is None else tuple(int(i) for i in regime_feature_idx)
+        )
+        self.direction_feature_idx_: tuple[int, ...] | None = (
+            None
+            if direction_feature_idx is None
+            else tuple(int(i) for i in direction_feature_idx)
+        )
         self.is_factorized_: bool = False
         self.regime_head_: BaseGBDCandidate | None = None
         self.direction_head_: BaseGBDCandidate | None = None
@@ -115,6 +147,10 @@ class FactorizedGBDCandidate(BaseGBDCandidate):
         if kz < 2 or int(dir_mask.sum()) < 2 or int(np.unique(y_dir_all[dir_mask]).size) < 2:
             return self._fit_flat_fallback(X_arr, y_int, sample_weight)
 
+        # Validate & slice per-head feature subsets before fitting either head
+        X_reg = _validate_and_slice(X_arr, self.regime_feature_idx_, "regime")
+        X_dir = _validate_and_slice(X_arr[dir_mask], self.direction_feature_idx_, "direction")
+
         # 1. Regime Head on observed states 0..kz-1 (BINARY when kz == 2, MULTICLASS when kz >= 3)
         n_obs = float(len(z_inv))
         counts = np.bincount(z_inv, minlength=kz).astype(np.float64)
@@ -134,15 +170,14 @@ class FactorizedGBDCandidate(BaseGBDCandidate):
         regime_head = create_candidate(
             self.name,
             regime_task,
-            params=self.params,
+            params=self.regime_params_,
             random_state=self.random_state,
             device=self.device,
             multiclass_mode="flat",
         )
-        regime_head.fit(X_arr, z_inv.astype(np.int32), sample_weight=regime_sw)
+        regime_head.fit(X_reg, z_inv.astype(np.int32), sample_weight=regime_sw)
 
         # 2. Clean Direction Head on non-neutral subset {z >= 1}
-        X_dir = X_arr[dir_mask]
         y_dir = y_dir_all[dir_mask]
         z_dir = z_raw[dir_mask].astype(np.float64)
         dir_w_raw = np.power(z_dir, self.direction_tier_power)
@@ -155,7 +190,7 @@ class FactorizedGBDCandidate(BaseGBDCandidate):
         direction_head = create_candidate(
             self.name,
             TaskType.BINARY_CLASSIFICATION,
-            params=self.params,
+            params=self.direction_params_,
             random_state=self.random_state + 17,
             device=self.device,
             multiclass_mode="flat",
@@ -181,12 +216,14 @@ class FactorizedGBDCandidate(BaseGBDCandidate):
             raise ModelError(f"Factorized candidate '{self.name}' has not been fitted yet")
 
         X_arr = np.asarray(X, dtype=np.float32)
-        q_tilde = self.regime_head_.predict_proba(X_arr).astype(np.float32)
+        X_reg = _validate_and_slice(X_arr, self.regime_feature_idx_, "regime")
+        X_dir = _validate_and_slice(X_arr, self.direction_feature_idx_, "direction")
+        q_tilde = self.regime_head_.predict_proba(X_reg).astype(np.float32)
         q_adj = np.maximum(q_tilde, np.float32(1e-7)) * self.inv_regime_weights_[np.newaxis, :]
         q_sum = np.sum(q_adj, axis=1, keepdims=True)
         q_obs = (q_adj / np.maximum(q_sum, np.float32(1e-12))).astype(np.float32)
 
-        d_pos = self.direction_head_.predict_proba(X_arr)[:, 1].astype(np.float32)
+        d_pos = self.direction_head_.predict_proba(X_dir)[:, 1].astype(np.float32)
         d_neg = (np.float32(1.0) - d_pos).astype(np.float32)
 
         n_samples = X_arr.shape[0]
@@ -203,12 +240,20 @@ class FactorizedGBDCandidate(BaseGBDCandidate):
         return out
 
     def complexity_score(self) -> float:
-        base = create_candidate(
+        reg = create_candidate(
             self.name,
             self.task_type,
-            params=self.params,
+            params=self.regime_params_,
             random_state=self.random_state,
             device=self.device,
             multiclass_mode="flat",
         )
-        return base.complexity_score()
+        direction = create_candidate(
+            self.name,
+            self.task_type,
+            params=self.direction_params_,
+            random_state=self.random_state,
+            device=self.device,
+            multiclass_mode="flat",
+        )
+        return 0.5 * (reg.complexity_score() + direction.complexity_score())
