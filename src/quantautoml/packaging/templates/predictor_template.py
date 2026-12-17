@@ -53,6 +53,16 @@ class Predictor:
                     _session(d / entry["direction"]),
                     np.asarray(entry["inv_regime_weights"], dtype=np.float32),
                     [int(s) for s in entry["regime_states"]],
+                    (
+                        None
+                        if entry.get("regime_feature_indices") is None
+                        else np.asarray(entry["regime_feature_indices"], dtype=np.intp)
+                    ),
+                    (
+                        None
+                        if entry.get("direction_feature_indices") is None
+                        else np.asarray(entry["direction_feature_indices"], dtype=np.intp)
+                    ),
                 )
                 for entry in meta["factorized_models"]
             ]
@@ -67,13 +77,17 @@ class Predictor:
         dir_sess: ort.InferenceSession,
         inv_w: np.ndarray,
         states: list[int],
+        reg_idx: np.ndarray | None = None,
+        dir_idx: np.ndarray | None = None,
     ) -> np.ndarray:
-        q_tilde = reg_sess.run(["probabilities"], {"X": xp})[0].astype(np.float32)
+        xp_reg = np.ascontiguousarray(xp[:, reg_idx]) if reg_idx is not None else xp
+        xp_dir = np.ascontiguousarray(xp[:, dir_idx]) if dir_idx is not None else xp
+        q_tilde = reg_sess.run(["probabilities"], {"X": xp_reg})[0].astype(np.float32)
         q_adj = np.maximum(q_tilde, np.float32(1e-7)) * inv_w[np.newaxis, :]
         q_sum = np.sum(q_adj, axis=1, keepdims=True)
         q_obs = (q_adj / np.maximum(q_sum, np.float32(1e-12))).astype(np.float32)
 
-        d_pos = dir_sess.run(["probabilities"], {"X": xp})[0][:, 1].astype(np.float32)
+        d_pos = dir_sess.run(["probabilities"], {"X": xp_dir})[0][:, 1].astype(np.float32)
         d_neg = (np.float32(1.0) - d_pos).astype(np.float32)
 
         n_samples = xp.shape[0]
@@ -104,8 +118,8 @@ class Predictor:
         self._check_drift(xp)
         if self._arch == "factorized":
             probs = [
-                self._run_factorized_model(xp, r, d, iw, st)
-                for r, d, iw, st in self._factorized
+                self._run_factorized_model(xp, r, d, iw, st, r_idx, d_idx)
+                for r, d, iw, st, r_idx, d_idx in self._factorized
             ]
         else:
             probs = [m.run(["probabilities"], {"X": xp})[0] for m in self._models]

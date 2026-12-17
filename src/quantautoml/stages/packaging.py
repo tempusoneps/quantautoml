@@ -73,6 +73,8 @@ def run_packaging_stage(
         assert train_t.y is not None and cal_a_t.y is not None and cal_b_t.y is not None
         X_refit = np.concatenate([train_t.X, cal_a_t.X, cal_b_t.X], axis=0)
         y_refit = np.concatenate([train_t.y, cal_a_t.y, cal_b_t.y], axis=0)
+        reg_idx = funnel.regime_feature_indices_ if funnel is not None else None
+        dir_idx = funnel.direction_feature_indices_ if funnel is not None else None
         packaging_candidates = fit_oof_candidates(
             tuning_result.tuned_candidates,
             X_refit,
@@ -84,6 +86,8 @@ def run_packaging_stage(
             multiclass_mode=cfg.models.multiclass_mode,
             regime_balance_power=cfg.models.regime_balance_power,
             direction_tier_power=cfg.models.direction_tier_power,
+            regime_feature_idx=reg_idx,
+            direction_feature_idx=dir_idx,
         )
         log_step("05_packaging", "refit_train_cal", t0, f"{len(packaging_candidates)} models")
     # Packaging only reads Train (statistics) and Val (precision check); it never fits.
