@@ -29,7 +29,7 @@ from quantautoml.common.types import (
 from quantautoml.features.funnel import FeatureFunnel
 from quantautoml.models.candidates import create_candidate
 from quantautoml.models.tournament import ModelTournament
-from quantautoml.models.tuner import TunedCandidate
+from quantautoml.models.tuner import DeepOptunaTuner, TunedCandidate
 from quantautoml.stages.candidates import fit_oof_candidates, unpack_head_params
 from quantautoml.stages.context import RunContext
 from quantautoml.stages.features import run_features_stage
@@ -337,3 +337,51 @@ def test_tournament_dual_head_logloss_and_feature_routing_contract() -> None:
     assert score.mean_logloss is not None
     assert np.isfinite(score.mean_logloss) and score.mean_logloss > 0.0
     assert len(res.oof_predictions["lightgbm"]) == len(res.test_indices)
+
+
+def test_deep_optuna_tuner_dual_head_contract() -> None:
+    split, _ = _tiny_multiclass_split(n=80, p=6)
+    X_tr, y_tr = split.train.X, split.train.y
+    assert y_tr is not None
+
+    cfg = ModelsConfig(
+        enabled_models=["lightgbm"],
+        n_wf_folds=2,
+        tuning_objective="dual_head",
+        regime_tuning_trials=1,
+        tuning_trials=1,
+        complexity_penalty=0.06,
+        regime_complexity_penalty=0.02,
+        direction_logloss_weight=0.25,
+        multiclass_mode="factorized",
+    )
+    tuner = DeepOptunaTuner(cfg, TaskType.MULTICLASS_CLASSIFICATION)
+    res = tuner.tune(
+        ["lightgbm"],
+        X_tr,
+        y_tr,
+        embargo_bars=2,
+        regime_feature_idx=(0, 1, 2),
+        direction_feature_idx=(3, 4, 5),
+    )
+    assert len(res.tuned_candidates) == 1
+    cand = res.tuned_candidates[0]
+    assert isinstance(cand.best_params.get("regime"), dict)
+    assert isinstance(cand.best_params.get("direction"), dict)
+    summary = res.study_summaries["lightgbm"]
+    assert summary["mode"] == "dual_head"
+    assert summary["n_trials"] == 2
+    assert "n_pruned" in summary
+    assert "regime" in summary and "direction" in summary
+    assert summary["regime"]["n_trials"] == 1
+    assert np.isfinite(summary["regime"]["best_logloss"])
+    assert summary["direction"]["n_trials"] == 1
+    assert np.isfinite(summary["direction"]["best_ic_sharpe"])
+    assert getattr(cand.fitted_model, "regime_feature_idx_") == (0, 1, 2)
+    assert getattr(cand.fitted_model, "direction_feature_idx_") == (3, 4, 5)
+    assert getattr(cand.fitted_model, "regime_params_") == cand.best_params["regime"]
+    assert getattr(cand.fitted_model, "direction_params_") == cand.best_params["direction"]
+    probs = cand.fitted_model.predict_proba(split.val.X)
+    assert probs.shape == (len(split.val.X), 5)
+    assert probs.dtype == np.float32
+    assert np.allclose(probs.sum(axis=1), 1.0, atol=1e-5)
