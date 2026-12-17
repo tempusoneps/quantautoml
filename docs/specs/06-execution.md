@@ -78,6 +78,8 @@ Cấu hình `[execution]` được định nghĩa bởi `ExecutionConfig` (`froz
 | `enter_pct_grid` | `list[float]` | `[0.10, 0.15, 0.20]` | Không rỗng, từng phần tử trong `(0.0, 0.5)` | Lưới ngưỡng phân vị vào lệnh cho `neutral_cross`. |
 | `exit_pct_grid` | `list[float]` | `[0.30, 0.40, 0.50, 0.55]` | Không rỗng, từng phần tử trong `(0.0, 0.85]` | Lưới ngưỡng phân vị thoát lệnh cho `neutral_cross` (chỉ sinh cặp `exit_pct >= enter_pct`). |
 | `rank_window` | `int` | `500` | `>= 20` | Độ dài cửa sổ trượt phân vị nhân quả cho `NeutralCrossHysteresisPolicy`. |
+| `session_bar_minutes` | `int` | `5` | `>= 1` | Thời lượng mỗi nến (phút) dùng tính `tau_rem` trong phiên. |
+| `session_scaling` | `bool` | `True` | `bool` | Bật/tắt hệ số khuếch tán cuối phiên `tau_rem` (đặt `False` để tránh nén 2 lần khi Regime Head đã có `time_int`; vẫn giữ nguyên ép đóng lệnh tại `session_flat_time`). |
 | `vol_target_annual` | `float \| None` | `0.15` | `> 0.0` hoặc `None` | Mục tiêu biến động năm hóa cho `VolatilityTargetOverlay` (`None` = tắt overlay). |
 | `vol_lookback` | `int` | `42` | `>= 5` | Số nến tính độ lệch chuẩn trượt nhân quả của lợi nhuận close-to-close. |
 | `min_confidence` | `float` | `0.0` | `[0.0, 1.0)` | Ngưỡng độ tin cậy tối thiểu cho `EntropyGateOverlay` (`0.0` = tắt overlay). |
@@ -138,8 +140,9 @@ Mọi policy kế thừa `BaseOrderPolicy` với giao diện `reset()`, `step(sc
 ### 4.4. Session Flat Guard & Stage 3 — `NoTradeBandController` (`engine.py`, `turnover.py`)
 
 Trong `StreamingOrderEngine.step_precomputed()`:
-1. **Session Flat Guard**: Nếu `session_flat_time` được cấu hình (định dạng `"HH:MM"`) và `minute_of_day >= _flat_minutes`: gọi `self._turnover.reset()`, đặt `_prev_weight = 0.0` và trả về `0.0`.
-2. **`NoTradeBandController`**: Giữ nguyên trọng số trước `_prev` trừ khi `delta == 0.0` hoặc $|w_{\text{target}} - \text{\_prev}| \ge \text{delta}$, sau đó clip vào $[-1.0, +1.0]$. Giá trị non-finite ép về `0.0`.
+1. **Session Scaling (`session_scaling`)**: Khi `session_scaling = True` và `session_flat_time` khác `None`, tính `tau_rem = min(1.0, b_rem / edge_horizon)` để truyền vào `policy.step()`; khi `session_scaling = False`, `_tau_rem()` luôn trả `1.0` (tránh nén 2 lần với model đã có `time_int`).
+2. **Session Flat Guard**: Nếu `session_flat_time` được cấu hình (định dạng `"HH:MM"`) và `minute_of_day >= _flat_minutes`: gọi `self._turnover.reset()`, đặt `_prev_weight = 0.0` và trả về `0.0` (luôn hoạt động độc lập với `session_scaling`).
+3. **`NoTradeBandController`**: Giữ nguyên trọng số trước `_prev` trừ khi `delta == 0.0` hoặc $|w_{\text{target}} - \text{\_prev}| \ge \text{delta}$, sau đó clip vào $[-1.0, +1.0]$. Giá trị non-finite ép về `0.0`.
 
 ### 4.5. `PolicySelector` (`src/quantautoml/execution/selector.py`)
 
@@ -177,7 +180,7 @@ Trong `StreamingOrderEngine.step_precomputed()`:
 | `ExecutionContext` | `execution/contracts.py` | Dataclass frozen: `proba [N,C]` (`float32`), `scores [N]` (`float32`), `classes`, `open_px`/`high_px`/`low_px`/`close_px [N]` (`float64`), `timestamps [N]`, `cost_bps` (`>= 0`). |
 | `OrderPlan` | `execution/contracts.py` | Dataclass frozen: `target_weights [N]` (`[-1, 1]`), `edge_bps [N]`, `confidence [N]` (`[0, 1]`), `stop_loss`, `take_profit`. |
 | `ExecutionMetricsSummary` | `execution/contracts.py` | Pydantic frozen: `gross_sharpe`, `net_sharpe`, `gross_return_pct`, `net_return_pct`, `cost_drag_pct`, `max_drawdown`, `mean_turnover`, `n_trades`, `avg_hold_bars`, `active_ratio`. |
-| `PolicyArtifact` | `execution/contracts.py` | Pydantic frozen (`extra="forbid"`): `policy_name`, `version` (`"1.0"`), `classes`, `class_means_bps`, `edge_horizon`, `policy_params`, `rebalance_delta`, `vol_target_annual`, `vol_lookback`, `periods_per_year`, `min_confidence`, `execution_price`, `session_flat_time`, `fitted_on_segments`, `selected_on_segment`. |
+| `PolicyArtifact` | `execution/contracts.py` | Pydantic frozen (`extra="forbid"`): `policy_name`, `version` (`"1.0"`), `classes`, `class_means_bps`, `class_vars_bps2`, `edge_horizon`, `policy_params`, `rebalance_delta`, `vol_target_annual`, `vol_lookback`, `periods_per_year`, `min_confidence`, `execution_price`, `session_flat_time`, `session_bar_minutes`, `session_scaling`, `edge_center_window`, `fitted_on_segments`, `selected_on_segment`. |
 | `PolicyCandidateResult` | `execution/selector.py` | Pydantic frozen: `policy_name`, `policy_params`, `rebalance_delta`, `cal_score`, `cal_net_sharpe`, `val_net_sharpe`, `val_net_return_pct`, `val_mdd`, `val_n_trades`, `cal_metrics`, `val_metrics`. |
 | `PolicySelectionResult` | `execution/selector.py` | Dataclass frozen: `artifact`, `selected_candidate`, `candidates`, `baseline_val_net_sharpe`, `hurdle_applied`. |
 | `ExecutionRunResult` | `execution/runner.py` | Dataclass frozen: `out_dir`, `selection`, `oos_summary`, `artifact_path`, `engine_path`. |

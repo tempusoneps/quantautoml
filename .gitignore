@@ -15,6 +15,7 @@ docs/superpowers
 # Configuration
 config.toml
 config.*.toml
+!examples/config.*.toml
 configs/
 catboost_info/
 

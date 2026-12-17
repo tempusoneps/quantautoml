@@ -37,6 +37,7 @@ class StreamingOrderEngine:
         risk_overlays: Sequence[BaseRiskOverlay] = (),
         session_flat_time: str | None = None,
         session_bar_minutes: int = 5,
+        session_scaling: bool = True,
         edge_center_window: int = 0,
     ) -> None:
         self._edge = edge_estimator
@@ -45,6 +46,7 @@ class StreamingOrderEngine:
         self._overlays = [deepcopy(ov) for ov in risk_overlays]
         self._flat_minutes = _parse_hhmm(session_flat_time)
         self._bar_minutes = max(int(session_bar_minutes), 1)
+        self._session_scaling = bool(session_scaling)
         self._edge_center_window = max(int(edge_center_window), 0)
         self._edge_buf: deque[float] = deque()
         self._edge_sum: float = 0.0
@@ -52,7 +54,7 @@ class StreamingOrderEngine:
         self.reset()
 
     def _tau_rem(self, minute_of_day: int | None) -> float:
-        if self._flat_minutes is None or minute_of_day is None:
+        if not self._session_scaling or self._flat_minutes is None or minute_of_day is None:
             return 1.0
         b_rem = max(0.0, float(self._flat_minutes - minute_of_day) / float(self._bar_minutes))
         return min(1.0, b_rem / float(self._edge.horizon))
@@ -154,6 +156,7 @@ class ComposedOrderEngine:
         risk_overlays: Sequence[BaseRiskOverlay] = (),
         session_flat_time: str | None = None,
         session_bar_minutes: int = 5,
+        session_scaling: bool = True,
         edge_center_window: int = 0,
     ) -> None:
         self.edge_estimator = edge_estimator
@@ -162,6 +165,7 @@ class ComposedOrderEngine:
         self.risk_overlays = tuple(risk_overlays)
         self.session_flat_time = session_flat_time
         self.session_bar_minutes = max(int(session_bar_minutes), 1)
+        self.session_scaling = bool(session_scaling)
         self.edge_center_window = max(int(edge_center_window), 0)
 
     def create_stream(self) -> StreamingOrderEngine:
@@ -172,6 +176,7 @@ class ComposedOrderEngine:
             risk_overlays=self.risk_overlays,
             session_flat_time=self.session_flat_time,
             session_bar_minutes=self.session_bar_minutes,
+            session_scaling=self.session_scaling,
             edge_center_window=self.edge_center_window,
         )
 

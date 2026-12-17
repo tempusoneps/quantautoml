@@ -95,6 +95,7 @@ class PolicyArtifact(BaseModel):
     execution_price: Literal["close", "next_open"]
     session_flat_time: str | None = None
     session_bar_minutes: int = 5
+    session_scaling: bool = True
     edge_center_window: int = 0
     fitted_on_segments: list[str]
     selected_on_segment: str
