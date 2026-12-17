@@ -16,6 +16,7 @@ from quantautoml.features.funnel_8.gbdt_mix import _fit_model_importances
 from quantautoml.features.funnel_8.ic_stability import ICStabilityFilter
 
 _RRF_K = 60.0
+_UNLABELED = -1
 
 
 def _gbdt_mix_rank_and_dcor(
@@ -159,7 +160,12 @@ class DualHeadGBDTFilter(BaseFeatureFilter):
             return
 
         y_int = np.asarray(y, dtype=np.int32)
-        classes, y_enc = np.unique(y_int, return_inverse=True)
+        valid = y_int != _UNLABELED
+        X_valid = X[valid]
+        y_valid = y_int[valid]
+        if X_valid.shape[0] == 0:
+            raise InvalidDataError(f"{self.name}: no labeled rows in Train")
+        classes, y_enc = np.unique(y_valid, return_inverse=True)
         n_classes = int(len(classes))
         if n_classes < 2:
             raise InvalidDataError(
@@ -186,9 +192,9 @@ class DualHeadGBDTFilter(BaseFeatureFilter):
 
         if not is_factorizable:
             kept, _ = _gbdt_mix_rank_and_dcor(
-                X,
+                X_valid,
                 y_enc.astype(np.int32),
-                X_dcor=X,
+                X_dcor=X_valid,
                 cfg=self.cfg,
                 is_binary=(ctx.task_type == TaskType.BINARY_CLASSIFICATION or n_classes == 2),
                 n_classes=n_classes,
@@ -221,9 +227,9 @@ class DualHeadGBDTFilter(BaseFeatureFilter):
         reg_sw = w_per_state[z_inv].astype(np.float32)
 
         reg_kept, _ = _gbdt_mix_rank_and_dcor(
-            X,
+            X_valid,
             z_inv.astype(np.int32),
-            X_dcor=X,
+            X_dcor=X_valid,
             cfg=self.cfg,
             is_binary=(kz == 2),
             n_classes=kz,
@@ -240,7 +246,7 @@ class DualHeadGBDTFilter(BaseFeatureFilter):
             if f3.keep_idx_.size > 0:
                 dir_pool = f3.keep_idx_
 
-        X_dir_pool = X[:, dir_pool]
+        X_dir_pool = X_valid[:, dir_pool]
         X_dir_sub = X_dir_pool[dir_mask]
         y_dir_sub = y_dir_all[dir_mask]
         z_dir = z_raw[dir_mask].astype(np.float64)
