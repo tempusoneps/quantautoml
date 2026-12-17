@@ -26,6 +26,15 @@
   - *Bằng chứng 1 (Execution A/B trên đúng bundle `dec15_01`):* Bỏ `neutral_cross` (từng sụp `Val → OOS` ở 6/7 runs và lỗ chiều Long ở 3/3 runs), chỉ giữ `["cost_aware_deadzone", "risk_adjusted_ev", "continuous_vol_target"]` kéo `Exec next_open OOS Net Sharpe` từ `1.174 → 1.800` (`+53.3%`), giảm `MDD` từ `4.80% → 1.33%`, giảm `Mean Turnover` từ `1.89% → 0.85%`.
   - *Bằng chứng 2 (`dec16_01` vs `dec15_01`):* Train-fitted ONNX `Clip` `[0.5%, 99.5%]` + `max_block_std_ratio = 3.5` + `max_nan_ratio = 0.45` nâng Walk-Forward CV IC Sharpe của cả 3 họ lên kỷ lục (`catboost: 0.439 → 0.687`, `lightgbm: 0.405 → 0.649`, `xgboost: 0.414 → 0.603`, `0` fold âm); đồng thời `OOS ECE` hạ từ `0.0550 → 0.0300` và `Recall` lớp biên `4` nhảy từ `0% → 17.5%` (`prior_power_beta = 0.85` trên `Cal-A + Cal-B`).
 
+- **[L-06] Kiến trúc `dual_gbdt` + Optuna Regime `-LogLoss` đột phá kỷ lục OOS Classification (`dec17_02` vs `dec16_01`/`dec16_02`):**
+  - *Bằng chứng trên cùng cửa sổ `→ 2026-06-26`:* Tách riêng nhánh Regime (bỏ F3, tối ưu `-LogLoss` trên `q_obs`) giữ được `time_int` (`16.8%` Reg) và `apz` (`13.4%` Reg), đưa **`OOS ROC-AUC` lên `0.7081` (#1 lịch sử)**, **`OOS LogLoss` xuống `1.3176` (#1 lịch sử)**, **`OOS Accuracy` nhảy `+7.2` điểm % (`34.74% → 41.95%`)**, `OOS Rank IC` tăng `0.0812 → 0.1079`, `OOS ECE = 0.0261`.
+  - *Bài học đi kèm (tại sao Net Sharpe sụp còn `0.33`):* Để `dual_direction_use_f3 = false` mà không chặn feature lịch/thanh khoản drift đã đẩy **~40% splits đầu Direction** vào `prev_day_volume` (`9.5%`, `DRIFT`), `day_of_month` (`9.2%`, `FLIP`), `kyles_lambda`, `std_macro`, `amihud*`, `opening_gap_pct` → overfit `Train CV IC Sharpe = 1.06 → Cal-A 0.17 → OOS Net Sharpe 0.33`. Bắt buộc bật `dual_direction_use_f3 = true` và `exclude_patterns` nhóm lịch (`day_of_month`, `day_of_week`, `month`) + thanh khoản drift thô!
+
+- **[L-07] `dual_gbdt` + `dual_direction_use_f3 = true` + chặn biến lịch/drift + bỏ `risk_adjusted_ev` + `session_scaling = false` phá vỡ đánh đổi Accuracy vs Net Sharpe (`dec17_03 → dec17_04`):**
+  - *Thay đổi:* Từ `dec17_03` sang `dec17_04`: bỏ `risk_adjusted_ev`, tắt `execution.session_scaling = false`, nới `rebalance_delta_grid = [0.40, 0.55, 0.70]`, loại `prev_day_close_vs_ema20_pct` & `mac_v5`.
+  - *Kết quả:* Đạt **✅ 6/6 Hard Gates chuẩn `next_open`** (`lightgbm` gọn `Reg depth=3 | Dir depth=4`), kéo `Exec next_open OOS Net Sharpe` từ **`-1.90 → +1.59`** (`+13.02%`, `MDD = 5.08%`, `DSR = 0.9262`), đồng thời giữ đỉnh **`OOS Accuracy = 42.92%`**, **`Balanced Acc = 29.23%`**, **`LogLoss = 1.3177`**, **`OOS ECE = 0.0253`** (`1/38` drift, `31/38` giữ dấu IC) và đưa **Tier 2 (`size = auto`) lên `+6.84%`, `Sharpe = 0.79`, `Sortino = 1.75`, `Calmar = 1.56`, `PF = 1.15`, max loss `-1.46%`**.
+  - *Điểm cần tối ưu tiếp:* Cắt vòng quay (`287` lệnh, phí `1,029` > lãi `684`) bằng `cost_multiplier_grid = [3.0, 4.0, 5.0]` + `edge_center_window = 500` để chữa lỗ chiều Long (`-370.83`), và chặn tiếp họ `prev_day_ema20*` (lập tức thế chỗ `18.9%` Dir splits).
+
 ---
 
 ## 2. Ngõ Cụt & Vết Xe Đổ (Dead Ends — Không Lặp Lại Nếu Không Có Giả Thuyết Mới)
@@ -37,8 +46,8 @@
 - **[D-02] Dồn quá lớn quota cho Regime features làm nghẹt tín hiệu định hướng (`dec14_01`):**
   - *Bằng chứng:* `regime_max_features = 20` trên `max_features = 30` (chỉ còn `10` slot định hướng) + `dcor_threshold = 0.92` khiến `ICIR = 0.2869` và `Net Sharpe = 0.703` trượt thẳng 2 Hard Gates.
 
-- **[D-03] Dùng feature volume/flow thô không chuẩn hóa rolling & outlier chưa winsorize (`dec15_01`, `dec17_01`):**
-  - *Bằng chứng:* `taker_by_ratio_per_trade` chiếm `13.7%` splits của `model_0_regime.onnx` nhưng drift nặng (`KS = 0.37`, `Z_shift = 0.59`, `SD_ratio = 0.32`); `wad` (`max = 5e7`), `zlmacd` (`max = 2e8`), `vwap_bbw_efficiency` (`max = 10.5`) làm méo chuẩn hóa Train và biến `wad`/`chla_fancy` thành dead weight (`0` splits). Trên `dec17_01` (`funnel_stat`, không winsorize + `refit_on_train_cal=true`), bộ 35 feature cũ kết hợp `cal_b` nhỏ (`4,923` dòng) khiến `OOS Rank IC` tụt còn `0.0336`, `OOS ECE = 0.0826`, trượt 4/6 Hard Gates.
+- **[D-03] Dùng feature volume/flow thô không chuẩn hóa rolling & outlier chưa winsorize (`dec15_01`, `dec16_02`, `dec17_01`):**
+  - *Bằng chứng:* `taker_by_ratio_per_trade` chiếm `13.7%` splits của `model_0_regime.onnx` (`dec15_01`) / `9.6%` đầu Reg (`dec16_02`) nhưng drift nặng (`Z_shift = -0.59`, `SD_ratio = 0.32`); `wad` (`max = 5e7`), `zlmacd` (`max = 2e8`), `vwap_bbw_efficiency` (`SD_ratio = 0.07`), `chla_fancy` (`13.2%` outlier, `0%` splits) làm méo chuẩn hóa Train. Cùng 100% config `funnel_stat` (`afe55e361012`, không winsorize + `cal_b` 5% + `refit=true`), `dec16_02` (`→ 2026-06-26`) đạt 6/6 gates (`Exec next_open = 1.88`, `OOS ECE = 0.0209`) nhưng `dec17_01` (`→ 2026-10-15`) sụp trượt 4/6 gates (`OOS Rank IC = 0.0336`, `OOS ECE = 0.0826`) — chứng tỏ cấu hình không chặn drift/outlier rất mong manh khi trượt cửa sổ thời gian.
 
 - **[D-04] `complexity_penalty = 0.15` + `refit_on_train_cal = true` gây underfit lớp đuôi & trôi ECE (`dec15_01`):**
   - *Bằng chứng:* Optuna cắt tỉa `32/50` trials và ép `catboost` xuống `n_estimators = 50, depth = 4, l2_leaf_reg = 12.05` → `q_reg(z=2)` tối đa chỉ `0.365` (`Recall` lớp `0`/`4` = `0%`). Đồng thời `T = 0.7085` fit trước refit không còn khớp sau refit (`Cal-B ECE = 0.0156` → `OOS ECE = 0.0550`).
@@ -57,6 +66,10 @@
 
 - **[D-09] `neutral_cross` overfit `Val` có hệ thống & `cost_multiplier >= 3.0` làm nghẹt lệnh khi `n_estimators × lr` quá nhỏ (`dec16_01`):**
   - *Bằng chứng:* `neutral_cross` sụp `Val → OOS` ở 6/7 runs (`4.17 → 0.25`, `3.66 → 0.20`) và là nguyên nhân gây lỗ chiều Long ở `nov29_03`, `dec15_01`, `dec15_02`. Ngược lại ở `dec16_01`, `catboost` (`n_estimators=50, lr=0.0101`) tạo xác suất hiệu chuẩn rất mịn (`OOS ECE=0.030`) nhưng biên độ `edge_bps` thấp nên `cost_multiplier_grid = [3.0, 4.5, 6.0]` làm `cost_aware_deadzone` chỉ còn `9` lệnh OOS (`active_ratio = 1.5%`, `Net Sharpe = 0.41`). Luôn bao gồm mức `1.0–2.0` trong `cost_multiplier_grid` (hoặc đặt sàn `n_estimators >= 80` / dùng `edge_center_window`).
+
+- **[D-10] Xung đột cấu trúc `time_int` (Regime Head) × `ExpectedReturnEdge` session-scaling × `risk_adjusted_ev` (`dec17_03`):**
+  - *Bằng chứng:* `dec17_03` (`dual_gbdt` + `dual_direction_use_f3 = true` + loại 17 cột lịch/drift) đạt chất lượng mô hình & phân loại tốt nhất lịch sử trên cửa sổ `→ 2026-06-26` (**`0/34` drift**, **`30/34` giữ dấu IC**, **`OOS Accuracy = 42.83%`**, **`OOS LogLoss = 1.3118` #1 lịch sử**, **`OOS ICIR = 0.7645`**, **`IC(r21_oo) = +0.0701`**), nhưng **`risk_adjusted_ev` lại sụp `Val +1.39 → OOS -1.90` (`Gross -1.07`)**! Nguyên nhân đo được theo từng giờ: `time_int` (`19.5%` Reg splits) + `session_scaling` phóng đại `|edge|` đầu phiên sáng (`09:00–10:55`, nơi `IC(r5_oo) = -0.0666`) khiến policy dồn `62.5%` thời gian vào lệnh ở giờ sáng (lỗ `-6.26%` gross) và **bóp nghẹt hoàn toàn giờ `14:00` (`active = 0.8%`)** nơi `IC(r5_oo) = +0.1220`! Trên cùng model `dec17_03`, `continuous_vol_target` (`reb=0.5`) đạt **`OOS Gross Sharpe = +1.50 → +2.18`** (`Net +0.30`).
+  - *Hành động tránh lặp:* Bỏ `risk_adjusted_ev` (hoặc không dùng `z_enter/z_exit` quá sát làm `avg_hold ~ 12` nến khi alpha tập trung ở `h = 21`); tránh **double-penalization cuối phiên** (`time_int` trong model + `session_scaling` trong Execution); loại `prev_day_close_vs_ema20_pct` (`18.9%` Dir splits, `OOS IC = -0.0150`) khỏi đầu Direction.
 
 ---
 
@@ -80,10 +93,10 @@ Xếp theo thứ tự ưu tiên (mỗi lần chạy chỉ thay đổi **1 nhóm 
 
 ## 4. Nhắc Nhở Kiểm Soát Đa Kiểm Định (OOS Snooping Guard)
 
-- Tổng số runs đã ghi nhận trong `insights/registry.jsonl`: **`26`** (`dec17_01` vừa bổ sung), phân bổ theo cửa sổ OOS:
+- Tổng số runs đã ghi nhận trong `insights/registry.jsonl`: **`30`** (`dec17_04` vừa bổ sung), phân bổ theo cửa sổ OOS:
   - `2025-12-19 -> 2026-10-15`: **`12` runs** (`nov29_02` → `dec15_02`, `dec17_01`) — đã tiệm cận ngưỡng cảnh báo `15–20` runs!
+  - `2025-09-15 -> 2026-06-26`: **`7` runs** (`dec14_01`, `dec15_01`, `dec16_01`, `dec16_02`, `dec17_02`, `dec17_03`, `dec17_04`).
   - `2025-12-18 -> 2026-10-15`: **`4` runs** (`nov24_05` → `nov27_02`).
   - `2026-02-06/09 -> 2026-10-15`: **`4` runs** (`nov24_01`, `nov27_03`, `nov27_04`, `nov29_01`).
   - `2025-08-14 -> 2026-10-15`: **`3` runs** (`nov24_02` → `nov24_04`).
-  - `2025-09-15 -> 2026-06-26`: **`3` runs** (`dec14_01`, `dec15_01`, `dec16_01`).
 - Khi bất kỳ cửa sổ OOS nào vượt `15–20` runs, cần xác thực lại bằng Walk-Forward OOS đa cửa sổ (`backtest/walkforward.py`) hoặc một khung thời gian OOS mới chưa từng chạm tới.
