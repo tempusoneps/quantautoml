@@ -85,7 +85,7 @@ ignore_other_columns = true
 
 ```toml
 [features]
-mode = "funnel_stat"            # "funnel_stat" (thuần thống kê, mặc định) | "funnel_gbdt" (kèm F4 GBDT Mix)
+mode = "funnel_stat"            # "funnel_stat" (mặc định) | "funnel_gbdt" (kèm F4 GBDT Mix) | "dual_gbdt" (tách nhánh Regime & Direction)
 ic_horizons = { 1 = "fwd_ret_1", 5 = "fwd_ret_5", 10 = "fwd_ret_10", 21 = "fwd_ret_21" }
 target_horizon = 5
 price_col = "Close"
@@ -99,6 +99,9 @@ min_unique_ratio = 0.0
 max_top_freq_ratio = 0.995
 min_cv = 1e-6
 # max_peak_var_ratio = 5.0               # tùy chọn (mặc định None = tắt)
+# max_block_std_ratio = 3.5              # tùy chọn (mặc định None = tắt; chặn drift phương sai giữa các block)
+# winsorize_quantiles = [0.005, 0.995]   # tùy chọn (mặc định None = tắt; xuất node Clip vào preprocessor.onnx)
+# exclude_patterns = []                  # tùy chọn: chuỗi con tên cột loại trừ ngay ở F1
 max_features = 30
 monotonic_tolerance = 0.05
 mi_floor = 0.0
@@ -107,7 +110,7 @@ regime_max_features = 20
 regime_mi_ir_min = 0.5
 # regime_f3_top_k = 60                   # tùy chọn (mặc định None = không giới hạn)
 
-# F4: Mix top-K feature importance từ 3 mô hình GBDT (chạy trước F5 collinearity -> F8 JMI)
+# F4: Mix top-K feature importance từ 3 mô hình GBDT (chạy trước F5 collinearity -> F8 JMI; dùng chung trong dual_gbdt)
 gbdt_mix_models = ["xgboost", "catboost", "lightgbm"]
 gbdt_mix_top_k_per_model = 100
 gbdt_mix_strategy = "union"     # "union" | "rrf" | "vote"
@@ -118,13 +121,20 @@ gbdt_mix_n_estimators = 150
 gbdt_mix_max_depth = 5
 gbdt_mix_device = "cpu"
 gbdt_mix_random_state = 42
+
+# Dual-head GBDT feature selection (áp dụng khi mode = "dual_gbdt")
+dual_regime_max_features = 25
+dual_direction_max_features = 25
+dual_direction_use_f3 = false
+dual_regime_balance_power = 0.5
+dual_direction_tier_power = 1.0
 ```
 
 | Khóa | Mặc định | Ràng buộc | Tầng lọc | Ý nghĩa chi tiết |
 | :--- | :--- | :--- | :--- | :--- |
-| `features.mode` | `"funnel_stat"` | `"funnel_stat"`, `"funnel_gbdt"` | **Funnel** | Chọn phễu lọc 8 tầng: `"funnel_stat"` (thuần thống kê: `F1 -> F2a(Variance) -> F2(Stationarity) -> F3(IC Stability) -> F5(Collinearity) -> F6(Clustering) -> F7(Regime Synergy) -> F8(JMI)`) hoặc `"funnel_gbdt"` (`F1 -> F2(Stationarity) -> F3(IC Stability) -> F4(GBDT Mix) -> F5(Collinearity) -> F6(Clustering) -> F7(Regime Synergy) -> F8(JMI)`). |
-| `features.ic_horizons` | `{}` | Bắt buộc | **F3** | Từ điển ánh xạ kỳ hạn (số nến $h$) sang tên cột lợi suất tương lai. Nếu cột chưa có trong `labels_aux`, `DataIngestion` tự động tính `fwd_ret_h = Close[t+h]/Close[t] - 1` từ cột `price_col`. |
-| `features.target_horizon` | `None` | Thuộc `ic_horizons` | **F3–F5** | Kỳ hạn mục tiêu chính ($h_{\text{target}}$) để chấm điểm IC và ICIR. |
+| `features.mode` | `"funnel_stat"` | `"funnel_stat"`, `"funnel_gbdt"`, `"dual_gbdt"` | **Funnel** | Chọn chế độ phễu lọc: `"funnel_stat"` (8 tầng thuần thống kê), `"funnel_gbdt"` (8 tầng kèm F4 GBDT Mix), hoặc `"dual_gbdt"` (`F1 -> F2 -> f3_dual_gbdt`: tách song song nhánh Regime & Direction bằng GBDT Mix + RRF-dCor, xuất hợp có thứ tự kèm `regime_feature_indices_` / `direction_feature_indices_`). |
+| `features.ic_horizons` | `{}` | Bắt buộc (trừ `dual_gbdt` khi `dual_direction_use_f3 = false`) | **F3** | Từ điển ánh xạ kỳ hạn (số nến $h$) sang tên cột lợi suất tương lai. Nếu cột chưa có trong `labels_aux`, `DataIngestion` tự động tính `fwd_ret_h = Close[t+h]/Close[t] - 1` từ cột `price_col`. |
+| `features.target_horizon` | `None` | Thuộc `ic_horizons` (nếu có) | **F3–F5** | Kỳ hạn mục tiêu chính ($h_{\text{target}}$) để chấm điểm IC và ICIR. |
 | `features.price_col` | `"Close"` | Tên cột trong `X` | Ingestion | Tên cột giá đóng cửa trong file features dùng để tự suy `fwd_ret_*`. |
 | `features.max_nan_ratio` | `0.60` | `(0.0, 1.0]` | **F1 (Triage)** | Loại bỏ ngay các cột có tỷ lệ giá trị thiếu (`NaN`/`Inf`) vượt quá 60% trên tập Train. |
 | `features.min_unique_ratio` | `0.0` | `[0.0, 1.0]` | **F2a (Variance)** | Tỷ lệ giá trị duy nhất tối thiểu $n_{\text{unique}} / N_{\text{train}}$ (tùy chọn opt-in; mặc định `0.0` để tránh loại nhầm biến rời rạc/chu kỳ khi $N$ lớn). |
@@ -152,7 +162,12 @@ gbdt_mix_random_state = 42
 | `features.gbdt_mix_n_estimators` | `150` | `>= 10` | **F4 (GBDT Mix)** | Số cây của mỗi mô hình GBDT nhẹ trong bước chọn feature. |
 | `features.gbdt_mix_max_depth` | `5` | `[2, 12]` | **F4 (GBDT Mix)** | Độ sâu tối đa của cây GBDT trong bước chọn feature. |
 | `features.gbdt_mix_device` | `"cpu"` | `"auto"` \| `"cpu"` \| `"cuda"` | **F4 (GBDT Mix)** | Thiết bị chạy 3 GBDT (mặc định `"cpu"` để đảm bảo tái lập 100%). |
-| `features.gbdt_mix_random_state` | `42` | int | **F4 (GBDT Mix)** | Seed ngẫu nhiên cho bước chọn feature `f4_gbdt_mix`. |
+| `features.gbdt_mix_random_state` | `42` | int | **F4 (GBDT Mix)** | Seed ngẫu nhiên cho bước chọn feature `f4_gbdt_mix` và `f3_dual_gbdt`. |
+| `features.dual_regime_max_features` | `25` | `>= 1` | **dual_gbdt (Regime)** | Số đặc trưng tối đa giữ lại cho nhánh Regime ($z = \|y - m\|$) sau GBDT Mix + Greedy RRF-dCor. |
+| `features.dual_direction_max_features` | `25` | `>= 1` | **dual_gbdt (Direction)** | Số đặc trưng tối đa giữ lại cho nhánh Direction ($d = \mathbb{I}(y > m)$ trên $\{z \ge 1\}$) sau GBDT Mix + Greedy RRF-dCor. |
+| `features.dual_direction_use_f3` | `false` | `bool` | **dual_gbdt (Direction)** | Khi `true`, chạy thêm `ICStabilityFilter` trước bước GBDT Mix trên nhánh Direction (khi đó bắt buộc khai báo `ic_horizons` và `target_horizon`). |
+| `features.dual_regime_balance_power` | `0.5` | `[0.0, 1.0]` | **dual_gbdt (Regime)** | Số mũ cân bằng tần suất lớp $w_z \propto \pi_z^{-\alpha}$ khi chấm gain importance GBDT cho nhánh Regime. |
+| `features.dual_direction_tier_power` | `1.0` | `[0.0, 2.0]` | **dual_gbdt (Direction)** | Số mũ trọng số theo độ lớn biên $w_{\text{dir}} \propto z^{\gamma}$ trên $\{z \ge 1\}$ khi chấm gain importance GBDT cho nhánh Direction. |
 
 ---
 
@@ -171,23 +186,39 @@ complexity_penalty       = 0.25
 random_state             = 42
 device                   = "auto"        # "auto" (GPU cho XGBoost/CatBoost nếu có CUDA), "cpu", hoặc "cuda"
 refit_on_train_cal       = false         # true: refit model cuối trên Train+Cal-A+Cal-B sau khi khóa trọng số & T
-enabled_models           = ["lightgbm", "xgboost", "catboost"]
+enabled_models            = ["lightgbm", "xgboost", "catboost"]
+multiclass_mode           = "factorized"  # "factorized" (Regime x Direction) hoặc "flat"
+regime_balance_power      = 0.5
+direction_tier_power      = 1.0
+tuning_objective          = "ic_sharpe"   # "ic_sharpe" (mặc định) | "dual_head" (2 Optuna study tách riêng Regime & Direction)
+regime_tuning_trials      = 40
+regime_complexity_penalty = 0.02
+direction_logloss_weight  = 0.25
+tournament_logloss_weight = 0.25
 ```
 
 | Khóa | Mặc định | Ràng buộc | Mô tả chi tiết |
 | :--- | :--- | :--- | :--- |
 | `models.tournament_trials` | `30` | `>= 1` | Ngân sách số lượt thử `RandomSampler` đồng nhất cấp cho **mỗi** họ mô hình ở vòng đấu loại. |
-| `models.tuning_trials` | `50` | `>= 1` | Số lượt tối ưu hóa siêu tham số sâu bằng `TPESampler(multivariate=True)` + `HyperbandPruner` cho các mô hình được chọn. |
+| `models.tuning_trials` | `50` | `>= 1` | Số lượt tối ưu hóa siêu tham số sâu bằng `TPESampler(multivariate=True)` + `HyperbandPruner` cho các mô hình được chọn (hoặc cho nhánh Direction khi `tuning_objective = "dual_head"`). |
 | `models.n_wf_folds` | `5` | `>= 2` | Số fold Expanding Window Walk-Forward trên tập Train (mỗi fold đều áp dụng embargo `horizon_h` nến). |
 | `models.diversity_threshold` | `0.88` | `(0.0, 1.0]` | Ngưỡng tương quan dự đoán tối đa cho phép giữa các mô hình trong Ensemble. Nếu $\max \text{corr} \ge 0.88$ $\to$ tự động fallback về Single Best Model. |
 | `models.marginal_gain_threshold` | `0.015` | `>= 0.0` | Mức cải thiện Rank IC tối thiểu ($+1.5\%$) của tổ hợp so với mô hình đơn tốt nhất để chấp nhận Ensemble. |
 | `models.wf_consistency_threshold` | `0.60` | `(0.0, 1.0]` | Tỷ lệ số fold Walk-Forward tối thiểu ($\ge 60\%$, tức $\ge 3/5$ folds) mà tổ hợp phải thắng mô hình đơn tốt nhất. |
-| `models.complexity_penalty` | `0.25` | `>= 0.0` | Hệ số phạt độ phức tạp cây trong hàm mục tiêu Optuna: $\text{Score} = \text{IC Sharpe}_{\text{WF}} - 0.25 \times \text{Complexity}$. |
+| `models.complexity_penalty` | `0.25` | `>= 0.0` | Hệ số phạt độ phức tạp cây trong hàm mục tiêu Optuna: $\text{Score} = \text{IC Sharpe}_{\text{WF}} - \lambda \times \text{Complexity}$ (áp dụng cho nhánh Direction khi `tuning_objective = "dual_head"`). |
 | `models.ic_window` | `None` | `>= 20` hoặc `None` | Cửa sổ rolling IC không chồng lấn trong từng fold Walk-Forward (`fold_subwindow_ics`). Khi `None`, tự động thích ứng theo cỡ fold `max(20, min(500, n // 4))`; khi chỉ định tường minh, clamp theo `n // 4` trên fold nhỏ. |
 | `models.random_state` | `42` | `int` | Hạt giống ngẫu nhiên đảm bảo tính tái lập 100%. |
 | `models.device` | `"auto"` | `"auto"` \| `"cpu"` \| `"cuda"` | Thiết bị huấn luyện GBDT: `"auto"` tự động bật GPU CUDA cho XGBoost & CatBoost nếu có GPU NVIDIA (giữ LightGBM trên CPU); `"cpu"` ép chạy 100% CPU. |
 | `models.refit_on_train_cal` | `false` | `bool` | Tùy chọn opt-in (`STATIC_5WAY`): sau khi khóa siêu tham số, trọng số SLSQP và Temperature $T$, refit lại bản sao model cuối trên `Train + Cal-A + Cal-B` (giữ nguyên `FeatureFunnel` trên `Train`, tuyệt đối không chạm `Val`/`OOS`). |
 | `models.enabled_models` | `["lightgbm", "xgboost", "catboost"]` | Tập con hợp lệ | Danh sách các họ mô hình GBDT tham gia đấu loại. |
+| `models.multiclass_mode` | `"factorized"` | `"factorized"` \| `"flat"` | Kiến trúc phân loại đa lớp: `"factorized"` tách 2 đầu Regime + Direction (`FactorizedGBDCandidate`), `"flat"` huấn luyện 1 mô hình đa lớp phẳng. |
+| `models.regime_balance_power` | `0.5` | `[0.0, 1.0]` | Số mũ cân bằng tần suất $w_z \propto \pi_z^{-\alpha}$ cho đầu Regime (khi suy luận tự động Bayes-invert về $q_{\text{obs}}$). |
+| `models.direction_tier_power` | `1.0` | `[0.0, 2.0]` | Số mũ trọng số cường độ $w_{\text{dir}} \propto z^{\gamma}$ trên $\{z \ge 1\}$ cho đầu Direction. |
+| `models.tuning_objective` | `"ic_sharpe"` | `"ic_sharpe"` \| `"dual_head"` | Chế độ hàm mục tiêu Optuna: `"ic_sharpe"` (1 study chung) hoặc `"dual_head"` (tách 2 study độc lập: Study 1 Regime tối ưu $-\text{LogLoss}(q_{\text{obs}}, z)$, Study 2 Direction tối ưu $\text{IC Sharpe} - \alpha_{\text{dir}}(\text{LL}_{\text{dir}} - \ln 2)$). |
+| `models.regime_tuning_trials` | `40` | `>= 1` | Số lượng trial Optuna TPE dành cho **Study 1 (Regime Head)** khi `tuning_objective = "dual_head"`. |
+| `models.regime_complexity_penalty` | `0.02` | `>= 0.0` | Hệ số phạt độ phức tạp cho đầu Regime khi `tuning_objective = "dual_head"` (nhẹ hơn `complexity_penalty` để tránh underfit lớp biên). |
+| `models.direction_logloss_weight` | `0.25` | `>= 0.0` | Trọng số phạt vượt chuẩn Binary LogLoss $\alpha_{\text{dir}}$ trong **Study 2 (Direction Head)** khi `tuning_objective = "dual_head"`. |
+| `models.tournament_logloss_weight` | `0.25` | `>= 0.0` | Trọng số phạt vượt chuẩn Multiclass LogLoss $(\text{mean\_logloss} - \ln C)$ trong `ModelTournament` khi `tuning_objective = "dual_head"`. |
 
 ---
 

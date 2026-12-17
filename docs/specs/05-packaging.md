@@ -229,3 +229,19 @@ Triển khai tại [`src/quantautoml/packaging/templates/predictor_template.py`]
 - **Đóng gói Multi-Head Factorized (`bundle.py`):** Khi mô hình là `FactorizedGBDCandidate`, `ONNXBundleExporter` xuất cặp đồ thị `model_{i}_dir.onnx` và `model_{i}_regime.onnx`, lưu metadata ánh xạ đầu ra vào `ensemble_meta.json`, và kiểm định sai số số học `max_abs_diff < 1e-4` trên toàn bộ đường suy luận hợp nhất.
 - **Hàm `predict_class()` trong `predictor_template.py`:** Bổ sung `Predictor.predict_class(X) -> np.ndarray[int32]` áp dụng `class_multipliers` (nếu có) thuần `numpy + onnxruntime` (đảm bảo RULE-2).
 - **Kiểm thử bổ sung:** [`tests/unit/test_factorized_packaging.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_factorized_packaging.py).
+
+---
+
+## 9. Bổ sung v1.4 (Per-Head ONNX Column Routing cho `dual_gbdt`)
+
+- **Một `preprocessor.onnx` dùng chung + định tuyến lát cắt theo từng đầu (`bundle.py`):**
+  - `preprocessor.onnx` giữ nguyên 1 tệp duy nhất (xuất `N_union` cột sau tiền xử lý và node `Clip` nếu có `winsorize_quantiles`).
+  - Với mỗi `FactorizedGBDCandidate`, `ONNXBundleExporter` đọc `regime_feature_idx_` và `direction_feature_idx_`, xuất `model_{k}_regime.onnx` với đúng `n_reg = len(reg_idx)` đầu vào (hoặc `n_model_feats` nếu `None`) và `model_{k}_dir.onnx` với đúng `n_dir = len(dir_idx)` đầu vào (hoặc `n_model_feats` nếu `None`).
+  - Mỗi mục trong `ensemble_meta.json["factorized_models"]` bổ sung thêm 2 khóa:
+    - `"regime_feature_indices": list[int] | None`
+    - `"direction_feature_indices": list[int] | None`
+  - Cổng kiểm định độ chính xác `validate_numerical_precision(reference, got, tol=precision_tol)` chạy trên toàn chuỗi `X_val_raw -> preprocessor.onnx -> slice -> model_k_{regime,dir}.onnx` đảm bảo $\max |\hat{y}_{\text{py}} - \hat{y}_{\text{onnx}}| < 10^{-4}$.
+- **Suy luận độc lập thuần NumPy + ONNX Runtime (`predictor_template.py`, RULE-2):**
+  - `Predictor.__init__` đọc `entry.get("regime_feature_indices")` và `entry.get("direction_feature_indices")` sang `np.ndarray[intp]` hoặc `None` (tương thích ngược 100% với bundle cũ không có 2 khóa này).
+  - Trong `_run_factorized_model`, đầu Regime nhận `xp_reg = np.ascontiguousarray(xp[:, reg_idx])` và đầu Direction nhận `xp_dir = np.ascontiguousarray(xp[:, dir_idx])` (hoặc toàn bộ `xp` khi `None`), không thêm bất kỳ dependency ngoài nào.
+- **Kiểm thử hợp đồng:** `tests/unit/test_dual_head_contracts.py`.
