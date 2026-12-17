@@ -369,6 +369,7 @@ class ExecutionConfig(_Strict):
     ev_z_enter_grid: list[float] = Field(default_factory=lambda: [0.03, 0.06, 0.10, 0.15])
     ev_z_exit_grid: list[float] = Field(default_factory=lambda: [0.0, 0.02, 0.05])
     session_bar_minutes: int = Field(default=5, ge=1)
+    session_scaling: bool = True
     rank_window: int = Field(default=500, ge=20)
     vol_target_annual: float | None = Field(default=0.15, gt=0.0)
     vol_lookback: int = Field(default=42, ge=5)

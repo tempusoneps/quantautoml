@@ -25,6 +25,7 @@ class OrderEngine:
             self._vars = np.ones(len(self._means), dtype=np.float64)
         self._edge_horizon: int = max(int(cfg.get("edge_horizon", 21)), 1)
         self._bar_minutes: int = max(int(cfg.get("session_bar_minutes", 5)), 1)
+        self._session_scaling: bool = bool(cfg.get("session_scaling", True))
         self._edge_center_window: int = max(int(cfg.get("edge_center_window", 0)), 0)
         self._params: dict[str, object] = dict(cfg["policy_params"])
         self._delta: float = float(cfg["rebalance_delta"])
@@ -66,7 +67,7 @@ class OrderEngine:
         return float(np.clip(1.0 - ent / np.log(float(c)), 0.0, 1.0))
 
     def _tau_rem(self, minute_of_day: int | None) -> float:
-        if self._flat_minutes is None or minute_of_day is None:
+        if not self._session_scaling or self._flat_minutes is None or minute_of_day is None:
             return 1.0
         b_rem = max(0.0, float(self._flat_minutes - minute_of_day) / float(self._bar_minutes))
         return min(1.0, b_rem / float(self._edge_horizon))

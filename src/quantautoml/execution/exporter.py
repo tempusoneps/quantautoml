@@ -77,6 +77,7 @@ def build_engine_from_artifact(artifact: PolicyArtifact) -> ComposedOrderEngine:
         risk_overlays=overlays,
         session_flat_time=artifact.session_flat_time,
         session_bar_minutes=artifact.session_bar_minutes,
+        session_scaling=artifact.session_scaling,
         edge_center_window=artifact.edge_center_window,
     )
 

@@ -301,6 +301,7 @@ class PolicySelector:
             execution_price=self.cfg.execution_price,
             session_flat_time=self.session_flat_time,
             session_bar_minutes=self.cfg.session_bar_minutes,
+            session_scaling=self.cfg.session_scaling,
             edge_center_window=self.cfg.edge_center_window,
             fitted_on_segments=[name for name, _, _ in cal_contexts],
             selected_on_segment=val_name,
@@ -381,6 +382,7 @@ class PolicySelector:
             risk_overlays=overlays,
             session_flat_time=self.session_flat_time,
             session_bar_minutes=self.cfg.session_bar_minutes,
+            session_scaling=self.cfg.session_scaling,
             edge_center_window=self.cfg.edge_center_window,
         )
 
