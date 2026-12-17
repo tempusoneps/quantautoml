@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from functools import lru_cache
 import shutil
 import subprocess
@@ -365,6 +366,10 @@ def create_candidate(
     multiclass_mode: Literal["flat", "factorized"] = "flat",
     regime_balance_power: float = 0.5,
     direction_tier_power: float = 1.0,
+    regime_params: dict[str, Any] | None = None,
+    direction_params: dict[str, Any] | None = None,
+    regime_feature_idx: Sequence[int] | None = None,
+    direction_feature_idx: Sequence[int] | None = None,
 ) -> BaseGBDCandidate:
     """Factory creating a unified GBDT candidate wrapper."""
     cls = _CANDIDATE_REGISTRY.get(name)
@@ -386,5 +391,9 @@ def create_candidate(
             device=device,
             regime_balance_power=regime_balance_power,
             direction_tier_power=direction_tier_power,
+            regime_params=regime_params,
+            direction_params=direction_params,
+            regime_feature_idx=regime_feature_idx,
+            direction_feature_idx=direction_feature_idx,
         )
     return cls(task_type=task_type, params=params, random_state=random_state, device=device)
