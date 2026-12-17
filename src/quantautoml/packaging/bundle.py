@@ -122,10 +122,14 @@ class ONNXBundleExporter:
                     raise PackagingError(
                         f"Factorized candidate {k} ('{cand.model_name}') is missing fitted heads"
                     )
+                reg_idx = getattr(fm, "regime_feature_idx_", None)
+                dir_idx = getattr(fm, "direction_feature_idx_", None)
+                n_reg = len(reg_idx) if reg_idx is not None else n_model_feats
+                n_dir = len(dir_idx) if dir_idx is not None else n_model_feats
                 reg_name = f"model_{k}_regime.onnx"
                 dir_name = f"model_{k}_dir.onnx"
-                export_candidate_onnx(reg_head, n_model_feats, put(reg_name))
-                export_candidate_onnx(dir_head, n_model_feats, put(dir_name))
+                export_candidate_onnx(reg_head, n_reg, put(reg_name))
+                export_candidate_onnx(dir_head, n_dir, put(dir_name))
                 factorized_descriptors.append(
                     {
                         "regime": reg_name,
@@ -134,6 +138,12 @@ class ONNXBundleExporter:
                             float(x) for x in getattr(fm, "inv_regime_weights_", [])
                         ],
                         "regime_states": [int(s) for s in getattr(fm, "regime_states_", [])],
+                        "regime_feature_indices": (
+                            None if reg_idx is None else [int(i) for i in reg_idx]
+                        ),
+                        "direction_feature_indices": (
+                            None if dir_idx is None else [int(i) for i in dir_idx]
+                        ),
                     }
                 )
         else:

@@ -72,6 +72,20 @@ def _short_date(ts: str | None) -> str:
     return str(ts).replace("T", " ")[:16]
 
 
+def _format_best_params(bp: dict[str, Any]) -> str:
+    """Format flat or dual-head nested Optuna ``best_params`` for Markdown table cells."""
+
+    def _fmt_flat(d_params: dict[str, Any]) -> str:
+        return ", ".join(
+            f"{pk}={pv:.4g}" if isinstance(pv, float) else f"{pk}={pv}"
+            for pk, pv in d_params.items()
+        )
+
+    if isinstance(bp.get("regime"), dict) and isinstance(bp.get("direction"), dict):
+        return f"Reg({_fmt_flat(bp['regime'])}) \\| Dir({_fmt_flat(bp['direction'])})"
+    return _fmt_flat(bp)
+
+
 def _parse_trades_csv(path: Path) -> dict[str, Any] | None:
     if not path.is_file():
         return None
@@ -241,11 +255,26 @@ def _extract_onnx_split_shares(bundle_dir: Path, n_features: int) -> dict[str, A
     reg_counts = np.zeros(n_features, dtype=np.int64)
     has_factorized = any("_dir.onnx" in p.name or "_regime.onnx" in p.name for p in model_files)
 
+    meta = _load_json(bundle_dir / "ensemble_meta.json") or {}
+    file_to_idx: dict[str, list[int]] = {}
+    for entry in meta.get("factorized_models") or []:
+        if not isinstance(entry, dict):
+            continue
+        reg_file = entry.get("regime")
+        reg_idx = entry.get("regime_feature_indices")
+        if isinstance(reg_file, str) and isinstance(reg_idx, list):
+            file_to_idx[reg_file] = [int(i) for i in reg_idx]
+        dir_file = entry.get("direction")
+        dir_idx = entry.get("direction_feature_indices")
+        if isinstance(dir_file, str) and isinstance(dir_idx, list):
+            file_to_idx[dir_file] = [int(i) for i in dir_idx]
+
     for mp in model_files:
         try:
             model = onnx.load(str(mp))
         except Exception:
             continue
+        idx_map = file_to_idx.get(mp.name)
         c = np.zeros(n_features, dtype=np.int64)
         for node in model.graph.node:
             if "TreeEnsemble" not in node.op_type:
@@ -257,8 +286,16 @@ def _extract_onnx_split_shares(bundle_dir: Path, n_features: int) -> dict[str, A
             modes = attrs["nodes_modes"].strings
             for fid, mode in zip(fids, modes):
                 m_str = mode.decode("utf-8", errors="ignore") if isinstance(mode, bytes) else str(mode)
-                if m_str != "LEAF" and 0 <= fid < n_features:
-                    c[fid] += 1
+                if m_str != "LEAF":
+                    if idx_map is not None:
+                        if 0 <= fid < len(idx_map):
+                            mapped_fid = idx_map[fid]
+                        else:
+                            continue
+                    else:
+                        mapped_fid = fid
+                    if 0 <= mapped_fid < n_features:
+                        c[mapped_fid] += 1
         total_counts += c
         if "_dir.onnx" in mp.name:
             dir_counts += c
@@ -785,9 +822,7 @@ def render_single_report(d: dict[str, Any], out_file: Path) -> str:
             s = summaries.get(mname) or {}
             trials_str = f"{s.get('n_trials', '—')} ({s.get('n_pruned', '—')})"
             bp = cand.get("best_params") or {}
-            bp_str = ", ".join(
-                f"{pk}={pv:.4g}" if isinstance(pv, float) else f"{pk}={pv}" for pk, pv in bp.items()
-            )
+            bp_str = _format_best_params(bp)
             lines.append(
                 f"| `{mname}` | {_fmt(cand.get('best_score'))} | {_fmt(cand.get('best_ic_sharpe'))} | "
                 f"{_fmt(cand.get('complexity_score'))} | {trials_str} | `{bp_str}` |"
