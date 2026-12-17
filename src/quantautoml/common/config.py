@@ -91,7 +91,7 @@ _ALLOWED_MODELS = {"lightgbm", "xgboost", "catboost"}
 
 
 class FeaturesConfig(_Strict):
-    mode: Literal["funnel_stat", "funnel_gbdt"] = "funnel_stat"
+    mode: Literal["funnel_stat", "funnel_gbdt", "dual_gbdt"] = "funnel_stat"
     ic_horizons: dict[int, str] = Field(default_factory=dict)
     target_horizon: int | None = None
     # Ingestion derives any ic_horizons column missing from the labels file as
@@ -133,6 +133,12 @@ class FeaturesConfig(_Strict):
     gbdt_mix_max_depth: int = Field(default=5, ge=2, le=12)
     gbdt_mix_device: Literal["auto", "cpu", "cuda"] = "cpu"
     gbdt_mix_random_state: int = Field(default=42)
+    # Dual-head GBDT feature selection (mode == "dual_gbdt")
+    dual_regime_max_features: int = Field(default=25, ge=1)
+    dual_direction_max_features: int = Field(default=25, ge=1)
+    dual_direction_use_f3: bool = False
+    dual_regime_balance_power: float = Field(default=0.5, ge=0.0, le=1.0)
+    dual_direction_tier_power: float = Field(default=1.0, ge=0.0, le=2.0)
 
     @field_validator("winsorize_quantiles")
     @classmethod
@@ -161,14 +167,18 @@ class FeaturesConfig(_Strict):
 
     @model_validator(mode="after")
     def _validate_mode_requirements(self) -> Self:
-        if not self.ic_horizons or self.target_horizon is None:
-            raise ValueError(
-                f"features.ic_horizons and features.target_horizon are required for {self.mode}"
-            )
-        if self.target_horizon not in self.ic_horizons:
+        needs_ic = self.mode != "dual_gbdt" or self.dual_direction_use_f3
+        if needs_ic:
+            if not self.ic_horizons or self.target_horizon is None:
+                raise ValueError(
+                    f"features.ic_horizons and features.target_horizon are required for {self.mode}"
+                )
+            if self.target_horizon not in self.ic_horizons:
+                raise ValueError("features.target_horizon must be a key of features.ic_horizons")
+        elif self.target_horizon is not None and self.ic_horizons and self.target_horizon not in self.ic_horizons:
             raise ValueError("features.target_horizon must be a key of features.ic_horizons")
         if (
-            self.mode == "funnel_gbdt"
+            self.mode in ("funnel_gbdt", "dual_gbdt")
             and self.gbdt_mix_strategy == "vote"
             and self.gbdt_mix_min_votes > len(self.gbdt_mix_models)
         ):
@@ -195,6 +205,11 @@ class ModelsConfig(_Strict):
     multiclass_mode: Literal["flat", "factorized"] = "factorized"
     regime_balance_power: float = Field(default=0.5, ge=0.0, le=1.0)
     direction_tier_power: float = Field(default=1.0, ge=0.0, le=2.0)
+    tuning_objective: Literal["ic_sharpe", "dual_head"] = "ic_sharpe"
+    regime_tuning_trials: int = Field(default=40, ge=1)
+    regime_complexity_penalty: float = Field(default=0.02, ge=0.0)
+    direction_logloss_weight: float = Field(default=0.25, ge=0.0)
+    tournament_logloss_weight: float = Field(default=0.25, ge=0.0)
 
     @field_validator("enabled_models")
     @classmethod
