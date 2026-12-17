@@ -242,7 +242,7 @@ min_cv = 1e-6
 # max_peak_var_ratio = 5.0               # tùy chọn (mặc định None = tắt)
 # max_block_std_ratio = 3.5              # tùy chọn (mặc định None = tắt; chặn drift phương sai giữa các block)
 # winsorize_quantiles = [0.005, 0.995]   # tùy chọn (mặc định None = tắt; xuất node Clip vào preprocessor.onnx)
-# exclude_patterns = []                  # tùy chọn: chuỗi con tên cột loại trừ ngay ở F1
+# exclude_patterns = []                  # tùy chọn: glob pattern tên cột (fnmatch) loại trừ ngay ở F1
 max_features = 30
 monotonic_tolerance = 0.05
 mi_floor = 0.0

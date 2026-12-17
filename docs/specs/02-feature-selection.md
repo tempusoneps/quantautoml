@@ -258,7 +258,7 @@ Khi `cfg.features is not None`, Giai đoạn 2 ghi các tệp sau dưới `runs/
 
 ## 9. Bổ sung v1.4 (Chế độ `features.mode = "dual_gbdt"` — Tách nhánh Regime & Direction)
 
-- **Module mới ([`src/quantautoml/features/funnel_8/dual_gbdt.py`](file:///home/v002353/Desktop/SN/04. TPO/quantautoml/src/quantautoml/features/funnel_8/dual_gbdt.py)):** Triển khai `DualHeadGBDTFilter` (`stage = "f3_dual_gbdt"`), được đăng ký trong `FUNNEL_STAGE_FACTORIES["dual_gbdt"] = (NaNInfTriage, StationarityFilter, DualHeadGBDTFilter)`.
+- **Module mới ([`src/quantautoml/features/funnel_8/dual_gbdt.py`](../../src/quantautoml/features/funnel_8/dual_gbdt.py)):** Triển khai `DualHeadGBDTFilter` (`stage = "f3_dual_gbdt"`), được đăng ký trong `FUNNEL_STAGE_FACTORIES["dual_gbdt"] = (NaNInfTriage, StationarityFilter, DualHeadGBDTFilter)`.
 - **Thân tiền xử lý dùng chung (Train-only, RULE-1):** `F1 NaNInfTriage` (`exclude_patterns`, `max_nan_ratio`, `winsorize_quantiles` xuất node `Clip` vào `preprocessor.onnx`) $\to$ `F2 StationarityFilter` (`max_lag1_autocorr`, `max_temporal_drift`, `max_block_std_ratio`).
 - **Tách nhánh song song cho bài toán đa lớp đối xứng lẻ ($C \ge 3$ lẻ, `mid = (C - 1) // 2`):**
   1. **Nhánh Regime (`z = |y_enc - mid|`):** Không áp dụng cổng F3 Rank IC tuyến tính (giữ lại các đặc trưng thời gian trong phiên & độ rộng biến động); dùng trọng số mẫu power-balanced $w_z \propto \pi_z^{-\text{dual\_regime\_balance\_power}}$, chạy 3-model GBDT Mix (`_fit_model_importances`) $\to$ khử đa cộng tuyến tham lam `fast_dcor` theo thứ tự RRF gain giảm dần (ngưỡng `dcor_threshold`) $\to$ cắt tối đa `dual_regime_max_features` (mặc định `25`).

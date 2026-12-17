@@ -31,7 +31,9 @@ from quantautoml.common.types import (
     TaskType,
 )
 from quantautoml.ensemble import CalibrationResult, EnsembleWeightsResult
+from quantautoml.features.base import FitContext
 from quantautoml.features.funnel import FeatureFunnel
+from quantautoml.features.funnel_8.dual_gbdt import DualHeadGBDTFilter
 from quantautoml.models.candidates import create_candidate
 from quantautoml.models.tournament import ModelTournament
 from quantautoml.models.tuner import DeepOptunaTuner, TunedCandidate
@@ -189,6 +191,78 @@ def test_feature_funnel_dual_gbdt_contract() -> None:
     val_out = funnel.transform(split.val)
     assert val_out.X.shape == (len(split.val.X), n_union)
     assert val_out.X.dtype == np.float32
+
+
+def test_feature_funnel_dual_gbdt_masks_unlabeled_rows() -> None:
+    split, ds = _tiny_multiclass_split()
+    assert split.train.y is not None
+    y_train_masked = split.train.y.copy()
+    y_train_masked[[0, 5, 10, 15, 20]] = -1
+    y_all_masked = ds.y.copy() if ds.y is not None else None
+    if y_all_masked is not None:
+        y_all_masked[[0, 5, 10, 15, 20]] = -1
+
+    masked_split = SplitResult(
+        mode=split.mode,
+        train=Segment(
+            X=split.train.X,
+            y=y_train_masked,
+            labels_aux=split.train.labels_aux,
+            timestamps=split.train.timestamps,
+            index=split.train.index,
+        ),
+        val=split.val,
+        oos=split.oos,
+        cal_a=split.cal_a,
+        cal_b=split.cal_b,
+        oof_folds=split.oof_folds,
+        report=split.report,
+    )
+    masked_ds = Dataset(
+        X=ds.X,
+        y=y_all_masked,
+        labels_aux=ds.labels_aux,
+        timestamps=ds.timestamps,
+        feature_names=ds.feature_names,
+        selected_label=ds.selected_label,
+        task_type=ds.task_type,
+        classes_=ds.classes_,
+        report=ds.report,
+    )
+    cfg = FeaturesConfig(
+        mode="dual_gbdt",
+        max_temporal_drift=5.0,
+        dcor_threshold=0.95,
+        dual_regime_max_features=3,
+        dual_direction_max_features=3,
+        gbdt_mix_models=["lightgbm"],
+        gbdt_mix_n_estimators=10,
+        gbdt_mix_max_depth=3,
+        gbdt_mix_top_k_per_model=4,
+    )
+    funnel = FeatureFunnel(cfg).fit(masked_split, masked_ds)
+    assert funnel.is_fitted_
+    assert funnel.regime_feature_indices_ is not None
+    assert funnel.direction_feature_indices_ is not None
+    n_union = len(funnel.selected_features_)
+    assert 1 <= len(funnel.regime_feature_indices_) <= 3
+    assert 1 <= len(funnel.direction_feature_indices_) <= 3
+    assert all(0 <= i < n_union for i in funnel.regime_feature_indices_)
+    assert all(0 <= i < n_union for i in funnel.direction_feature_indices_)
+    val_out = funnel.transform(masked_split.val)
+    assert val_out.X.shape == (len(masked_split.val.X), n_union)
+    assert val_out.X.dtype == np.float32
+
+    # All-unlabeled rows must raise InvalidDataError
+    ctx = FitContext(
+        feature_names=ds.feature_names,
+        labels_aux={},
+        task_type=TaskType.MULTICLASS_CLASSIFICATION,
+    )
+    with pytest.raises(InvalidDataError):
+        DualHeadGBDTFilter(cfg).fit(
+            split.train.X[:10], np.full(10, -1, dtype=np.int32), ctx
+        )
 
 
 def test_feature_funnel_dual_gbdt_binary_fallback_contract() -> None:
