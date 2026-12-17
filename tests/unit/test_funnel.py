@@ -108,9 +108,10 @@ def test_reports_cover_seven_stages_in_order(fitted) -> None:
 
 
 def test_funnel_stage_factories_expose_stat_and_gbdt_modes() -> None:
-    assert set(FUNNEL_STAGE_FACTORIES) == {"funnel_stat", "funnel_gbdt"}
+    assert set(FUNNEL_STAGE_FACTORIES) == {"funnel_stat", "funnel_gbdt", "dual_gbdt"}
     assert len(FUNNEL_STAGE_FACTORIES["funnel_stat"]) == 8
     assert len(FUNNEL_STAGE_FACTORIES["funnel_gbdt"]) == 8
+    assert len(FUNNEL_STAGE_FACTORIES["dual_gbdt"]) == 3
 
 
 def test_report_counts_chain_including_f1_indicators(fitted) -> None:

@@ -2,10 +2,32 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
+import numpy as np
 import pytest
 from pydantic import ValidationError
 
-from quantautoml.common.config import FeaturesConfig, ModelsConfig
+from quantautoml.common.config import (
+    DataConfig,
+    FeaturesConfig,
+    ModelsConfig,
+    PipelineConfig,
+    SplitConfig,
+)
+from quantautoml.common.types import (
+    Dataset,
+    IngestionReport,
+    Segment,
+    SplitMode,
+    SplitReport,
+    SplitResult,
+    TaskType,
+)
+from quantautoml.features.funnel import FeatureFunnel
+from quantautoml.stages.context import RunContext
+from quantautoml.stages.features import run_features_stage
 
 
 def test_dual_gbdt_features_config_defaults_and_validation() -> None:
@@ -48,3 +70,167 @@ def test_dual_head_models_config_defaults_and_validation() -> None:
 
     with pytest.raises(ValidationError):
         ModelsConfig(tuning_objective="invalid_obj")  # type: ignore[arg-type]
+
+
+def _tiny_split(
+    n: int = 80,
+    p: int = 6,
+    *,
+    multiclass: bool = True,
+) -> tuple[SplitResult, Dataset]:
+    rng = np.random.default_rng(42)
+    X = rng.normal(size=(n, p)).astype(np.float32)
+    if multiclass:
+        y = np.tile(np.array([-2, -1, 0, 1, 2], dtype=np.int32), n // 5 + 1)[:n]
+        task_type = TaskType.MULTICLASS_CLASSIFICATION
+        classes = np.array([-2, -1, 0, 1, 2], dtype=np.int32)
+    else:
+        y = np.tile(np.array([0, 1], dtype=np.int32), n // 2 + 1)[:n]
+        task_type = TaskType.BINARY_CLASSIFICATION
+        classes = np.array([0, 1], dtype=np.int32)
+    ts = np.datetime64("2020-01-01T00:00:00", "us") + np.arange(n).astype("timedelta64[m]")
+    idx = np.arange(n, dtype=np.int64)
+    train_seg = Segment(X=X[:60], y=y[:60], labels_aux={}, timestamps=ts[:60], index=idx[:60])
+    val_seg = Segment(X=X[60:70], y=y[60:70], labels_aux={}, timestamps=ts[60:70], index=idx[60:70])
+    oos_seg = Segment(X=X[70:], y=y[70:], labels_aux={}, timestamps=ts[70:], index=idx[70:])
+    split = SplitResult(
+        mode=SplitMode.STATIC_5WAY,
+        train=train_seg,
+        val=val_seg,
+        oos=oos_seg,
+        cal_a=None,
+        cal_b=None,
+        oof_folds=None,
+        report=SplitReport(
+            mode=SplitMode.STATIC_5WAY,
+            n_rows=n,
+            horizon_h=1,
+            segments=(),
+            oof_fold_sizes=None,
+            warnings=(),
+        ),
+    )
+    names = tuple(f"f{i}" for i in range(p))
+    report = IngestionReport(
+        n_feature_rows=n,
+        n_label_rows=n,
+        n_joined_rows=n,
+        n_unmatched_dropped=0,
+        n_trailing_label_nan_dropped=0,
+        source_timezone="utc",
+        naive_utc_assumed=False,
+        n_features=p,
+        n_nan=0,
+        n_inf=0,
+        t_min="2020-01-01T00:00:00",
+        t_max="2020-01-01T01:20:00",
+        label_nan_counts={},
+        max_trailing_nan=0,
+        horizon_h=1,
+    )
+    ds = Dataset(
+        X=X,
+        y=y,
+        labels_aux={},
+        timestamps=ts,
+        feature_names=names,
+        selected_label="tb5_label",
+        task_type=task_type,
+        classes_=classes,
+        report=report,
+    )
+    return split, ds
+
+
+def _tiny_multiclass_split(n: int = 80, p: int = 6) -> tuple[SplitResult, Dataset]:
+    return _tiny_split(n=n, p=p, multiclass=True)
+
+
+def test_feature_funnel_dual_gbdt_contract() -> None:
+    split, ds = _tiny_multiclass_split()
+    cfg = FeaturesConfig(
+        mode="dual_gbdt",
+        winsorize_quantiles=(0.01, 0.99),
+        max_block_std_ratio=10.0,
+        max_temporal_drift=5.0,
+        dcor_threshold=0.95,
+        dual_regime_max_features=3,
+        dual_direction_max_features=3,
+        gbdt_mix_models=["lightgbm"],
+        gbdt_mix_n_estimators=10,
+        gbdt_mix_max_depth=3,
+        gbdt_mix_top_k_per_model=4,
+    )
+    funnel = FeatureFunnel(cfg).fit(split, ds)
+    assert funnel.is_fitted_
+    assert len(funnel.selected_features_) >= 1
+    assert funnel.regime_feature_indices_ is not None
+    assert funnel.direction_feature_indices_ is not None
+    assert 1 <= len(funnel.regime_feature_indices_) <= 3
+    assert 1 <= len(funnel.direction_feature_indices_) <= 3
+    n_union = len(funnel.selected_features_)
+    assert all(0 <= i < n_union for i in funnel.regime_feature_indices_)
+    assert all(0 <= i < n_union for i in funnel.direction_feature_indices_)
+    spec = funnel.preprocessor_spec()
+    assert spec.output_names == funnel.selected_features_
+    assert len(spec.clip_bounds) > 0
+    val_out = funnel.transform(split.val)
+    assert val_out.X.shape == (len(split.val.X), n_union)
+    assert val_out.X.dtype == np.float32
+
+
+def test_feature_funnel_dual_gbdt_binary_fallback_contract() -> None:
+    split, ds = _tiny_split(n=80, p=6, multiclass=False)
+    cfg = FeaturesConfig(
+        mode="dual_gbdt",
+        max_features=4,
+        max_temporal_drift=5.0,
+        dcor_threshold=0.95,
+        gbdt_mix_models=["lightgbm"],
+        gbdt_mix_n_estimators=10,
+        gbdt_mix_max_depth=3,
+        gbdt_mix_top_k_per_model=4,
+    )
+    funnel = FeatureFunnel(cfg).fit(split, ds)
+    assert funnel.is_fitted_
+    assert 1 <= len(funnel.selected_features_) <= 4
+    assert funnel.regime_feature_indices_ is None
+    assert funnel.direction_feature_indices_ is None
+    val_out = funnel.transform(split.val)
+    assert val_out.X.shape == (len(split.val.X), len(funnel.selected_features_))
+    assert val_out.X.dtype == np.float32
+
+
+def test_features_stage_writes_dual_head_selected_features(tmp_path: Path) -> None:
+    split, ds = _tiny_multiclass_split()
+    feat_cfg = FeaturesConfig(
+        mode="dual_gbdt",
+        max_temporal_drift=5.0,
+        dcor_threshold=0.95,
+        dual_regime_max_features=3,
+        dual_direction_max_features=3,
+        gbdt_mix_models=["lightgbm"],
+        gbdt_mix_n_estimators=10,
+        gbdt_mix_max_depth=3,
+        gbdt_mix_top_k_per_model=4,
+    )
+    pipe_cfg = PipelineConfig(
+        data=DataConfig(features_path=tmp_path / "dummy.parquet"),
+        split=SplitConfig(horizon_h=1),
+        features=feat_cfg,
+    )
+    outcome = run_features_stage(RunContext(cfg=pipe_cfg, out=tmp_path), ds, split)
+    assert outcome.funnel is not None
+    payload = json.loads((tmp_path / "02_features" / "02_selected_features.json").read_text())
+    assert payload["selected_features"] == list(outcome.funnel.selected_features_)
+    assert payload["regime_feature_indices"] == list(outcome.funnel.regime_feature_indices_ or ())
+    assert payload["direction_feature_indices"] == list(
+        outcome.funnel.direction_feature_indices_ or ()
+    )
+    assert payload["regime_features"] == [
+        outcome.funnel.selected_features_[i] for i in (outcome.funnel.regime_feature_indices_ or ())
+    ]
+    assert payload["direction_features"] == [
+        outcome.funnel.selected_features_[i]
+        for i in (outcome.funnel.direction_feature_indices_ or ())
+    ]

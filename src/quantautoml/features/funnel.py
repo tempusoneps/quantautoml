@@ -28,6 +28,7 @@ from quantautoml.features.base import (
     StationarityFilter,
 )
 from quantautoml.features.funnel_8 import (
+    DualHeadGBDTFilter,
     FastNonlinearCollinearityFilter,
     GBDTImportanceMixFilter,
     ICBehaviorClusterFilter,
@@ -58,6 +59,11 @@ FUNNEL_STAGE_FACTORIES: dict[str, tuple[StageFactory, ...]] = {
         ICBehaviorClusterFilter,
         RegimeSynergyFilter,
         JMIFeatureSelector,
+    ),
+    "dual_gbdt": (
+        NaNInfTriage,
+        StationarityFilter,
+        DualHeadGBDTFilter,
     ),
 }
 
@@ -97,6 +103,8 @@ class FeatureFunnel:
     def __init__(self, cfg: FeaturesConfig) -> None:
         self.cfg = cfg
         self.selected_features_: tuple[str, ...] = ()
+        self.regime_feature_indices_: tuple[int, ...] | None = None
+        self.direction_feature_indices_: tuple[int, ...] | None = None
         self.reports_: tuple[FilterReport, ...] = ()
         self.is_fitted_: bool = False
         self._stages: tuple[BaseFeatureFilter, ...] = ()
@@ -117,6 +125,8 @@ class FeatureFunnel:
 
         self.is_fitted_ = False
         self.selected_features_, self.reports_, self._stages = (), (), ()
+        self.regime_feature_indices_ = None
+        self.direction_feature_indices_ = None
         labels = {k: np.asarray(v, dtype=np.float32) for k, v in train.labels_aux.items()}
         report = dataset.report
         discrete = set(report.bool_columns_cast) | set(report.string_columns_encoded)
@@ -159,6 +169,9 @@ class FeatureFunnel:
             if isinstance(stage, ICStabilityFilter):
                 regime_only = set(stage.regime_only_features_)
                 regime_mi = dict(stage.regime_mi_)
+            if isinstance(stage, DualHeadGBDTFilter):
+                self.regime_feature_indices_ = stage.regime_feature_indices_
+                self.direction_feature_indices_ = stage.direction_feature_indices_
             names = stage.output_names_
             fitted.append(stage)
             reports.append(stage.report_)
