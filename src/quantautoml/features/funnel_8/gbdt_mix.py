@@ -35,10 +35,13 @@ def _fit_model_importances(
     max_depth: int,
     random_state: int,
     device: str,
+    sample_weight: NDArray[np.float32] | None = None,
 ) -> NDArray[np.float64]:
     """Fit a lightweight regularized GBDT on ``(X, y)`` and return normalized importances."""
     p = X.shape[1]
     resolved = _resolve_device(device)
+    sw = None if sample_weight is None else np.asarray(sample_weight, dtype=np.float32)
+    fit_kwargs: dict[str, object] = {} if sw is None else {"sample_weight": sw}
     if model_name == "lightgbm":
         import lightgbm as lgb
 
@@ -57,7 +60,7 @@ def _fit_model_importances(
             objective="binary" if is_binary else "multiclass",
             **({} if is_binary else {"num_class": n_classes}),
         )
-        clf.fit(X, y)
+        clf.fit(X, y, **fit_kwargs)
         raw = np.asarray(clf.feature_importances_, dtype=np.float64)
     elif model_name == "xgboost":
         import xgboost as xgb
@@ -76,7 +79,7 @@ def _fit_model_importances(
             device="cuda" if resolved == "cuda" else "cpu",
             objective="binary:logistic" if is_binary else "multi:softprob",
         )
-        clf.fit(X, y)
+        clf.fit(X, y, **fit_kwargs)
         raw = np.asarray(clf.feature_importances_, dtype=np.float64)
     elif model_name == "catboost":
         from catboost import CatBoostClassifier
@@ -93,7 +96,7 @@ def _fit_model_importances(
             task_type="GPU" if resolved == "cuda" else "CPU",
             loss_function="Logloss" if is_binary else "MultiClass",
         )
-        clf.fit(X, y)
+        clf.fit(X, y, **fit_kwargs)
         raw = np.asarray(clf.get_feature_importance(), dtype=np.float64)
     else:
         raise InvalidDataError(f"f4_gbdt_mix: unsupported model '{model_name}'")
