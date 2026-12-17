@@ -131,4 +131,18 @@ class FilterReport:
     notes: tuple[str, ...] = () # Ghi chú vận hành (cảnh báo, missing kind, ...)
 ```
 
-Khi kết thúc pipeline, toàn bộ kết quả lọc được ghi ra artifact `funnel_report.json` và `selected_features.json` để phục vụ audit và kiểm tra suy luận độc lập.
+Khi kết thúc pipeline, toàn bộ kết quả lọc được ghi ra artifact `01_funnel_report.json` và `02_selected_features.json` để phục vụ audit và kiểm tra suy luận độc lập.
+
+---
+
+## 4. Chế Độ Tách 2 Đầu (`features.mode = "dual_gbdt"`, `dual_gbdt.py`)
+
+Bên cạnh 2 chế độ 8 tầng truyền thống (`funnel_stat` mặc định và `funnel_gbdt`), `FeatureFunnel` hỗ trợ chế độ **`dual_gbdt`** chuyên biệt cho bài toán phân loại đa lớp đối xứng lẻ (ví dụ `tb5_label` 5 lớp `{-2, -1, 0, +1, +2}`):
+
+- **Luồng 3 tầng gọn sạch (`F1 -> F2 -> f3_dual_gbdt`):**
+  1. `F1: NaNInfTriage`: lọc `exclude_patterns`, `max_nan_ratio`, sinh chỉ báo thiếu và fit ngưỡng `winsorize_quantiles` (xuất node `Clip` vào `preprocessor.onnx`).
+  2. `F2: StationarityFilter`: kiểm tra `max_lag1_autocorr`, `max_temporal_drift`, và `max_block_std_ratio` (chặn feature variance-drift).
+  3. `F3: DualHeadGBDTFilter` (`src/quantautoml/features/funnel_8/dual_gbdt.py`): tách 2 nhánh GBDT Mix + Greedy `fast_dcor` (sắp xếp theo điểm RRF gain) độc lập:
+     - **Nhánh Regime ($z = |y - m|$):** Bỏ qua cổng F3 Rank IC tuyến tính để bảo toàn nhóm feature thời gian/biến động, cân bằng lớp bằng `dual_regime_balance_power` (mặc định `0.5`), giữ tối đa `dual_regime_max_features` (mặc định `25`).
+     - **Nhánh Direction ($d = \mathbb{I}(y > m)$ trên $\{z \ge 1\}$):** Tùy chọn lọc trước F3 (`dual_direction_use_f3`, mặc định `False`), gán trọng số cường độ `dual_direction_tier_power` (mặc định `1.0`), giữ tối đa `dual_direction_max_features` (mặc định `25`).
+- **Hợp nhất cho 1 `preprocessor.onnx` duy nhất:** Gộp hai nhánh thành tập hợp có thứ tự `selected_features_` và xuất thêm `regime_feature_indices_`, `direction_feature_indices_` (cùng `regime_features`, `direction_features` trong `02_selected_features.json`) để Phase 03–05 cắt lát cột riêng cho từng đầu của `FactorizedGBDCandidate`. Với bài toán nhị phân hoặc số lớp chẵn, tự động fallback về 1 nhánh GBDT Mix + RRF-dCor (`max_features`).

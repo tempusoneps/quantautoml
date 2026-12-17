@@ -61,6 +61,10 @@ Các tham số điều khiển Phase 03b và cơ chế refit nằm trong `Models
 | `random_state` | `int` | `42` | Số nguyên | Seed cơ sở cho `TPESampler` (`random_state + idx * 500`) và quá trình `fit()` của GBDT. |
 | `device` | `Literal["auto", "cpu", "cuda"]` | `"auto"` | Thuộc tập literal | Thiết bị huấn luyện cho cả quá trình tuning lẫn các bước refit. |
 | `refit_on_train_cal` | `bool` | `False` | Boolean | Cờ opt-in cho phép Phase 05 refit mô hình cuối trên `Train + Cal-A + Cal-B` sau khi đã khóa siêu tham số, trọng số ensemble và temperature. |
+| `tuning_objective` | `Literal["ic_sharpe", "dual_head"]` | `"ic_sharpe"` | Thuộc tập literal | `"ic_sharpe"`: chạy 1 Optuna study chung; `"dual_head"`: chạy 2 Optuna study độc lập (Regime `-LogLoss` + Direction `IC Sharpe - α·LogLoss`) cho bài toán factorized odd-multiclass. |
+| `regime_tuning_trials` | `int` | `40` | `>= 1` | Số lượng trial Optuna TPE dành cho **Study 1 (Regime Head)** khi `tuning_objective = "dual_head"`. |
+| `regime_complexity_penalty` | `float` | `0.02` | `>= 0.0` | Hệ số phạt độ phức tạp $\lambda_{\text{reg}}$ cho đầu Regime (nhẹ hơn `complexity_penalty` để tránh underfit lớp biên). |
+| `direction_logloss_weight` | `float` | `0.25` | `>= 0.0` | Trọng số phạt vượt chuẩn Binary LogLoss $\alpha_{\text{dir}}$ trong **Study 2 (Direction Head)** khi `tuning_objective = "dual_head"`. |
 | *(từ `[split]`)* `horizon_h` | `int` | *(bắt buộc)* | `>= 1` | Truyền vào `embargo_bars` của `ExpandingWalkForwardSplitter`. |
 
 ---
@@ -198,3 +202,30 @@ Mỗi mục trong `study_summaries[model_name]` là một dictionary gồm 4 kh�
 - [`tests/unit/test_models_config.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_models_config.py) — Kiểm định cấu hình `ModelsConfig` bao gồm `tuning_trials`, `complexity_penalty`, `refit_on_train_cal`.
 - [`tests/unit/test_pipeline_packaging.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_pipeline_packaging.py) — Kiểm thử tích hợp đường ống đóng gói và cơ chế `refit_on_train_cal`.
 - [`tests/integration/test_zero_leakage_models.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/integration/test_zero_leakage_models.py) — Kiểm thử tích hợp bất biến Zero Look-Ahead Leakage (RULE-1) cho tuning và các bước huấn luyện mô hình.
+
+---
+
+## 8. Bổ sung v1.4 (Dual-Head Optuna Tuning: `models.tuning_objective = "dual_head"`)
+
+Khi `cfg.tuning_objective == "dual_head"`, `cfg.multiclass_mode == "factorized"`, và tập nhãn Train là bài toán đa lớp đối xứng lẻ ($C \ge 3$ lẻ, đủ $\ge 2$ trạng thái $z$ và $\ge 2$ chiều trong $\{z \ge 1\}$), `DeepOptunaTuner.tune(..., regime_feature_idx=..., direction_feature_idx=...)` chạy **2 Optuna Study độc lập** trên cùng bộ `ExpandingWalkForwardSplitter(embargo_bars=horizon_h)` cho từng mô hình được chọn:
+
+1. **Study 1 — Regime Head (`n_trials = cfg.regime_tuning_trials`, seed `random_state + idx * 500`):**
+   - Không gian tìm kiếm rộng hơn (`_suggest_regime_tuning_params`): `n_estimators` trong `[50, 400]` (step 10), `learning_rate` trong `[0.01, 0.10]`, `max_depth` / `depth` trong `[3, 8]`, LightGBM `num_leaves` trong `[7, 63]`, `colsample_bytree` trong `[0.6, 1.0]`, CatBoost `l2_leaf_reg` trong `[1.0, 20.0]`.
+   - Trên từng fold `(tr, te)`: fit đầu Regime trên `(X_reg[tr], z[tr])` với trọng số power-balanced (`regime_balance_power`), dự báo `q_tilde` trên `X_reg[te]`, áp dụng **Bayes prior-shift inversion** $q_{\text{obs}} = \text{normalize}(\max(q_{\text{tilde}}, 10^{-7}) \cdot w^{-1})$ giống hệt lúc suy luận thực tế, rồi tính unweighted multiclass LogLoss trên `z[te]`.
+   - Hàm mục tiêu tại bước `step`:
+     $$\text{obj}_{\text{reg}} = -\overline{\text{LogLoss}}(q_{\text{obs}}, z) - \text{regime\_complexity\_penalty} \cdot C(\theta_{\text{reg}})$$
+     với `HyperbandPruner` chỉ cắt tỉa từ `step >= 1`.
+
+2. **Study 2 — Direction Head (`n_trials = cfg.tuning_trials`, seed `random_state + idx * 500 + 250`):**
+   - Dùng không gian regularization chặt `_suggest_tuning_params` (`n_estimators: 50..300`, `depth: 3..7`).
+   - Trên từng fold `(tr, te)`: lọc lát cắt non-neutral $\{z \ge 1\}$, fit đầu Direction nhị phân trên `(X_dir[tr & {z>=1}], d)` với trọng số $w_{\text{dir}} \propto z^{\text{direction\_tier\_power}}$, dự báo $p_{\text{dir}}$ trên `X_dir[te & {z>=1}]`.
+   - Tích lũy `fold_subwindow_ics(p_dir, y[te & {z>=1}], ic_window=cfg.ic_window)` và binary LogLoss $\overline{\text{LL}}_{\text{dir}}$ so với $d$.
+   - Hàm mục tiêu tại bước `step`:
+     $$\text{obj}_{\text{dir}} = \text{IC\_Sharpe}_{\text{dir}} - \text{direction\_logloss\_weight} \cdot (\overline{\text{LL}}_{\text{dir}} - \ln 2) - \text{complexity\_penalty} \cdot C(\theta_{\text{dir}})$$
+
+3. **Refit & Schema đầu ra:**
+   - Refit 1 `FactorizedGBDCandidate` cuối trên toàn bộ `Train` với `regime_params=best_reg`, `direction_params=best_dir`, `regime_feature_idx`, `direction_feature_idx`.
+   - `TunedCandidate.best_params` lưu cấu trúc lồng `{"regime": best_reg, "direction": best_dir}`; `study_summaries[model_name]` lưu `"mode": "dual_head"` kèm 2 nhánh chi tiết `"regime"` (`n_trials`, `n_pruned`, `best_score`, `best_logloss`, `best_params`) và `"direction"` (`n_trials`, `n_pruned`, `best_score`, `best_ic_sharpe`, `best_logloss`, `best_params`).
+   - Phase 04 (OOF refit) và Phase 05 (`refit_on_train_cal`) dùng `unpack_head_params(cand.best_params)` cùng `regime_feature_idx` / `direction_feature_idx` để tái dựng chính xác cấu trúc 2 đầu.
+   - Khi `tuning_objective == "ic_sharpe"` hoặc bài toán không thỏa factorized odd-multiclass, tuner tự động chạy luồng 1-study truyền thống (vẫn giữ truyền `regime_feature_idx` / `direction_feature_idx` nếu có).
+- **Kiểm thử hợp đồng:** `tests/unit/test_dual_head_contracts.py`.

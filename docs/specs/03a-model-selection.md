@@ -69,6 +69,8 @@ Các tham số điều khiển Phase 03a nằm trong khối `[models]` của fil
 | `random_state` | `int` | `42` | Số nguyên | Seed cơ sở cho `RandomSampler` và quá trình huấn luyện GBDT. |
 | `device` | `Literal["auto", "cpu", "cuda"]` | `"auto"` | Thuộc tập literal | Thiết bị tính toán (`auto` tự dò GPU qua `nvidia-smi -L`). |
 | `enabled_models` | `list[str]` | `["lightgbm", "xgboost", "catboost"]` | Không rỗng; mỗi phần tử thuộc `{"lightgbm", "xgboost", "catboost"}` | Danh sách các họ mô hình GBDT tham gia giải đấu. |
+| `tuning_objective` | `Literal["ic_sharpe", "dual_head"]` | `"ic_sharpe"` | Thuộc tập literal | Hàm mục tiêu cho Tournament & Tuning: `"ic_sharpe"` (mặc định) hoặc `"dual_head"` (kết hợp phạt LogLoss trong Tournament và tách 2 study Optuna ở Phase 03b). |
+| `tournament_logloss_weight` | `float` | `0.25` | `>= 0.0` | Trọng số phạt vượt chuẩn LogLoss đa lớp trong Tournament khi `tuning_objective = "dual_head"` trên bài toán đa lớp: $\text{obj} = \text{ic\_sharpe} - w_{\text{ll}} \cdot (\text{mean\_logloss} - \ln C)$. |
 | *(từ `[split]`)* `horizon_h` | `int` | *(bắt buộc)* | `>= 1` | Truyền vào `embargo_bars` của `ExpandingWalkForwardSplitter` để chặn rò rỉ nhãn tương lai giữa train fold và test fold. |
 
 ---
@@ -201,7 +203,7 @@ Với tổng số mẫu $N$ của `train_seg`, `n_folds = cfg.n_wf_folds`, `min_
 
 | Kiểu dữ liệu | Vị trí | Các trường chính |
 | :--- | :--- | :--- |
-| `TrialScore` *(frozen)* | `models/tournament.py` | `trial_id: int`, `model_name: str`, `params: dict[str, Any]`, `fold_ics: list[float]`, `mean_ic: float`, `ic_sharpe: float` |
+| `TrialScore` *(frozen)* | `models/tournament.py` | `trial_id: int`, `model_name: str`, `params: dict[str, Any]`, `fold_ics: list[float]`, `mean_ic: float`, `ic_sharpe: float`, `mean_logloss: float \| None = None` |
 | `TournamentResult` *(frozen)* | `models/tournament.py` | `rankings: list[TrialScore]`, `best_per_model: dict[str, TrialScore]`, `oof_predictions: dict[str, list[float]]`, `test_indices: list[int]`, `fold_test_lens: list[int]` |
 | `DecisionType` *(StrEnum)* | `models/decision_engine.py` | `SINGLE_MODEL = "single_model"`, `ENSEMBLE = "ensemble"` |
 | `DecisionReport` *(frozen)* | `models/decision_engine.py` | `decision: DecisionType`, `selected_models: list[str]`, `pruned_models: list[str]`, `pairwise_correlations: dict[str, float]`, `diversity_score: float`, `marginal_gain: float`, `wf_consistency: float`, `rationale: str` |
@@ -251,6 +253,21 @@ Khi `cfg.models is not None`, `run_pipeline()` ghi hai tệp báo cáo cho Phase
 
 ## 8. Bổ sung v1.1 (Factorized Multi-Head GBDT & `sample_weight`)
 
-- **Factorized Candidate ([`src/quantautoml/models/factorized.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/models/factorized.py)):** Bổ sung `FactorizedGBDCandidate` (bật qua `models.factorized_multiclass`) tách bài toán đa lớp thành 2 đầu độc lập: đầu **Direction** ($P(d \mid x)$) và đầu **Regime** ($P(z \mid x)$), hợp nhất xác suất theo tích điều kiện và tự động bảo vệ nhánh nhị phân ($K_z = 2$).
+- **Factorized Candidate ([`src/quantautoml/models/factorized.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/models/factorized.py)):** Bổ sung `FactorizedGBDCandidate` (bật qua `models.multiclass_mode = "factorized"`) tách bài toán đa lớp thành 2 đầu độc lập: đầu **Direction** ($P(d \mid x)$) và đầu **Regime** ($P(z \mid x)$), hợp nhất xác suất theo tích điều kiện và tự động bảo vệ nhánh nhị phân ($K_z = 2$).
 - **Hỗ trợ `sample_weight`:** Các wrapper trong [`src/quantautoml/models/candidates.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/models/candidates.py) hỗ trợ truyền `sample_weight` đồng nhất cho LightGBM, XGBoost và CatBoost trong `tournament.py` và `tuner.py`.
 - **Kiểm thử bổ sung:** [`tests/unit/test_factorized_candidates.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/tests/unit/test_factorized_candidates.py).
+
+---
+
+## 9. Bổ sung v1.4 (Decoupled Per-Head Routing & Dual-Head Tournament Objective)
+
+- **Tách siêu tham số và lát cắt đặc trưng cho từng đầu (`FactorizedGBDCandidate` & `create_candidate`):**
+  - Bổ sung 4 tham số tùy chọn: `regime_params`, `direction_params`, `regime_feature_idx`, `direction_feature_idx`.
+  - Lưu lát cắt đã chuẩn hóa vào `regime_feature_idx_` và `direction_feature_idx_`; kiểm tra biên chỉ số trong cả `fit()` và `predict_proba()` (ném `InvalidDataError` nếu rỗng, âm hoặc $\ge X.\text{shape}[1]$).
+  - Trong `fit()` và `predict_proba()`, đầu Regime chỉ nhận `X[:, regime_feature_idx_]` với `regime_params_`, đầu Direction chỉ nhận `X[:, direction_feature_idx_]` với `direction_params_`.
+  - `complexity_score()` trả trung bình độ phức tạp của `regime_params_` và `direction_params_` (giữ miền $(0, 1]$).
+  - Helper `unpack_head_params(params)` trong `src/quantautoml/stages/candidates.py` giải nén cấu trúc `{"regime": {...}, "direction": {...}}` (và giữ nguyên tương thích ngược cho `params` phẳng).
+- **Định tuyến cột & mục tiêu lai trong `ModelTournament.run()`:**
+  - Nhận thêm `regime_feature_idx` và `direction_feature_idx` từ `FeatureFunnel` và truyền vào `create_candidate(...)`.
+  - Khi `cfg.tuning_objective == "dual_head"` và bài toán đa lớp: tính thêm `mean_logloss` (multiclass cross-entropy của `predict_proba(X[test_idx])` so với `y_enc[test_idx]`), chấm điểm trial bằng $\text{ic\_sharpe} - \text{tournament\_logloss\_weight} \cdot (\text{mean\_logloss} - \ln C)$ và xếp hạng trial theo `(objective_val, ic_sharpe, mean_ic)` (ghi nhận `TrialScore.mean_logloss`). Khi `tuning_objective == "ic_sharpe"`, hành vi giữ nguyên 100%.
+- **Kiểm thử hợp đồng:** `tests/unit/test_dual_head_contracts.py`.
