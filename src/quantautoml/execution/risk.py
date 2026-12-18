@@ -48,12 +48,19 @@ class VolatilityTargetOverlay(BaseRiskOverlay):
         self._rets: deque[float] = deque()
         self._sum: float = 0.0
         self._sum_sq: float = 0.0
+        self._last_ann_vol: float = 0.0
+
+    @property
+    def last_ann_vol(self) -> float:
+        """Latest causal annualized realized volatility (``0.0`` during warmup)."""
+        return self._last_ann_vol
 
     def reset(self) -> None:
         self._prev_close = None
         self._rets.clear()
         self._sum = 0.0
         self._sum_sq = 0.0
+        self._last_ann_vol = 0.0
 
     def step(
         self,
@@ -74,12 +81,14 @@ class VolatilityTargetOverlay(BaseRiskOverlay):
             self._sum_sq += r * r
         self._prev_close = close_t
 
-        if self.vol_target_annual is None or len(self._rets) < self.lookback:
+        if len(self._rets) < self.lookback:
+            self._last_ann_vol = 0.0
             return float(np.clip(weight, -1.0, 1.0))
         n = float(len(self._rets))
         var = max(0.0, (self._sum_sq - (self._sum * self._sum) / n) / (n - 1.0))
         ann_vol = float(np.sqrt(var)) * self._sqrt_ppy
-        if not np.isfinite(ann_vol) or ann_vol <= 1e-12:
+        self._last_ann_vol = ann_vol if np.isfinite(ann_vol) else 0.0
+        if self.vol_target_annual is None or not np.isfinite(ann_vol) or ann_vol <= 1e-12:
             return float(np.clip(weight, -1.0, 1.0))
         scale = min(1.0, self.vol_target_annual / ann_vol)
         return float(np.clip(weight * scale, -1.0, 1.0))

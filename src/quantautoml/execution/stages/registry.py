@@ -13,12 +13,14 @@ from quantautoml.execution.stages.builtin import (
     SessionFlatStage,
     VolatilityTargetStage,
 )
+from quantautoml.execution.stages.meta_label import MetaLabelGateStage
 
 EXECUTION_STAGE_REGISTRY: dict[str, type[BaseExecutionStage]] = {
     EdgeEVStage.name: EdgeEVStage,
     EdgeCenterStage.name: EdgeCenterStage,
     PolicyStage.name: PolicyStage,
     VolatilityTargetStage.name: VolatilityTargetStage,
+    MetaLabelGateStage.name: MetaLabelGateStage,
     EntropyGateStage.name: EntropyGateStage,
     SessionFlatStage.name: SessionFlatStage,
     NoTradeBandStage.name: NoTradeBandStage,

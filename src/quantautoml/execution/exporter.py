@@ -20,6 +20,8 @@ from quantautoml.execution.risk import (
     EntropyGateOverlay,
     VolatilityTargetOverlay,
 )
+from quantautoml.execution.stages.base import StageSpec
+from quantautoml.execution.stages.meta_label import MetaLabelGateStage
 from quantautoml.execution.turnover import NoTradeBandController
 
 _TEMPLATE_PATH = Path(__file__).parent / "templates" / "order_engine_template.py"
@@ -70,6 +72,12 @@ def build_engine_from_artifact(artifact: PolicyArtifact) -> ComposedOrderEngine:
     if artifact.min_confidence > 0.0:
         overlays.append(EntropyGateOverlay(min_confidence=artifact.min_confidence))
 
+    meta_stage: MetaLabelGateStage | None = None
+    for raw_spec in artifact.stages:
+        if isinstance(raw_spec, dict) and raw_spec.get("name") == MetaLabelGateStage.name:
+            meta_stage = MetaLabelGateStage.from_spec(StageSpec.model_validate(raw_spec))
+            break
+
     return ComposedOrderEngine(
         edge_estimator=edge_est,
         policy=policy,
@@ -81,6 +89,7 @@ def build_engine_from_artifact(artifact: PolicyArtifact) -> ComposedOrderEngine:
         edge_center_window=artifact.edge_center_window,
         edge_bias_bps=artifact.edge_bias_bps,
         pipeline_preset=artifact.pipeline_preset,
+        meta_label_stage=meta_stage,
     )
 
 

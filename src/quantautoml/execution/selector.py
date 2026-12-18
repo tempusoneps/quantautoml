@@ -17,7 +17,7 @@ from quantautoml.execution.contracts import (
     ExecutionMetricsSummary,
     PolicyArtifact,
 )
-from quantautoml.execution.edge import ExpectedReturnEdge
+from quantautoml.execution.edge import ExpectedReturnEdge, entropy_confidence
 from quantautoml.execution.engine import ComposedOrderEngine
 from quantautoml.execution.policies import (
     BaseOrderPolicy,
@@ -31,6 +31,9 @@ from quantautoml.execution.risk import (
     EntropyGateOverlay,
     VolatilityTargetOverlay,
 )
+from quantautoml.execution.stages.base import BarInput, ExecutionState
+from quantautoml.execution.stages.builtin import EdgeCenterStage
+from quantautoml.execution.stages.meta_label import MetaLabelGateStage
 from quantautoml.execution.turnover import NoTradeBandController
 
 _SECONDS_PER_YEAR = 365.25 * 86400.0
@@ -42,6 +45,7 @@ class PolicyCandidateResult(BaseModel):
     policy_name: str
     policy_params: dict[str, float | int | str | bool | None]
     rebalance_delta: float
+    meta_label_threshold: float = 0.0
     cal_score: float
     cal_net_sharpe: float
     val_net_sharpe: float
@@ -64,15 +68,16 @@ class PolicySelectionResult:
 def _select_top_per_policy(
     by_cal: Sequence[PolicyCandidateResult], per_policy: int = 2
 ) -> list[PolicyCandidateResult]:
-    """Keep up to ``per_policy`` Cal-ranked candidates per policy family so no single
-    grid-heavy policy can crowd out other families before Val selection."""
-    counts: dict[str, int] = {}
+    """Keep up to ``per_policy`` Cal-ranked candidates per policy family (and meta-gate status)
+    so no single grid-heavy policy can crowd out other families before Val selection."""
+    counts: dict[tuple[str, bool], int] = {}
     pool: list[PolicyCandidateResult] = []
     for cand in by_cal:
-        seen = counts.get(cand.policy_name, 0)
+        key = (cand.policy_name, cand.meta_label_threshold > 0.0)
+        seen = counts.get(key, 0)
         if seen < per_policy:
             pool.append(cand)
-            counts[cand.policy_name] = seen + 1
+            counts[key] = seen + 1
     return pool
 
 
@@ -212,66 +217,91 @@ class PolicySelector:
         if not candidate_specs:
             raise ExecutionError("No execution policy candidates generated from config")
 
+        base_meta_stage = (
+            self._fit_meta_label_stage(
+                edge_est=edge_est,
+                edge_bias_bps=edge_bias_bps,
+                periods=periods,
+                cal_contexts=cal_contexts,
+            )
+            if self.cfg.meta_label_enabled
+            else None
+        )
+        meta_thresholds = (
+            list(dict.fromkeys(float(t) for t in self.cfg.meta_label_threshold_grid))
+            if self.cfg.meta_label_enabled
+            else [0.0]
+        )
+
         results: list[PolicyCandidateResult] = []
         engines_by_id: dict[int, ComposedOrderEngine] = {}
         for policy, delta in candidate_specs:
-            engine = self._compose(
-                edge_est,
-                policy,
-                delta,
-                periods,
-                edge_bias_bps=edge_bias_bps,
-            )
-            cal_metrics: dict[str, ExecutionMetricsSummary] = {}
-            cal_sharpes: list[float] = []
-            cal_mdds: list[float] = []
-            min_cal_trades = 10**9
-            for seg_name, seg_ctx, _ in cal_contexts:
-                plan = engine.generate_batch(seg_ctx)
-                summary = evaluate_weights_summary(
-                    weights=plan.target_weights,
-                    ctx=seg_ctx,
+            for meta_thr in meta_thresholds:
+                meta_stage = (
+                    base_meta_stage.clone_with_threshold(meta_thr)
+                    if base_meta_stage is not None and meta_thr > 0.0
+                    else None
+                )
+                engine = self._compose(
+                    edge_est,
+                    policy,
+                    delta,
+                    periods,
+                    edge_bias_bps=edge_bias_bps,
+                    meta_label_stage=meta_stage,
+                )
+                cal_metrics: dict[str, ExecutionMetricsSummary] = {}
+                cal_sharpes: list[float] = []
+                cal_mdds: list[float] = []
+                min_cal_trades = 10**9
+                for seg_name, seg_ctx, _ in cal_contexts:
+                    plan = engine.generate_batch(seg_ctx)
+                    summary = evaluate_weights_summary(
+                        weights=plan.target_weights,
+                        ctx=seg_ctx,
+                        execution_price=self.cfg.execution_price,
+                    )
+                    cal_metrics[seg_name] = summary
+                    cal_sharpes.append(summary.net_sharpe)
+                    cal_mdds.append(summary.max_drawdown)
+                    min_cal_trades = min(min_cal_trades, summary.n_trades)
+
+                mean_cal_sharpe = float(np.mean(cal_sharpes))
+                worst_cal_mdd = float(np.max(cal_mdds))
+                mdd_pen = self.cfg.mdd_penalty_weight * max(
+                    0.0, worst_cal_mdd - self.cfg.max_mdd_penalty_threshold
+                )
+                trade_pen = 2.0 if min_cal_trades < self.cfg.min_trades_per_segment else 0.0
+                cand_complexity = policy.complexity + (0.25 if meta_thr > 0.0 else 0.0)
+                cal_score = (
+                    mean_cal_sharpe
+                    - mdd_pen
+                    - trade_pen
+                    - self.cfg.complexity_penalty * cand_complexity
+                )
+
+                val_plan = engine.generate_batch(val_ctx)
+                val_summary = evaluate_weights_summary(
+                    weights=val_plan.target_weights,
+                    ctx=val_ctx,
                     execution_price=self.cfg.execution_price,
                 )
-                cal_metrics[seg_name] = summary
-                cal_sharpes.append(summary.net_sharpe)
-                cal_mdds.append(summary.max_drawdown)
-                min_cal_trades = min(min_cal_trades, summary.n_trades)
-
-            mean_cal_sharpe = float(np.mean(cal_sharpes))
-            worst_cal_mdd = float(np.max(cal_mdds))
-            mdd_pen = self.cfg.mdd_penalty_weight * max(
-                0.0, worst_cal_mdd - self.cfg.max_mdd_penalty_threshold
-            )
-            trade_pen = 2.0 if min_cal_trades < self.cfg.min_trades_per_segment else 0.0
-            cal_score = (
-                mean_cal_sharpe
-                - mdd_pen
-                - trade_pen
-                - self.cfg.complexity_penalty * policy.complexity
-            )
-
-            val_plan = engine.generate_batch(val_ctx)
-            val_summary = evaluate_weights_summary(
-                weights=val_plan.target_weights,
-                ctx=val_ctx,
-                execution_price=self.cfg.execution_price,
-            )
-            cand_result = PolicyCandidateResult(
-                policy_name=policy.name,
-                policy_params=policy.params_dict(),
-                rebalance_delta=delta,
-                cal_score=cal_score,
-                cal_net_sharpe=mean_cal_sharpe,
-                val_net_sharpe=val_summary.net_sharpe,
-                val_net_return_pct=val_summary.net_return_pct,
-                val_mdd=val_summary.max_drawdown,
-                val_n_trades=val_summary.n_trades,
-                cal_metrics=cal_metrics,
-                val_metrics=val_summary,
-            )
-            results.append(cand_result)
-            engines_by_id[id(cand_result)] = engine
+                cand_result = PolicyCandidateResult(
+                    policy_name=policy.name,
+                    policy_params=policy.params_dict(),
+                    rebalance_delta=delta,
+                    meta_label_threshold=meta_thr,
+                    cal_score=cal_score,
+                    cal_net_sharpe=mean_cal_sharpe,
+                    val_net_sharpe=val_summary.net_sharpe,
+                    val_net_return_pct=val_summary.net_return_pct,
+                    val_mdd=val_summary.max_drawdown,
+                    val_n_trades=val_summary.n_trades,
+                    cal_metrics=cal_metrics,
+                    val_metrics=val_summary,
+                )
+                results.append(cand_result)
+                engines_by_id[id(cand_result)] = engine
 
         # Rank top candidates per policy family on Cal, then pick best stability-adjusted on Cal+Val
         by_cal = sorted(results, key=lambda r: r.cal_score, reverse=True)
@@ -282,7 +312,7 @@ class PolicySelector:
         baseline = min(
             results,
             key=lambda r: (
-                self._policy_complexity(r.policy_name),
+                self._candidate_complexity(r),
                 not _is_eligible_baseline(r, self.cfg),
                 -r.cal_score,
             ),
@@ -291,8 +321,7 @@ class PolicySelector:
         chosen = best_val
         if (
             _is_eligible_baseline(baseline, self.cfg)
-            and self._policy_complexity(best_val.policy_name)
-            > self._policy_complexity(baseline.policy_name)
+            and self._candidate_complexity(best_val) > self._candidate_complexity(baseline)
         ):
             required = baseline.val_net_sharpe * (1.0 + self.cfg.hurdle_ratio)
             if baseline.val_net_sharpe > 0 and best_val.val_net_sharpe < required:
@@ -374,6 +403,86 @@ class PolicySelector:
                 )
         return specs
 
+    def _fit_meta_label_stage(
+        self,
+        *,
+        edge_est: ExpectedReturnEdge,
+        edge_bias_bps: float,
+        periods: float,
+        cal_contexts: Sequence[tuple[str, ExecutionContext, NDArray[np.int64]]],
+    ) -> MetaLabelGateStage:
+        """Fit MetaLabelGateStage once strictly on Cal segments (no cross-embargo mixing)."""
+        use_vol = (
+            self.cfg.pipeline_preset != "pure_proba" and self.cfg.vol_target_annual is not None
+        )
+        meta_stage = MetaLabelGateStage(
+            threshold=0.0,
+            mode=self.cfg.meta_label_mode,
+            scale_full_prob=self.cfg.meta_label_scale_full_prob,
+            l2_alpha=self.cfg.meta_label_l2_alpha,
+            horizon=self.cfg.edge_horizon,
+            execution_price=self.cfg.execution_price,
+            min_edge_cost_mult=self.cfg.meta_label_min_edge_cost_mult,
+            use_realized_vol=use_vol,
+        )
+        cal_upstream = []
+        for _, seg_ctx, _ in cal_contexts:
+            n = len(seg_ctx.close_px)
+            edges = np.empty(n, dtype=np.float64)
+            stds = np.empty(n, dtype=np.float64)
+            confs = entropy_confidence(seg_ctx.proba).astype(np.float64)
+            vols = np.zeros(n, dtype=np.float64)
+            if self.cfg.edge_center_window < 2 and not use_vol:
+                edges[:] = edge_est.transform(seg_ctx.proba) - edge_bias_bps
+                stds[:] = edge_est.transform_std(seg_ctx.proba)
+            else:
+                raw_e = edge_est.transform(seg_ctx.proba)
+                stds[:] = edge_est.transform_std(seg_ctx.proba)
+                center = (
+                    EdgeCenterStage(
+                        edge_bias_bps=edge_bias_bps,
+                        cal_center=False,
+                        window=self.cfg.edge_center_window,
+                    )
+                    if (self.cfg.edge_center_window >= 2 or edge_bias_bps != 0.0)
+                    else None
+                )
+                vol_ov = (
+                    VolatilityTargetOverlay(
+                        vol_target_annual=self.cfg.vol_target_annual,
+                        lookback=self.cfg.vol_lookback,
+                        periods_per_year=periods,
+                    )
+                    if use_vol
+                    else None
+                )
+                for t in range(n):
+                    e_t = float(raw_e[t])
+                    if center is not None:
+                        st = ExecutionState(
+                            bar=BarInput(
+                                proba=seg_ctx.proba[t],
+                                score=float(seg_ctx.scores[t]),
+                                close=float(seg_ctx.close_px[t]),
+                                cost_bps=seg_ctx.cost_bps,
+                                timestamp=seg_ctx.timestamps[t],
+                            ),
+                            signals={"edge_bps": e_t, "raw_edge_bps": e_t},
+                        )
+                        center.step(st)
+                        e_t = st.signals["edge_bps"]
+                    edges[t] = e_t
+                    if vol_ov is not None:
+                        vol_ov.step(
+                            weight=0.0,
+                            prev_weight=0.0,
+                            close_t=float(seg_ctx.close_px[t]),
+                            confidence_t=float(confs[t]),
+                        )
+                        vols[t] = vol_ov.last_ann_vol
+            cal_upstream.append((seg_ctx, edges, stds, confs, vols))
+        return meta_stage.fit_from_segments(cal_upstream)
+
     def _compose(
         self,
         edge_est: ExpectedReturnEdge,
@@ -382,6 +491,7 @@ class PolicySelector:
         periods: float,
         *,
         edge_bias_bps: float = 0.0,
+        meta_label_stage: MetaLabelGateStage | None = None,
     ) -> ComposedOrderEngine:
         overlays: list[BaseRiskOverlay] = []
         if self.cfg.pipeline_preset != "pure_proba" and self.cfg.vol_target_annual is not None:
@@ -405,6 +515,13 @@ class PolicySelector:
             edge_center_window=self.cfg.edge_center_window,
             edge_bias_bps=edge_bias_bps,
             pipeline_preset=self.cfg.pipeline_preset,
+            meta_label_stage=meta_label_stage,
+        )
+
+    @classmethod
+    def _candidate_complexity(cls, cand: PolicyCandidateResult) -> float:
+        return cls._policy_complexity(cand.policy_name) + (
+            0.25 if cand.meta_label_threshold > 0.0 else 0.0
         )
 
     @staticmethod

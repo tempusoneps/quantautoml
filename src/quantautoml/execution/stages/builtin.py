@@ -334,6 +334,7 @@ class VolatilityTargetStage(BaseExecutionStage):
             close_t=state.bar.close,
             confidence_t=state.signals.get("confidence", 1.0),
         )
+        state.signals["realized_vol"] = self.overlay.last_ann_vol
 
     def to_spec(self) -> StageSpec:
         return StageSpec(

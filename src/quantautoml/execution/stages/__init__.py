@@ -19,6 +19,7 @@ from quantautoml.execution.stages.builtin import (
     minute_of_day_from_ts,
     parse_hhmm,
 )
+from quantautoml.execution.stages.meta_label import MetaLabelGateStage, extract_meta_features
 from quantautoml.execution.stages.registry import (
     EXECUTION_STAGE_REGISTRY,
     build_stage_from_spec,
@@ -33,6 +34,7 @@ __all__ = [
     "EdgeEVStage",
     "EntropyGateStage",
     "ExecutionState",
+    "MetaLabelGateStage",
     "NoTradeBandStage",
     "PolicyStage",
     "SessionFlatStage",
@@ -41,6 +43,7 @@ __all__ = [
     "StageSpec",
     "VolatilityTargetStage",
     "build_stage_from_spec",
+    "extract_meta_features",
     "minute_of_day_from_ts",
     "parse_hhmm",
     "register_execution_stage",
