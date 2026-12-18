@@ -37,7 +37,15 @@ from quantautoml.execution.stages.builtin import (
 )
 from quantautoml.execution.turnover import NoTradeBandController
 
-_FORBIDDEN_FIT_SEGMENTS: frozenset[str] = frozenset({"val", "validation", "oos", "test"})
+_FORBIDDEN_FIT_SEGMENTS: tuple[str, ...] = ("val", "validation", "oos", "test")
+
+
+def _is_forbidden_segment_name(seg_name: str) -> bool:
+    norm = seg_name.strip().lower()
+    return any(
+        norm == tok or norm.startswith(f"{tok}_") or norm.startswith(f"{tok}-")
+        for tok in _FORBIDDEN_FIT_SEGMENTS
+    )
 
 
 class _RiskOverlayAdapterStage(BaseExecutionStage):
@@ -125,11 +133,26 @@ class ExecutionPipeline:
 
     def fit(self, ctx: StageFitContext) -> Self:
         """Fit stages sequentially strictly on calibration segments (RULE-1 enforced)."""
-        for seg_name, _, _ in ctx.cal_segments:
-            if seg_name.strip().lower() in _FORBIDDEN_FIT_SEGMENTS:
+        seen_ts: NDArray[np.int64] | None = None
+        for seg_name, seg_ctx, _ in ctx.cal_segments:
+            if _is_forbidden_segment_name(seg_name):
                 raise DataLeakageError(
                     f"ExecutionPipeline.fit() forbids non-calibration segment {seg_name!r} (RULE-1)"
                 )
+            ts_arr = np.asarray(seg_ctx.timestamps).astype("datetime64[ns]")
+            valid_ts = np.unique(ts_arr[~np.isnat(ts_arr)].astype(np.int64))
+            if seen_ts is None:
+                seen_ts = valid_ts
+            elif valid_ts.size > 0 and seen_ts.size > 0:
+                overlap = np.intersect1d(seen_ts, valid_ts, assume_unique=True)
+                if overlap.size > 0:
+                    raise DataLeakageError(
+                        f"ExecutionPipeline.fit() detected {overlap.size} overlapping timestamp(s) "
+                        f"in calibration segment {seg_name!r} (RULE-1)"
+                    )
+                seen_ts = np.union1d(seen_ts, valid_ts)
+            elif valid_ts.size > 0:
+                seen_ts = valid_ts
 
         fitted: list[BaseExecutionStage] = []
         last_edge_stage: EdgeEVStage | None = None
@@ -139,7 +162,7 @@ class ExecutionPipeline:
                 stage.fit(ctx, cal_edges=cal_edges)
             else:
                 stage.fit(ctx)
-            if isinstance(stage, EdgeEVStage):
+            if type(stage) is EdgeEVStage:
                 last_edge_stage = stage
             fitted.append(stage)
         return self
@@ -196,7 +219,7 @@ class ExecutionPipeline:
         confidence = np.empty(n, dtype=np.float64)
         proba64 = np.asarray(ctx.proba, dtype=np.float64)
 
-        if stream.stages and isinstance(stream.stages[0], EdgeEVStage):
+        if stream.stages and type(stream.stages[0]) is EdgeEVStage:
             edge_stage = stream.stages[0]
             v_edge = edge_stage.edge_estimator.transform(proba64)
             v_std = edge_stage.edge_estimator.transform_std(proba64)

@@ -182,10 +182,67 @@ def test_execution_pipeline_custom_stage_and_batch_streaming_parity() -> None:
 def test_execution_pipeline_fit_rejects_val_or_oos_leakage() -> None:
     ctx, y = _tiny_exec_ctx(20)
     pipe = ExecutionPipeline([EdgeCenterStage(cal_center=True)])
-    for forbidden in ("val", "oos", "test"):
+    for forbidden in ("val", "val_0", "val-fold", "validation_1", "oos", "oos_fold1", "test", "test-fold"):
         bad_ctx = StageFitContext(cal_segments=((forbidden, ctx, y),), periods_per_year=12000.0)
         with pytest.raises(DataLeakageError):
             pipe.fit(bad_ctx)
+
+    # Pairwise timestamp overlap across calibration segments must raise DataLeakageError
+    ctx2, y2 = _tiny_exec_ctx(20)
+    overlap_ctx = StageFitContext(
+        cal_segments=(("cal_a", ctx, y), ("cal_b", ctx2, y2)),
+        periods_per_year=12000.0,
+    )
+    with pytest.raises(DataLeakageError):
+        pipe.fit(overlap_ctx)
+
+
+def test_edge_ev_stage_fit_segments_immune_to_cross_embargo_price_jump() -> None:
+    ctx_a, y_a = _tiny_exec_ctx(25)
+    ts_b = ctx_a.timestamps + np.timedelta64(1, "D")
+    # 5x price jump between cal_a (~100) and cal_b (~500) with identical intra-segment returns
+    ctx_b_jump = ExecutionContext(
+        proba=ctx_a.proba,
+        scores=ctx_a.scores,
+        classes=ctx_a.classes,
+        open_px=ctx_a.open_px * 5.0,
+        high_px=ctx_a.high_px * 5.0,
+        low_px=ctx_a.low_px * 5.0,
+        close_px=ctx_a.close_px * 5.0,
+        timestamps=ts_b,
+        cost_bps=ctx_a.cost_bps,
+    )
+    ref_edge = ExpectedReturnEdge(horizon=5).fit(
+        y=y_a, close_px=ctx_a.close_px, classes=ctx_a.classes
+    )
+    stage = EdgeEVStage(horizon=5)
+    pipe = ExecutionPipeline([stage])
+    pipe.fit(
+        StageFitContext(
+            cal_segments=(("cal_a", ctx_a, y_a), ("cal_b", ctx_b_jump, y_a)),
+            periods_per_year=12000.0,
+        )
+    )
+    np.testing.assert_allclose(stage.edge_estimator.class_means_bps, ref_edge.class_means_bps, atol=1e-11)
+    np.testing.assert_allclose(stage.edge_estimator.class_vars_bps2, ref_edge.class_vars_bps2, atol=1e-9)
+
+
+def test_custom_edge_ev_subclass_not_bypassed_by_batch_fast_path() -> None:
+    class _OffsetEdgeEVStage(EdgeEVStage):
+        name: ClassVar[str] = "offset_edge_ev"
+
+        def step(self, state: ExecutionState) -> None:
+            super().step(state)
+            state.signals["edge_bps"] += 50.0
+            state.signals["raw_edge_bps"] += 50.0
+
+    ctx, y = _tiny_exec_ctx(15)
+    edge_est = ExpectedReturnEdge(horizon=5).fit(y=y, close_px=ctx.close_px, classes=ctx.classes)
+    base_pipe = ExecutionPipeline([EdgeEVStage(edge_estimator=edge_est)])
+    sub_pipe = ExecutionPipeline([_OffsetEdgeEVStage(edge_estimator=edge_est)])
+    base_plan = base_pipe.generate_batch(ctx)
+    sub_plan = sub_pipe.generate_batch(ctx)
+    np.testing.assert_allclose(sub_plan.edge_bps, base_plan.edge_bps + 50.0, atol=1e-12)
 
 
 def test_execution_registry_and_presets() -> None:
@@ -298,3 +355,71 @@ def test_composed_engine_selector_and_standalone_parity_with_cal_center_and_neg_
         ctx_v.proba, ctx_v.scores, ctx_v.close_px, ctx_v.cost_bps, timestamps=ctx_v.timestamps
     )
     assert legacy_w.shape == (len(ctx_v.close_px),)
+
+
+def test_combined_edge_bias_and_rolling_center_parity(tmp_path: Path) -> None:
+    ctx, y = _tiny_exec_ctx(35)
+    edge_est = ExpectedReturnEdge(horizon=5).fit(y=y, close_px=ctx.close_px, classes=ctx.classes)
+    policy = CostAwareDeadzonePolicy(cost_multiplier=1.2, exit_multiplier=-0.5)
+    bias_bps = 3.25
+    center_win = 5
+
+    engine = ComposedOrderEngine(
+        edge_estimator=edge_est,
+        policy=policy,
+        session_flat_time="14:25",
+        session_scaling=False,
+        edge_bias_bps=bias_bps,
+        edge_center_window=center_win,
+        pipeline_preset="pure_proba",
+    )
+    art = PolicyArtifact(
+        policy_name=policy.name,
+        classes=list(ctx.classes),
+        class_means_bps=list(edge_est.class_means_bps),
+        class_vars_bps2=list(edge_est.class_vars_bps2),
+        edge_horizon=5,
+        policy_params=policy.params_dict(),
+        rebalance_delta=0.0,
+        vol_target_annual=None,
+        vol_lookback=10,
+        periods_per_year=12000.0,
+        min_confidence=0.0,
+        execution_price="next_open",
+        session_flat_time="14:25",
+        session_scaling=False,
+        edge_center_window=center_win,
+        edge_bias_bps=bias_bps,
+        pipeline_preset="pure_proba",
+        stages=[s.model_dump() for s in engine.pipeline.stage_specs()],
+        fitted_on_segments=["cal_a"],
+        selected_on_segment="val",
+    )
+
+    eng_w = engine.generate_batch(ctx).target_weights
+    pipe_w = engine.pipeline.generate_batch(ctx).target_weights
+    stream = engine.create_stream()
+    stream_w = np.array(
+        [
+            stream.step(
+                proba_t=ctx.proba[t],
+                score_t=float(ctx.scores[t]),
+                close_t=float(ctx.close_px[t]),
+                cost_bps=ctx.cost_bps,
+                timestamp_t=ctx.timestamps[t],
+            )
+            for t in range(len(ctx.close_px))
+        ],
+        dtype=np.float64,
+    )
+
+    art_path, eng_path = export_order_engine(art, tmp_path / "exec_combo")
+    OrderEngine = _load_order_engine_cls(eng_path)
+    standalone_w = OrderEngine(art_path).generate_batch(
+        ctx.proba, ctx.scores, ctx.close_px, ctx.cost_bps, timestamps=ctx.timestamps
+    )
+
+    assert np.count_nonzero(eng_w) > 0
+    np.testing.assert_allclose(eng_w, pipe_w, atol=1e-12)
+    np.testing.assert_allclose(eng_w, stream_w, atol=1e-12)
+    np.testing.assert_allclose(eng_w, standalone_w, atol=1e-12)
