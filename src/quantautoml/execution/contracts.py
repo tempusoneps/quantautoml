@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -97,5 +97,8 @@ class PolicyArtifact(BaseModel):
     session_bar_minutes: int = 5
     session_scaling: bool = True
     edge_center_window: int = 0
+    edge_bias_bps: float = 0.0
+    pipeline_preset: Literal["standard", "pure_proba"] = "standard"
+    stages: list[dict[str, Any]] = Field(default_factory=list)
     fitted_on_segments: list[str]
     selected_on_segment: str

@@ -74,8 +74,8 @@ class CostAwareDeadzonePolicy(BaseOrderPolicy):
     def __init__(self, cost_multiplier: float = 2.5, exit_multiplier: float = 0.0) -> None:
         if cost_multiplier <= 0.0:
             raise ValueError("cost_multiplier must be > 0")
-        if exit_multiplier < 0.0 or exit_multiplier > cost_multiplier:
-            raise ValueError("require 0 <= exit_multiplier <= cost_multiplier")
+        if exit_multiplier < -cost_multiplier or exit_multiplier > cost_multiplier:
+            raise ValueError("require -cost_multiplier <= exit_multiplier <= cost_multiplier")
         self.cost_multiplier = float(cost_multiplier)
         self.exit_multiplier = float(exit_multiplier)
         self._state: float = 0.0

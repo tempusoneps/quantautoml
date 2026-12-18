@@ -382,6 +382,8 @@ class ExecutionConfig(_Strict):
     mdd_penalty_weight: float = Field(default=5.0, ge=0.0)
     complexity_penalty: float = Field(default=0.05, ge=0.0)
     hurdle_ratio: float = Field(default=0.05, ge=0.0)
+    pipeline_preset: Literal["standard", "pure_proba"] = "standard"
+    edge_cal_center: bool = False
 
     @field_validator("candidates")
     @classmethod
@@ -404,13 +406,22 @@ class ExecutionConfig(_Strict):
             raise ValueError("grid values must be finite and > 0")
         return v
 
-    @field_validator("ev_z_exit_grid", "exit_multiplier_grid", "deadzone_bps_grid")
+    @field_validator("ev_z_exit_grid", "deadzone_bps_grid")
     @classmethod
     def _validate_nonneg_grid(cls, v: list[float]) -> list[float]:
         if not v:
             raise ValueError("grid must not be empty")
         if any(not math.isfinite(x) or x < 0.0 for x in v):
             raise ValueError("grid values must be finite and >= 0")
+        return v
+
+    @field_validator("exit_multiplier_grid")
+    @classmethod
+    def _validate_exit_multiplier_grid(cls, v: list[float]) -> list[float]:
+        if not v:
+            raise ValueError("exit_multiplier_grid must not be empty")
+        if any(not math.isfinite(x) or x < -20.0 or x > 20.0 for x in v):
+            raise ValueError("exit_multiplier_grid values must be finite and in [-20, 20]")
         return v
 
     @field_validator("rebalance_delta_grid")
