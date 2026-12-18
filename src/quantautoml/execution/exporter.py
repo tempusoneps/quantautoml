@@ -59,7 +59,7 @@ def build_engine_from_artifact(artifact: PolicyArtifact) -> ComposedOrderEngine:
         raise ExecutionError(f"Unsupported policy_name in artifact: {artifact.policy_name!r}")
 
     overlays: list[BaseRiskOverlay] = []
-    if artifact.vol_target_annual is not None:
+    if artifact.pipeline_preset != "pure_proba" and artifact.vol_target_annual is not None:
         overlays.append(
             VolatilityTargetOverlay(
                 vol_target_annual=artifact.vol_target_annual,
@@ -79,6 +79,8 @@ def build_engine_from_artifact(artifact: PolicyArtifact) -> ComposedOrderEngine:
         session_bar_minutes=artifact.session_bar_minutes,
         session_scaling=artifact.session_scaling,
         edge_center_window=artifact.edge_center_window,
+        edge_bias_bps=artifact.edge_bias_bps,
+        pipeline_preset=artifact.pipeline_preset,
     )
 
 
