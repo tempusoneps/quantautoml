@@ -215,7 +215,13 @@ quantautoml/
 │       │   ├── policies.py           # Các chính sách vị thế (Deadzone, NeutralCross, RiskAdjustedEVPolicy...)
 │       │   ├── risk.py               # Quản trị rủi ro vị thế (vol targeting, EOD flat, leverage/caps)
 │       │   ├── turnover.py           # Rebalance deadband & cost-aware turnover governor
-│       │   ├── engine.py             # OrderEngine hợp nhất edge -> policy -> risk -> turnover
+│       │   ├── stages/               # Kiến trúc stage lắp ghép nhân quả (BaseExecutionStage + Registry)
+│       │   │   ├── __init__.py       # Export hợp đồng stage, 7 built-in stage và registry
+│       │   │   ├── base.py           # BarInput, ExecutionState (signals), StageFitContext, StageSpec, BaseExecutionStage
+│       │   │   ├── builtin.py        # 7 stage chuẩn (EdgeEV, EdgeCenter, Policy, VolTarget, EntropyGate, SessionFlat, NoTradeBand)
+│       │   │   └── registry.py       # EXECUTION_STAGE_REGISTRY, register_execution_stage(), build_stage_from_spec()
+│       │   ├── pipeline.py           # ExecutionPipeline & StreamingExecutionPipeline (fit chống leakage, Batch == Streaming)
+│       │   ├── engine.py             # ComposedOrderEngine (ủy quyền cho ExecutionPipeline) & StreamingOrderEngine
 │       │   ├── selector.py           # PolicySelector (Cal-A/Cal-B tournament + stability-aware Val score + hurdle)
 │       │   ├── exporter.py           # Xuất order_engine.py độc lập thuần numpy & build_engine_from_artifact()
 │       │   ├── runner.py             # ExecutionRunner nạp pre-refit OOS cal cache chống refit leakage
@@ -276,7 +282,7 @@ flowchart TD
 | `models` | Quản lý pool mô hình GBDT Trio (và `FactorizedGBDCandidate`), tổ chức đấu loại 30 trials và tối ưu siêu tham số bằng Optuna. | `GBDTTrioPool`, `FactorizedGBDCandidate`, `ModelTournament`, `EnsembleDecisionEngine`, `DeepOptunaTuner` | `lightgbm`, `catboost`, `xgboost`, `optuna`, `common`, `metrics` |
 | `ensemble` | Tối ưu hóa trọng số lồi SLSQP khả vi $C^2$, hiệu chuẩn xác suất Temperature Scaling (kèm ECE guard) và prior-power class decoding. | `SmoothSLSQPOptimizer`, `BootstrapShrinkageEnsemble`, `TemperatureCalibrator` | `scipy.optimize`, `numpy`, `common`, `metrics` |
 | `packaging` | Xuất toàn bộ mô hình (đơn/đa đầu factorized) và tiền xử lý thành ONNX Model Bundle độc lập, kiểm tra sai số số học $< 10^{-4}$. | `ONNXBundleExporter`, `validate_numerical_precision()`, `FeatureSchemaContract` | `onnx`, `onnxruntime`, `common` |
-| `execution` | Chuyển xác suất dự báo thành kế hoạch tỷ trọng vị thế (Predict-to-Order), chọn policy trên Cal/Val chống refit leakage và xuất `order_engine.py` độc lập. | `ExpectedReturnEdge`, `PolicySelector`, `OrderEngine`, `ExecutionRunner`, `export_order_engine()` | `numpy`, `common`, `packaging` |
+| `execution` | Chuyển xác suất dự báo thành kế hoạch tỷ trọng vị thế (Predict-to-Order) qua `ExecutionPipeline` dạng stage lắp ghép nhân quả, chọn policy trên Cal/Val chống refit leakage và xuất `order_engine.py` độc lập. | `ExecutionPipeline`, `StreamingExecutionPipeline`, `BaseExecutionStage`, `EXECUTION_STAGE_REGISTRY`, `register_execution_stage()`, `ComposedOrderEngine`, `ExpectedReturnEdge`, `PolicySelector`, `export_order_engine()` | `numpy`, `common`, `packaging` |
 | `backtest` | Mô phỏng danh mục thực tế có tính phí giao dịch, trượt giá và dải đệm trễ (Tier 1 & Tier 2 `tempusonebt`) để nghiệm thu độc lập trên OOS. | `FrictionCostModel`, `HysteresisBuffer`, `evaluate_oos_performance()`, `OOSBacktestRunner`, `RealWorldBacktestRunner` | `numpy`, `pandas`, `tempusonebt`, `common`, `metrics`, `packaging` |
 
 ---
