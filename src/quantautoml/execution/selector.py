@@ -201,14 +201,27 @@ class PolicySelector:
             close_px=fit_close,
             classes=val_ctx.classes,
         )
+        if self.cfg.edge_cal_center:
+            cal_edges = np.concatenate([edge_est.transform(c.proba) for _, c, _ in cal_contexts])
+            finite_edges = cal_edges[np.isfinite(cal_edges)]
+            edge_bias_bps = float(np.mean(finite_edges)) if finite_edges.size > 0 else 0.0
+        else:
+            edge_bias_bps = 0.0
         periods = _periods_per_year(val_ctx.timestamps)
         candidate_specs = self._build_candidates()
         if not candidate_specs:
             raise ExecutionError("No execution policy candidates generated from config")
 
         results: list[PolicyCandidateResult] = []
+        engines_by_id: dict[int, ComposedOrderEngine] = {}
         for policy, delta in candidate_specs:
-            engine = self._compose(edge_est, policy, delta, periods)
+            engine = self._compose(
+                edge_est,
+                policy,
+                delta,
+                periods,
+                edge_bias_bps=edge_bias_bps,
+            )
             cal_metrics: dict[str, ExecutionMetricsSummary] = {}
             cal_sharpes: list[float] = []
             cal_mdds: list[float] = []
@@ -244,21 +257,21 @@ class PolicySelector:
                 ctx=val_ctx,
                 execution_price=self.cfg.execution_price,
             )
-            results.append(
-                PolicyCandidateResult(
-                    policy_name=policy.name,
-                    policy_params=policy.params_dict(),
-                    rebalance_delta=delta,
-                    cal_score=cal_score,
-                    cal_net_sharpe=mean_cal_sharpe,
-                    val_net_sharpe=val_summary.net_sharpe,
-                    val_net_return_pct=val_summary.net_return_pct,
-                    val_mdd=val_summary.max_drawdown,
-                    val_n_trades=val_summary.n_trades,
-                    cal_metrics=cal_metrics,
-                    val_metrics=val_summary,
-                )
+            cand_result = PolicyCandidateResult(
+                policy_name=policy.name,
+                policy_params=policy.params_dict(),
+                rebalance_delta=delta,
+                cal_score=cal_score,
+                cal_net_sharpe=mean_cal_sharpe,
+                val_net_sharpe=val_summary.net_sharpe,
+                val_net_return_pct=val_summary.net_return_pct,
+                val_mdd=val_summary.max_drawdown,
+                val_n_trades=val_summary.n_trades,
+                cal_metrics=cal_metrics,
+                val_metrics=val_summary,
             )
+            results.append(cand_result)
+            engines_by_id[id(cand_result)] = engine
 
         # Rank top candidates per policy family on Cal, then pick best stability-adjusted on Cal+Val
         by_cal = sorted(results, key=lambda r: r.cal_score, reverse=True)
@@ -286,6 +299,7 @@ class PolicySelector:
                 chosen = baseline
                 hurdle_applied = True
 
+        chosen_engine = engines_by_id[id(chosen)]
         artifact = PolicyArtifact(
             policy_name=chosen.policy_name,
             classes=[float(c) for c in val_ctx.classes],
@@ -303,6 +317,9 @@ class PolicySelector:
             session_bar_minutes=self.cfg.session_bar_minutes,
             session_scaling=self.cfg.session_scaling,
             edge_center_window=self.cfg.edge_center_window,
+            edge_bias_bps=edge_bias_bps,
+            pipeline_preset=self.cfg.pipeline_preset,
+            stages=[s.model_dump() for s in chosen_engine.pipeline.stage_specs()],
             fitted_on_segments=[name for name, _, _ in cal_contexts],
             selected_on_segment=val_name,
         )
@@ -327,7 +344,7 @@ class PolicySelector:
                         )
         if "cost_aware_deadzone" in cfg.candidates:
             for mult, exit_m in itertools.product(cfg.cost_multiplier_grid, cfg.exit_multiplier_grid):
-                if exit_m <= mult:
+                if -mult <= exit_m <= mult:
                     specs.append(
                         (CostAwareDeadzonePolicy(cost_multiplier=mult, exit_multiplier=exit_m), 0.0)
                     )
@@ -363,9 +380,11 @@ class PolicySelector:
         policy: BaseOrderPolicy,
         delta: float,
         periods: float,
+        *,
+        edge_bias_bps: float = 0.0,
     ) -> ComposedOrderEngine:
         overlays: list[BaseRiskOverlay] = []
-        if self.cfg.vol_target_annual is not None:
+        if self.cfg.pipeline_preset != "pure_proba" and self.cfg.vol_target_annual is not None:
             overlays.append(
                 VolatilityTargetOverlay(
                     vol_target_annual=self.cfg.vol_target_annual,
@@ -384,6 +403,8 @@ class PolicySelector:
             session_bar_minutes=self.cfg.session_bar_minutes,
             session_scaling=self.cfg.session_scaling,
             edge_center_window=self.cfg.edge_center_window,
+            edge_bias_bps=edge_bias_bps,
+            pipeline_preset=self.cfg.pipeline_preset,
         )
 
     @staticmethod

@@ -2,13 +2,41 @@
 
 from __future__ import annotations
 
+import ast
+import importlib.util
+import json
+from pathlib import Path
+from typing import ClassVar
+
 import numpy as np
 import pytest
 from pydantic import ValidationError
 
 from quantautoml.common.config import ExecutionConfig
-from quantautoml.execution.contracts import PolicyArtifact
+from quantautoml.common.exceptions import DataLeakageError
+from quantautoml.execution.contracts import ExecutionContext, PolicyArtifact
+from quantautoml.execution.edge import ExpectedReturnEdge
+from quantautoml.execution.engine import ComposedOrderEngine
+from quantautoml.execution.exporter import build_engine_from_artifact, export_order_engine
+from quantautoml.execution.pipeline import ExecutionPipeline
 from quantautoml.execution.policies import CostAwareDeadzonePolicy
+from quantautoml.execution.selector import PolicySelector
+from quantautoml.execution.stages import (
+    EXECUTION_STAGE_REGISTRY,
+    BarInput,
+    BaseExecutionStage,
+    EdgeCenterStage,
+    EdgeEVStage,
+    ExecutionState,
+    NoTradeBandStage,
+    PolicyStage,
+    SessionFlatStage,
+    StageFitContext,
+    StageSpec,
+    VolatilityTargetStage,
+    build_stage_from_spec,
+    register_execution_stage,
+)
 
 
 def test_execution_config_modular_fields_and_negative_exit_multiplier() -> None:
@@ -63,30 +91,6 @@ def test_cost_aware_deadzone_allows_negative_exit_multiplier_reversal_hysteresis
 
     with pytest.raises(ValueError):
         CostAwareDeadzonePolicy(cost_multiplier=3.0, exit_multiplier=-3.5)
-
-
-from typing import ClassVar
-
-from quantautoml.common.exceptions import DataLeakageError
-from quantautoml.execution.contracts import ExecutionContext
-from quantautoml.execution.edge import ExpectedReturnEdge
-from quantautoml.execution.pipeline import ExecutionPipeline
-from quantautoml.execution.stages import (
-    EXECUTION_STAGE_REGISTRY,
-    BarInput,
-    BaseExecutionStage,
-    EdgeCenterStage,
-    EdgeEVStage,
-    ExecutionState,
-    NoTradeBandStage,
-    PolicyStage,
-    SessionFlatStage,
-    StageFitContext,
-    StageSpec,
-    VolatilityTargetStage,
-    build_stage_from_spec,
-    register_execution_stage,
-)
 
 
 def _tiny_exec_ctx(n: int = 30) -> tuple[ExecutionContext, np.ndarray]:
@@ -221,3 +225,76 @@ def test_execution_registry_and_presets() -> None:
     )
     assert any(isinstance(s, VolatilityTargetStage) for s in p_std.stages)
     assert not any(isinstance(s, VolatilityTargetStage) for s in p_pure.stages)
+
+
+def _load_order_engine_cls(path: Path):
+    spec = importlib.util.spec_from_file_location("standalone_oe_test", path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.OrderEngine
+
+
+def test_composed_engine_selector_and_standalone_parity_with_cal_center_and_neg_exit(
+    tmp_path: Path,
+) -> None:
+    ctx_a, y_a = _tiny_exec_ctx(35)
+    ctx_v, y_v = _tiny_exec_ctx(35)
+    cfg = ExecutionConfig(
+        candidates=["cost_aware_deadzone"],
+        edge_horizon=5,
+        cost_multiplier_grid=[1.5],
+        exit_multiplier_grid=[-0.5, 0.0],
+        edge_cal_center=True,
+        pipeline_preset="pure_proba",
+        vol_target_annual=0.15,
+        vol_lookback=10,
+        min_trades_per_segment=1,
+        session_scaling=False,
+    )
+    sel = PolicySelector(cfg, session_flat_time="14:25")
+    res = sel.select(
+        fit_y=y_a,
+        fit_close=ctx_a.close_px,
+        cal_contexts=[("cal_a", ctx_a, np.arange(len(y_a), dtype=np.int64))],
+        val_context=("val", ctx_v, np.arange(len(y_a), len(y_a) + len(y_v), dtype=np.int64)),
+    )
+    art = res.artifact
+    assert art.pipeline_preset == "pure_proba"
+    assert len(art.stages) >= 4
+    assert np.isfinite(art.edge_bias_bps)
+
+    engine = build_engine_from_artifact(art)
+    assert isinstance(engine, ComposedOrderEngine)
+    assert isinstance(engine.pipeline, ExecutionPipeline)
+    batch_w = engine.generate_batch(ctx_v).target_weights
+
+    art_path, eng_path = export_order_engine(art, tmp_path / "exec")
+    OrderEngine = _load_order_engine_cls(eng_path)
+    standalone = OrderEngine(art_path)
+    standalone_w = standalone.generate_batch(
+        ctx_v.proba, ctx_v.scores, ctx_v.close_px, ctx_v.cost_bps, timestamps=ctx_v.timestamps
+    )
+    np.testing.assert_allclose(batch_w, standalone_w, atol=1e-12)
+
+    # RULE-2 AST check
+    tree = ast.parse(eng_path.read_text(encoding="utf-8"))
+    allowed = {"__future__", "json", "math", "bisect", "collections", "pathlib", "numpy"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                assert alias.name.split(".")[0] in allowed
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            assert node.module.split(".")[0] in allowed
+
+    # Legacy artifact compatibility (missing edge_bias_bps, pipeline_preset, stages)
+    legacy = json.loads(art_path.read_text(encoding="utf-8"))
+    for k in ("edge_bias_bps", "pipeline_preset", "stages"):
+        legacy.pop(k, None)
+    legacy_path = tmp_path / "exec" / "legacy_artifact.json"
+    legacy_path.write_text(json.dumps(legacy), encoding="utf-8")
+    legacy_eng = OrderEngine(legacy_path)
+    legacy_w = legacy_eng.generate_batch(
+        ctx_v.proba, ctx_v.scores, ctx_v.close_px, ctx_v.cost_bps, timestamps=ctx_v.timestamps
+    )
+    assert legacy_w.shape == (len(ctx_v.close_px),)

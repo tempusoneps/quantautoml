@@ -5,14 +5,16 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Sequence
 from copy import deepcopy
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
 
 from quantautoml.execution.contracts import ExecutionContext, OrderPlan
 from quantautoml.execution.edge import ExpectedReturnEdge, entropy_confidence
+from quantautoml.execution.pipeline import ExecutionPipeline
 from quantautoml.execution.policies import BaseOrderPolicy
-from quantautoml.execution.risk import BaseRiskOverlay
+from quantautoml.execution.risk import BaseRiskOverlay, VolatilityTargetOverlay
 from quantautoml.execution.turnover import NoTradeBandController
 
 
@@ -39,15 +41,25 @@ class StreamingOrderEngine:
         session_bar_minutes: int = 5,
         session_scaling: bool = True,
         edge_center_window: int = 0,
+        edge_bias_bps: float = 0.0,
+        pipeline_preset: Literal["standard", "pure_proba"] = "standard",
     ) -> None:
+        if pipeline_preset not in ("standard", "pure_proba"):
+            raise ValueError(f"Unsupported pipeline_preset: {pipeline_preset!r}")
         self._edge = edge_estimator
         self._policy = deepcopy(policy)
         self._turnover = deepcopy(turnover_controller)
-        self._overlays = [deepcopy(ov) for ov in risk_overlays]
+        self._pipeline_preset: Literal["standard", "pure_proba"] = pipeline_preset
+        self._overlays = [
+            deepcopy(ov)
+            for ov in risk_overlays
+            if not (pipeline_preset == "pure_proba" and isinstance(ov, VolatilityTargetOverlay))
+        ]
         self._flat_minutes = _parse_hhmm(session_flat_time)
         self._bar_minutes = max(int(session_bar_minutes), 1)
         self._session_scaling = bool(session_scaling)
         self._edge_center_window = max(int(edge_center_window), 0)
+        self._edge_bias_bps: float = float(edge_bias_bps)
         self._edge_buf: deque[float] = deque()
         self._edge_sum: float = 0.0
         self._prev_weight: float = 0.0
@@ -69,13 +81,20 @@ class StreamingOrderEngine:
         self._prev_weight = 0.0
 
     def _center_edge(self, edge_t: float) -> float:
-        if self._edge_center_window < 2 or not np.isfinite(edge_t):
+        if not np.isfinite(edge_t):
             return edge_t
-        centered = edge_t - (self._edge_sum / float(len(self._edge_buf))) if self._edge_buf else edge_t
+        shifted = float(edge_t) - self._edge_bias_bps
+        if self._edge_center_window < 2:
+            return shifted
+        centered = (
+            shifted - (self._edge_sum / float(len(self._edge_buf)))
+            if self._edge_buf
+            else shifted
+        )
         if len(self._edge_buf) == self._edge_center_window:
             self._edge_sum -= self._edge_buf.popleft()
-        self._edge_buf.append(float(edge_t))
-        self._edge_sum += float(edge_t)
+        self._edge_buf.append(shifted)
+        self._edge_sum += shifted
         return float(centered)
 
     def step_precomputed(
@@ -158,15 +177,37 @@ class ComposedOrderEngine:
         session_bar_minutes: int = 5,
         session_scaling: bool = True,
         edge_center_window: int = 0,
+        edge_bias_bps: float = 0.0,
+        pipeline_preset: Literal["standard", "pure_proba"] = "standard",
     ) -> None:
+        if pipeline_preset not in ("standard", "pure_proba"):
+            raise ValueError(f"Unsupported pipeline_preset: {pipeline_preset!r}")
         self.edge_estimator = edge_estimator
         self.policy = policy
         self.turnover_controller = turnover_controller or NoTradeBandController(delta=0.0)
-        self.risk_overlays = tuple(risk_overlays)
+        self.pipeline_preset: Literal["standard", "pure_proba"] = pipeline_preset
+        self.edge_bias_bps: float = float(edge_bias_bps)
+        self.risk_overlays = tuple(
+            ov
+            for ov in risk_overlays
+            if not (pipeline_preset == "pure_proba" and isinstance(ov, VolatilityTargetOverlay))
+        )
         self.session_flat_time = session_flat_time
         self.session_bar_minutes = max(int(session_bar_minutes), 1)
         self.session_scaling = bool(session_scaling)
         self.edge_center_window = max(int(edge_center_window), 0)
+        self.pipeline: ExecutionPipeline = ExecutionPipeline.from_preset(
+            self.pipeline_preset,
+            edge_estimator=self.edge_estimator,
+            policy=self.policy,
+            turnover_controller=self.turnover_controller,
+            risk_overlays=self.risk_overlays,
+            session_flat_time=self.session_flat_time,
+            session_bar_minutes=self.session_bar_minutes,
+            session_scaling=self.session_scaling,
+            edge_bias_bps=self.edge_bias_bps,
+            edge_center_window=self.edge_center_window,
+        )
 
     def create_stream(self) -> StreamingOrderEngine:
         return StreamingOrderEngine(
@@ -178,32 +219,9 @@ class ComposedOrderEngine:
             session_bar_minutes=self.session_bar_minutes,
             session_scaling=self.session_scaling,
             edge_center_window=self.edge_center_window,
+            edge_bias_bps=self.edge_bias_bps,
+            pipeline_preset=self.pipeline_preset,
         )
 
     def generate_batch(self, ctx: ExecutionContext) -> OrderPlan:
-        edge_bps = self.edge_estimator.transform(ctx.proba)
-        std_bps = self.edge_estimator.transform_std(ctx.proba)
-        conf = entropy_confidence(ctx.proba)
-        stream = self.create_stream()
-        n = len(ctx.close_px)
-        mods = (
-            (ctx.timestamps.astype("datetime64[m]").astype(np.int64) % 1440)
-            if self.session_flat_time is not None
-            else None
-        )
-        weights = np.empty(n, dtype=np.float64)
-        for t in range(n):
-            weights[t] = stream.step_precomputed(
-                edge_t=float(edge_bps[t]),
-                conf_t=float(conf[t]),
-                score_t=float(ctx.scores[t]),
-                close_t=float(ctx.close_px[t]),
-                cost_bps=ctx.cost_bps,
-                minute_of_day=None if mods is None else int(mods[t]),
-                std_t=float(std_bps[t]),
-            )
-        return OrderPlan(
-            target_weights=weights,
-            edge_bps=edge_bps,
-            confidence=conf,
-        )
+        return self.pipeline.generate_batch(ctx)

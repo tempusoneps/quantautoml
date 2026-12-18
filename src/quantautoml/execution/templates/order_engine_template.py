@@ -27,10 +27,14 @@ class OrderEngine:
         self._bar_minutes: int = max(int(cfg.get("session_bar_minutes", 5)), 1)
         self._session_scaling: bool = bool(cfg.get("session_scaling", True))
         self._edge_center_window: int = max(int(cfg.get("edge_center_window", 0)), 0)
+        self._edge_bias_bps: float = float(cfg.get("edge_bias_bps", 0.0))
+        self._pipeline_preset: str = str(cfg.get("pipeline_preset", "standard"))
         self._params: dict[str, object] = dict(cfg["policy_params"])
         self._delta: float = float(cfg["rebalance_delta"])
         vta = cfg.get("vol_target_annual")
-        self._vol_target: float | None = None if vta is None else float(vta)
+        self._vol_target: float | None = (
+            None if (vta is None or self._pipeline_preset == "pure_proba") else float(vta)
+        )
         self._vol_lookback: int = int(cfg["vol_lookback"])
         self._periods_per_year: float = float(cfg["periods_per_year"])
         self._sqrt_ppy: float = float(np.sqrt(self._periods_per_year))
@@ -179,12 +183,20 @@ class OrderEngine:
         edge_t = float(p @ self._means)
         var_t = float(np.sum(p * (self._vars + (self._means - edge_t) ** 2)))
         std_t = float(np.sqrt(max(var_t, 1.0)))
-        if self._edge_center_window >= 2 and np.isfinite(edge_t):
-            eff_edge = edge_t - (self._edge_sum / float(len(self._edge_buf))) if self._edge_buf else edge_t
-            if len(self._edge_buf) == self._edge_center_window:
-                self._edge_sum -= self._edge_buf.popleft()
-            self._edge_buf.append(edge_t)
-            self._edge_sum += edge_t
+        if np.isfinite(edge_t):
+            shifted_edge = edge_t - self._edge_bias_bps
+            if self._edge_center_window >= 2:
+                eff_edge = (
+                    shifted_edge - (self._edge_sum / float(len(self._edge_buf)))
+                    if self._edge_buf
+                    else shifted_edge
+                )
+                if len(self._edge_buf) == self._edge_center_window:
+                    self._edge_sum -= self._edge_buf.popleft()
+                self._edge_buf.append(shifted_edge)
+                self._edge_sum += shifted_edge
+            else:
+                eff_edge = shifted_edge
         else:
             eff_edge = edge_t
         tau_rem = self._tau_rem(minute_of_day)
