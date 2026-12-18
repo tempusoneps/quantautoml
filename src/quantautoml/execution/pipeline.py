@@ -1,0 +1,336 @@
+"""Composable, leakage-safe ExecutionPipeline with guaranteed Batch == Streaming parity."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from copy import deepcopy
+from typing import ClassVar, Literal, Self
+
+import numpy as np
+from numpy.typing import NDArray
+
+from quantautoml.common.exceptions import DataLeakageError
+from quantautoml.execution.contracts import ExecutionContext, OrderPlan
+from quantautoml.execution.edge import ExpectedReturnEdge, entropy_confidence
+from quantautoml.execution.policies import BaseOrderPolicy
+from quantautoml.execution.risk import (
+    BaseRiskOverlay,
+    EntropyGateOverlay,
+    VolatilityTargetOverlay,
+)
+from quantautoml.execution.stages.base import (
+    BarInput,
+    BaseExecutionStage,
+    ExecutionState,
+    StageFitContext,
+    StageKind,
+    StageSpec,
+)
+from quantautoml.execution.stages.builtin import (
+    EdgeCenterStage,
+    EdgeEVStage,
+    EntropyGateStage,
+    NoTradeBandStage,
+    PolicyStage,
+    SessionFlatStage,
+    VolatilityTargetStage,
+)
+from quantautoml.execution.turnover import NoTradeBandController
+
+_FORBIDDEN_FIT_SEGMENTS: frozenset[str] = frozenset({"val", "validation", "oos", "test"})
+
+
+class _RiskOverlayAdapterStage(BaseExecutionStage):
+    """Internal adapter wrapping arbitrary custom ``BaseRiskOverlay`` instances."""
+
+    name: ClassVar[str] = "custom_risk_overlay"
+    kind: ClassVar[StageKind] = "risk"
+
+    def __init__(self, overlay: BaseRiskOverlay) -> None:
+        self.overlay = overlay
+
+    def reset(self) -> None:
+        self.overlay.reset()
+
+    def step(self, state: ExecutionState) -> None:
+        state.weight = self.overlay.step(
+            weight=state.weight,
+            prev_weight=state.prev_weight,
+            close_t=state.bar.close,
+            confidence_t=state.signals.get("confidence", 1.0),
+        )
+
+    def to_spec(self) -> StageSpec:
+        return StageSpec(
+            kind=self.kind,
+            name=self.name,
+            params={"overlay_class": type(self.overlay).__name__},
+        )
+
+
+class StreamingExecutionPipeline:
+    """Stateful bar-by-bar execution pipeline (guaranteed identical to batch)."""
+
+    def __init__(self, stages: Sequence[BaseExecutionStage]) -> None:
+        self._stages: tuple[BaseExecutionStage, ...] = tuple(stages)
+        self._prev_weight: float = 0.0
+        self.reset()
+
+    @property
+    def stages(self) -> tuple[BaseExecutionStage, ...]:
+        return self._stages
+
+    @property
+    def prev_weight(self) -> float:
+        return self._prev_weight
+
+    def reset(self) -> None:
+        for stage in self._stages:
+            stage.reset()
+        self._prev_weight = 0.0
+
+    def step_from(
+        self,
+        bar: BarInput,
+        *,
+        initial_signals: dict[str, float] | None = None,
+        start_index: int = 0,
+    ) -> ExecutionState:
+        """Advance one bar starting at ``start_index`` with optional precomputed signals."""
+        state = ExecutionState(
+            bar=bar,
+            weight=0.0,
+            prev_weight=self._prev_weight,
+            signals={} if initial_signals is None else initial_signals,
+        )
+        for stage in self._stages[start_index:]:
+            stage.step(state)
+        self._prev_weight = state.weight
+        return state
+
+    def step(self, bar: BarInput) -> ExecutionState:
+        """Advance one bar through every stage causally."""
+        return self.step_from(bar)
+
+
+class ExecutionPipeline:
+    """Composable sequence of ``BaseExecutionStage`` components (Phase 06)."""
+
+    def __init__(self, stages: Sequence[BaseExecutionStage]) -> None:
+        self._stages: tuple[BaseExecutionStage, ...] = tuple(stages)
+
+    @property
+    def stages(self) -> tuple[BaseExecutionStage, ...]:
+        return self._stages
+
+    def fit(self, ctx: StageFitContext) -> Self:
+        """Fit stages sequentially strictly on calibration segments (RULE-1 enforced)."""
+        for seg_name, _, _ in ctx.cal_segments:
+            if seg_name.strip().lower() in _FORBIDDEN_FIT_SEGMENTS:
+                raise DataLeakageError(
+                    f"ExecutionPipeline.fit() forbids non-calibration segment {seg_name!r} (RULE-1)"
+                )
+
+        fitted: list[BaseExecutionStage] = []
+        last_edge_stage: EdgeEVStage | None = None
+        for stage in self._stages:
+            if isinstance(stage, EdgeCenterStage) and stage.cal_center:
+                cal_edges = self._collect_cal_edges(ctx, fitted, last_edge_stage)
+                stage.fit(ctx, cal_edges=cal_edges)
+            else:
+                stage.fit(ctx)
+            if isinstance(stage, EdgeEVStage):
+                last_edge_stage = stage
+            fitted.append(stage)
+        return self
+
+    @staticmethod
+    def _collect_cal_edges(
+        ctx: StageFitContext,
+        upstream_stages: Sequence[BaseExecutionStage],
+        last_edge_stage: EdgeEVStage | None,
+    ) -> NDArray[np.float64] | None:
+        if not ctx.cal_segments:
+            return None
+        if (
+            last_edge_stage is not None
+            and len(upstream_stages) == 1
+            and upstream_stages[0] is last_edge_stage
+        ):
+            parts = [
+                last_edge_stage.edge_estimator.transform(seg_ctx.proba)
+                for _, seg_ctx, _ in ctx.cal_segments
+            ]
+            return np.concatenate(parts).astype(np.float64)
+        if not upstream_stages:
+            return None
+        prefix = ExecutionPipeline(upstream_stages)
+        edges_out: list[float] = []
+        for _, seg_ctx, _ in ctx.cal_segments:
+            stream = prefix.create_stream()
+            proba64 = np.asarray(seg_ctx.proba, dtype=np.float64)
+            for t in range(len(seg_ctx.close_px)):
+                st = stream.step(
+                    BarInput(
+                        proba=proba64[t],
+                        score=float(seg_ctx.scores[t]),
+                        close=float(seg_ctx.close_px[t]),
+                        cost_bps=seg_ctx.cost_bps,
+                        timestamp=seg_ctx.timestamps[t],
+                    )
+                )
+                edges_out.append(st.signals.get("edge_bps", 0.0))
+        return np.asarray(edges_out, dtype=np.float64)
+
+    def create_stream(self) -> StreamingExecutionPipeline:
+        """Create an isolated, reset streaming copy of this pipeline."""
+        cloned = [deepcopy(stage) for stage in self._stages]
+        return StreamingExecutionPipeline(cloned)
+
+    def generate_batch(self, ctx: ExecutionContext) -> OrderPlan:
+        """Run the pipeline over an ``ExecutionContext`` with exact streaming parity."""
+        stream = self.create_stream()
+        n = len(ctx.close_px)
+        weights = np.empty(n, dtype=np.float64)
+        edge_bps = np.empty(n, dtype=np.float64)
+        confidence = np.empty(n, dtype=np.float64)
+        proba64 = np.asarray(ctx.proba, dtype=np.float64)
+
+        if stream.stages and isinstance(stream.stages[0], EdgeEVStage):
+            edge_stage = stream.stages[0]
+            v_edge = edge_stage.edge_estimator.transform(proba64)
+            v_std = edge_stage.edge_estimator.transform_std(proba64)
+            v_conf = entropy_confidence(proba64)
+            mods = (
+                (ctx.timestamps.astype("datetime64[m]").astype(np.int64) % 1440)
+                if edge_stage.has_session_flat
+                else None
+            )
+            for t in range(n):
+                ts_t = ctx.timestamps[t]
+                mod_t = None if mods is None or np.isnat(ts_t) else int(mods[t])
+                e_t = float(v_edge[t])
+                c_t = float(v_conf[t])
+                bar = BarInput(
+                    proba=proba64[t],
+                    score=float(ctx.scores[t]),
+                    close=float(ctx.close_px[t]),
+                    cost_bps=ctx.cost_bps,
+                    timestamp=ts_t,
+                )
+                state = stream.step_from(
+                    bar,
+                    initial_signals={
+                        "edge_bps": e_t,
+                        "raw_edge_bps": e_t,
+                        "std_bps": float(v_std[t]),
+                        "confidence": c_t,
+                        "tau_rem": edge_stage.tau_rem(mod_t),
+                    },
+                    start_index=1,
+                )
+                weights[t] = state.weight
+                edge_bps[t] = state.signals.get("raw_edge_bps", state.signals.get("edge_bps", 0.0))
+                confidence[t] = state.signals.get("confidence", 1.0)
+        else:
+            for t in range(n):
+                bar = BarInput(
+                    proba=proba64[t],
+                    score=float(ctx.scores[t]),
+                    close=float(ctx.close_px[t]),
+                    cost_bps=ctx.cost_bps,
+                    timestamp=ctx.timestamps[t],
+                )
+                state = stream.step(bar)
+                weights[t] = state.weight
+                edge_bps[t] = state.signals.get("raw_edge_bps", state.signals.get("edge_bps", 0.0))
+                confidence[t] = state.signals.get("confidence", 1.0)
+
+        return OrderPlan(
+            target_weights=weights,
+            edge_bps=edge_bps,
+            confidence=confidence,
+        )
+
+    def stage_specs(self) -> list[StageSpec]:
+        """Return ordered serialized specs for every stage in the pipeline."""
+        return [stage.to_spec() for stage in self._stages]
+
+    @classmethod
+    def from_preset(
+        cls,
+        preset: Literal["standard", "pure_proba"],
+        *,
+        edge_estimator: ExpectedReturnEdge,
+        policy: BaseOrderPolicy,
+        turnover_controller: NoTradeBandController | None = None,
+        risk_overlays: Sequence[BaseRiskOverlay] = (),
+        session_flat_time: str | None = None,
+        session_bar_minutes: int = 5,
+        session_scaling: bool = True,
+        edge_bias_bps: float = 0.0,
+        edge_cal_center: bool = False,
+        edge_center_window: int = 0,
+        vol_target_annual: float | None = None,
+        vol_lookback: int = 42,
+        periods_per_year: float = 12000.0,
+        min_confidence: float = 0.0,
+    ) -> ExecutionPipeline:
+        """Build a standard or ``pure_proba`` execution pipeline from high-level components."""
+        if preset not in ("standard", "pure_proba"):
+            raise ValueError(f"Unsupported pipeline preset: {preset!r}")
+
+        stages: list[BaseExecutionStage] = [
+            EdgeEVStage(
+                edge_estimator=edge_estimator,
+                session_flat_time=session_flat_time,
+                session_bar_minutes=session_bar_minutes,
+                session_scaling=session_scaling,
+            )
+        ]
+
+        if edge_cal_center or edge_center_window >= 2 or edge_bias_bps != 0.0:
+            stages.append(
+                EdgeCenterStage(
+                    edge_bias_bps=edge_bias_bps,
+                    cal_center=edge_cal_center,
+                    window=edge_center_window,
+                )
+            )
+
+        stages.append(PolicyStage(policy))
+
+        has_vol_overlay = False
+        has_entropy_overlay = False
+        for ov in risk_overlays:
+            if isinstance(ov, VolatilityTargetOverlay):
+                has_vol_overlay = True
+                if preset != "pure_proba":
+                    stages.append(VolatilityTargetStage(overlay=ov))
+            elif isinstance(ov, EntropyGateOverlay):
+                has_entropy_overlay = True
+                stages.append(EntropyGateStage(overlay=ov))
+            else:
+                stages.append(_RiskOverlayAdapterStage(ov))
+
+        if preset != "pure_proba" and vol_target_annual is not None and not has_vol_overlay:
+            stages.append(
+                VolatilityTargetStage(
+                    vol_target_annual=vol_target_annual,
+                    lookback=vol_lookback,
+                    periods_per_year=periods_per_year,
+                )
+            )
+        if min_confidence > 0.0 and not has_entropy_overlay:
+            stages.append(EntropyGateStage(min_confidence=min_confidence))
+
+        if session_flat_time is not None:
+            stages.append(SessionFlatStage(session_flat_time=session_flat_time))
+
+        stages.append(
+            NoTradeBandStage(controller=turnover_controller)
+            if turnover_controller is not None
+            else NoTradeBandStage(delta=0.0)
+        )
+
+        return cls(stages)
