@@ -113,22 +113,26 @@ Section `[features]` được định nghĩa bởi `FeaturesConfig(_Strict)` tro
   - $\text{unique\_ratio} = \dfrac{n_{\text{unique}}}{n_{\text{valid}}}$, $\quad \text{top\_freq\_ratio} = \dfrac{\max(\text{counts})}{n_{\text{valid}}}$.
 - Loại bỏ theo thứ tự kiểm tra: toàn `NaN`; `n_unique < 2`; `top_freq_ratio > max_top_freq_ratio`; (`min_unique_ratio > 0` và `n_unique > 2` và `unique_ratio < min_unique_ratio`); `|cv| < min_cv`; (`max_peak_var_ratio is not None` và `peak_var_ratio > max_peak_var_ratio`).
 
-#### Tầng 2b — `StationarityFilter` (`f2b_stationarity`, `stationarity.py`)
-- Nếu `cfg.max_temporal_drift is None`: tắt bộ lọc (pass-through, ghi chú `"disabled: max_temporal_drift is None"`).
-- Tính `metrics_[name] = (lag1_autocorr, temporal_drift)`:
-  - `lag1_autocorr`: tương quan Pearson của các cặp liền kề hữu hạn `(x[t], x[t+1])`.
-  - `temporal_drift`: chia cột thành `cfg.stationarity_blocks` khối liên tiếp (`np.array_split`), tính $(\max_k \bar{x}_k - \min_k \bar{x}_k) / \sigma_{\text{train}}$.
-- **Cổng AND:** Chỉ loại bỏ khi **đồng thời** `lag1_autocorr > cfg.max_lag1_autocorr` **VÀ** `temporal_drift > cfg.max_temporal_drift` (loại các chuỗi mức giá/tích lũy không dừng như `prev_day_close`, `obv` nhưng giữ lại các bộ dao động biến thiên chậm bị chặn).
+#### Tầng 2b — `StationarityFilter` (`f2_stationarity`, `stationarity.py`)
+- Chỉ tắt bộ lọc (pass-through) khi **tất cả** các cổng `(max_temporal_drift, max_unconditional_drift, max_block_std_ratio, max_adjacent_equal_ratio, max_temporal_eta2)` đều là `None`.
+- Tính `metrics_[name] = (lag1_autocorr, temporal_drift)` và áp dụng tuần tự các cổng bật/tắt độc lập trên `Train`:
+  1. **Step-function (`max_adjacent_equal_ratio`):** Loại nếu tỷ lệ cặp nến liền kề hữu hạn có $|x_t - x_{t-1}| \le 10^{-12}$ vượt ngưỡng (tự động loại biến lịch & biến bậc thang theo ngày/giờ như `day_*`, `prev_day_*` mà không cần danh sách chặn tay).
+  2. **Unconditional mean drift (`max_unconditional_drift`):** Loại nếu `temporal_drift` (chia `stationarity_blocks` khối) vượt ngưỡng bất kể `lag1_autocorr`.
+  3. **Unit-root AND gate (`max_temporal_drift` & `max_lag1_autocorr`):** Loại khi **đồng thời** `lag1_autocorr > cfg.max_lag1_autocorr` **VÀ** `temporal_drift > cfg.max_temporal_drift`.
+  4. **Variance drift (`max_block_std_ratio`):** Loại nếu tỷ số `max(std_block) / min(std_block)` vượt ngưỡng.
+  5. **Time-proxy (`max_temporal_eta2`, `temporal_eta2_blocks`):** Loại nếu ANOVA $\eta^2 = \text{SS}_{\text{between blocks}} / \text{SS}_{\text{total}}$ (tính bởi `calc_temporal_eta2`) vượt ngưỡng.
 
 #### Tầng 3 — `ICStabilityFilter` (`f3_ic_stability`, `ic_stability.py`)
 - Yêu cầu `n >= 2 * cfg.rolling_window` và mọi cột trong `cfg.ic_horizons` phải tồn tại trong `ctx.labels_aux` với đúng độ dài `n` (`y` không được dùng ở tầng này).
 - Với mỗi kỳ hạn $h \in \text{sorted}(\text{ic\_horizons})$, tính chuỗi Rolling Rank IC không chồng lấn bằng `calc_rolling_ic_matrix(X, labels[h], rolling_window)`, suy ra `mean_ic[h]` và `ICIR[h] = calc_icir(series)`.
 - Tại `target_horizon`, tính p-value kiểm định t 1 mẫu hai phía trên chuỗi Rolling Rank IC không chồng lấn (`_rolling_ic_pvalue`: `scipy.stats.ttest_1samp(valid, 0.0).pvalue`; chuỗi suy biến hoặc `std <= 1e-12` nhận `p = 1.0`).
-- **4 Cổng bắt buộc (phải qua tất cả):**
+- **4–5 Cổng bắt buộc (phải qua tất cả):**
   1. **ICIR:** $|\text{ICIR}(h_{\text{target}})| > \text{icir\_min}$.
   2. **Đồng nhất dấu (Sign):** `mean_ic` khác 0 trên các kỳ hạn không được đổi dấu (không vừa có kỳ hạn dương vừa có kỳ hạn âm).
   3. **BH-FDR:** `apply_fdr_correction(p_vals, fdr_alpha)` chấp nhận đặc trưng (một lần chạy BH chung cho toàn bộ đặc trưng đầu vào, gồm cả đặc trưng suy biến `p = 1.0`).
   4. **Suy giảm đơn điệu (Monotonic):** Từ `target_horizon` trở đi ($k \ge t$), $|\text{ICIR}(h_k)| \ge |\text{ICIR}(h_{k+1})| - \text{monotonic\_tolerance}$ (các kỳ hạn ngắn hơn `target_horizon` được phép nhiễu).
+  5. **Đồng nhất dấu theo block thời gian (`min_ic_sign_consistency`, tùy chọn opt-in):** Khi không phải `None`, chia chuỗi Rolling IC tại `target_horizon` thành `stationarity_blocks` block liên tiếp và yêu cầu tỷ lệ block có trung bình IC cùng dấu với `mean_ic[target_horizon]` $\ge \text{min\_ic\_sign\_consistency}$.
+- Trong `DualHeadGBDTFilter` (`f3_dual_gbdt`, `dual_gbdt.py`), nhánh Direction còn hỗ trợ cổng tùy chọn `dual_direction_max_temporal_eta2` (dùng lại `calc_temporal_eta2`) để chặn biến time-proxy riêng cho đầu Direction trong khi vẫn giữ các biến biến động chậm (`apz_width`, `yang_zhang_vol`) cho đầu Regime.
 
 #### Tầng 4 — `FastNonlinearCollinearityFilter` (`f4_collinearity`, `collinearity.py`)
 - Hàm `fast_dcor(x, y)`: loại cặp không hữu hạn; yêu cầu $\ge 4$ cặp hợp lệ (`_MIN_PAIRS = 4`) và cả hai vế không hằng số; chuẩn hóa z-score rồi gọi `dcor.distance_correlation(..., method="AVL")` với độ phức tạp $O(N \log N)$ (ép tạm `float64` ngay trước khi gọi để tránh nhánh chưa biên dịch trên `float32` của thư viện `dcor`, sau đó không lưu bản copy — ngoại lệ có kiểm soát của ``); kết quả cắt trong `[0.0, 1.0]`.

@@ -26,6 +26,31 @@ def _rolling_ic_pvalue(series: NDArray[np.float64]) -> float:
     return 1.0 if np.isnan(p) else p
 
 
+def _block_ic_sign_consistency(
+    series: NDArray[np.float64],
+    overall_mean: float,
+    n_blocks: int,
+) -> float:
+    """Fraction of chronological rolling-IC blocks whose mean matches ``sign(overall_mean)``."""
+    if not np.isfinite(overall_mean) or overall_mean == 0.0 or series.size == 0:
+        return 0.0
+    same = 0
+    total = 0
+    for chunk in np.array_split(series, max(int(n_blocks), 2)):
+        valid = chunk[~np.isnan(chunk)]
+        if valid.size == 0:
+            continue
+        m = float(valid.mean())
+        if not np.isfinite(m) or m == 0.0:
+            continue
+        total += 1
+        if m * overall_mean > 0.0:
+            same += 1
+    if total < 2:
+        return 1.0 if same == total and total > 0 else 0.0
+    return float(same) / float(total)
+
+
 class ICStabilityFilter(BaseFeatureFilter):
     """Keep features with stable, significant, monotonically decaying Rank IC (Train only).
 
@@ -93,6 +118,7 @@ class ICStabilityFilter(BaseFeatureFilter):
         mean_ic = np.zeros((len(horizons), p), dtype=np.float64)
         t = horizons.index(cfg.target_horizon)
         p_vals = np.ones(p, dtype=np.float64)
+        block_sign_cons = np.ones(p, dtype=np.float64)
         for k, h in enumerate(horizons):
             roll = calc_rolling_ic_matrix(X, labels[h], cfg.rolling_window)
             for j in range(p):
@@ -102,6 +128,10 @@ class ICStabilityFilter(BaseFeatureFilter):
                 icir[k, j] = calc_icir(series)
                 if k == t:
                     p_vals[j] = _rolling_ic_pvalue(series)
+                    if cfg.min_ic_sign_consistency is not None:
+                        block_sign_cons[j] = _block_ic_sign_consistency(
+                            series, mean_ic[k, j], cfg.stationarity_blocks
+                        )
 
         fdr_ok = apply_fdr_correction(p_vals, cfg.fdr_alpha)
 
@@ -111,7 +141,12 @@ class ICStabilityFilter(BaseFeatureFilter):
         sign_ok = ~((signs > 0).any(axis=0) & (signs < 0).any(axis=0))
         # Check monotonic decay from target_horizon onward (noisy h < target_horizon is allowed)
         mono_ok = np.all(abs_icir[t:-1] >= abs_icir[t + 1 :] - cfg.monotonic_tolerance, axis=0)
-        dir_ok = icir_ok & sign_ok & fdr_ok & mono_ok
+        block_sign_ok = (
+            block_sign_cons >= cfg.min_ic_sign_consistency
+            if cfg.min_ic_sign_consistency is not None
+            else np.ones(p, dtype=np.bool_)
+        )
+        dir_ok = icir_ok & sign_ok & fdr_ok & mono_ok & block_sign_ok
 
         # Track 2: Barrier-Regime Debiased MI-IR + BH-FDR (multiclass only, opt-out via 0)
         use_regime = (
@@ -168,6 +203,11 @@ class ICStabilityFilter(BaseFeatureFilter):
                 failed.append(f"fdr: p={p_vals[j]:.4g} rejected by BH at alpha={cfg.fdr_alpha}")
             if not mono_ok[j]:
                 failed.append("monotonic: |ICIR| increases across horizons beyond tolerance")
+            if not block_sign_ok[j]:
+                failed.append(
+                    f"block_sign_consistency {block_sign_cons[j]:.2f} < "
+                    f"{cfg.min_ic_sign_consistency}"
+                )
             if reg_ok[j] and rescue_capped:
                 failed.append(
                     f"regime_f3_top_k: ranked outside top {cfg.regime_f3_top_k} "

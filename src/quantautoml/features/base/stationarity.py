@@ -42,8 +42,17 @@ class StationarityFilter(BaseFeatureFilter):
     def _fit(self, X: NDArray[np.float32], y: NDArray[np.int32], ctx: FitContext) -> None:
         names = ctx.feature_names
         max_drift = self.cfg.max_temporal_drift
+        max_uncond_drift = self.cfg.max_unconditional_drift
         max_std_ratio = self.cfg.max_block_std_ratio
-        if max_drift is None and max_std_ratio is None:
+        max_adj_eq = self.cfg.max_adjacent_equal_ratio
+        max_eta2 = self.cfg.max_temporal_eta2
+        if (
+            max_drift is None
+            and max_uncond_drift is None
+            and max_std_ratio is None
+            and max_adj_eq is None
+            and max_eta2 is None
+        ):
             self.metrics_ = {}
             self._keep_idx = np.arange(len(names), dtype=np.intp)
             self.output_names_ = tuple(names)
@@ -52,12 +61,13 @@ class StationarityFilter(BaseFeatureFilter):
                 n_in=len(names),
                 n_out=len(names),
                 dropped={},
-                notes=("disabled: max_temporal_drift is None",),
+                notes=("disabled: all stationarity/drift gates are None",),
             )
             return
 
         max_rho = self.cfg.max_lag1_autocorr
         n_blocks = self.cfg.stationarity_blocks
+        eta2_blocks = self.cfg.temporal_eta2_blocks
         metrics: dict[str, tuple[float, float]] = {}
         dropped: dict[str, str] = {}
         keep: list[int] = []
@@ -81,21 +91,35 @@ class StationarityFilter(BaseFeatureFilter):
             drift = _temporal_drift(col, std, n_blocks)
             metrics[name] = (rho1, drift)
 
+            if max_adj_eq is not None:
+                adj_eq = _adjacent_equal_ratio(col, fin)
+                if adj_eq > max_adj_eq:
+                    dropped[name] = (
+                        f"step-function: adjacent_equal_ratio={adj_eq:.4f} > {max_adj_eq}"
+                    )
+                    continue
+            if max_uncond_drift is not None and drift > max_uncond_drift:
+                dropped[name] = f"mean drift: temporal_drift={drift:.3f} > {max_uncond_drift}"
+                continue
             if max_drift is not None and rho1 > max_rho and drift > max_drift:
                 dropped[name] = (
                     f"non-stationary: lag1_autocorr={rho1:.5f} > {max_rho} "
                     f"and temporal_drift={drift:.3f} > {max_drift}"
                 )
-            elif max_std_ratio is not None:
+                continue
+            if max_std_ratio is not None:
                 std_ratio = _block_std_ratio(col, n_blocks)
                 if std_ratio > max_std_ratio:
                     dropped[name] = (
                         f"variance drift: block_std_ratio={std_ratio:.3f} > {max_std_ratio}"
                     )
-                else:
-                    keep.append(j)
-            else:
-                keep.append(j)
+                    continue
+            if max_eta2 is not None:
+                eta2 = calc_temporal_eta2(col, eta2_blocks)
+                if eta2 > max_eta2:
+                    dropped[name] = f"time-proxy: temporal_eta2={eta2:.4f} > {max_eta2}"
+                    continue
+            keep.append(j)
 
         self.metrics_ = metrics
         self._keep_idx = np.asarray(keep, dtype=np.intp)
@@ -154,3 +178,34 @@ def _block_std_ratio(col: NDArray[np.float64], n_blocks: int) -> float:
     if mx < _EPS:
         return 1.0
     return float(mx / max(mn, _EPS))
+
+
+def _adjacent_equal_ratio(col: NDArray[np.float64], fin: NDArray[np.bool_]) -> float:
+    """Fraction of contiguous finite adjacent pairs with ``|x[t] - x[t-1]| <= _EPS``."""
+    pair_ok = fin[:-1] & fin[1:]
+    n_pairs = int(pair_ok.sum())
+    if n_pairs < 1:
+        return 0.0
+    return float(np.mean(np.abs(col[1:][pair_ok] - col[:-1][pair_ok]) <= _EPS))
+
+
+def calc_temporal_eta2(col: NDArray[np.float64], n_blocks: int = 8) -> float:
+    """ANOVA eta^2 (between-block variance / total variance) across chronological blocks."""
+    fin = np.isfinite(col)
+    valid = col[fin]
+    if valid.size < 2:
+        return 0.0
+    mu = float(valid.mean())
+    var = float(valid.var(dtype=np.float64))
+    if not np.isfinite(var) or var < _EPS * _EPS:
+        return 0.0
+    ss_between = 0.0
+    n_tot = 0
+    for block in np.array_split(col, max(int(n_blocks), 2)):
+        bf = block[np.isfinite(block)]
+        if bf.size > 0:
+            ss_between += float(bf.size) * (float(bf.mean()) - mu) ** 2
+            n_tot += int(bf.size)
+    if n_tot < 2:
+        return 0.0
+    return float(np.clip(ss_between / max(float(n_tot) * var, _EPS * _EPS), 0.0, 1.0))

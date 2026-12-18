@@ -108,9 +108,14 @@ class FeaturesConfig(_Strict):
     min_cv: float = Field(default=1e-6, ge=0.0)
     max_peak_var_ratio: float | None = Field(default=None, gt=0.0)
     max_temporal_drift: float | None = Field(default=1.5, gt=0.0)
+    max_unconditional_drift: float | None = Field(default=None, gt=0.0)
     max_block_std_ratio: float | None = Field(default=None, gt=1.0)
+    max_adjacent_equal_ratio: float | None = Field(default=None, gt=0.0, lt=1.0)
+    max_temporal_eta2: float | None = Field(default=None, gt=0.0, lt=1.0)
+    temporal_eta2_blocks: int = Field(default=8, ge=2)
     max_lag1_autocorr: float = Field(default=0.995, gt=0.0, lt=1.0)
     stationarity_blocks: int = Field(default=4, ge=2)
+    min_ic_sign_consistency: float | None = Field(default=None, gt=0.0, le=1.0)
     winsorize_quantiles: tuple[float, float] | None = None
     exclude_patterns: list[str] = Field(default_factory=list)
     max_features: int = Field(default=30, ge=1)
@@ -137,6 +142,7 @@ class FeaturesConfig(_Strict):
     dual_regime_max_features: int = Field(default=25, ge=1)
     dual_direction_max_features: int = Field(default=25, ge=1)
     dual_direction_use_f3: bool = False
+    dual_direction_max_temporal_eta2: float | None = Field(default=None, gt=0.0, lt=1.0)
     dual_regime_balance_power: float = Field(default=0.5, ge=0.0, le=1.0)
     dual_direction_tier_power: float = Field(default=1.0, ge=0.0, le=2.0)
 

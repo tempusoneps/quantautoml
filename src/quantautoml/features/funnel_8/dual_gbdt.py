@@ -11,6 +11,7 @@ from quantautoml.common.config import FeaturesConfig
 from quantautoml.common.exceptions import FeatureSelectionError, InvalidDataError
 from quantautoml.common.types import FilterReport, TaskType
 from quantautoml.features.base import BaseFeatureFilter, FitContext
+from quantautoml.features.base.stationarity import calc_temporal_eta2
 from quantautoml.features.funnel_8.collinearity import fast_dcor
 from quantautoml.features.funnel_8.gbdt_mix import _fit_model_importances
 from quantautoml.features.funnel_8.ic_stability import ICStabilityFilter
@@ -238,13 +239,31 @@ class DualHeadGBDTFilter(BaseFeatureFilter):
             sample_weight=reg_sw,
         )
 
-        # 2. Direction branch: optional F3 ICStabilityFilter, then binary GBDT Mix on {z >= 1}
+        # 2. Direction branch: optional F3 ICStabilityFilter + optional temporal eta^2 gate,
+        # then binary GBDT Mix on {z >= 1}
         dir_pool = np.arange(p, dtype=np.intp)
         if self.cfg.dual_direction_use_f3:
             f3 = ICStabilityFilter(self.cfg)
             f3.fit(X, y_int, ctx)
             if f3.keep_idx_.size > 0:
                 dir_pool = f3.keep_idx_
+
+        dir_eta2_dropped = 0
+        if self.cfg.dual_direction_max_temporal_eta2 is not None and dir_pool.size > 0:
+            eta2_thr = self.cfg.dual_direction_max_temporal_eta2
+            eta2_blocks = self.cfg.temporal_eta2_blocks
+            dir_clean = np.asarray(
+                [
+                    j
+                    for j in dir_pool
+                    if calc_temporal_eta2(X[:, int(j)].astype(np.float64, copy=False), eta2_blocks)
+                    <= eta2_thr
+                ],
+                dtype=np.intp,
+            )
+            if dir_clean.size > 0:
+                dir_eta2_dropped = int(dir_pool.size - dir_clean.size)
+                dir_pool = dir_clean
 
         X_dir_pool = X_valid[:, dir_pool]
         X_dir_sub = X_dir_pool[dir_mask]
@@ -296,7 +315,8 @@ class DualHeadGBDTFilter(BaseFeatureFilter):
             notes=(
                 f"regime={len(reg_union_idx)}, direction={len(dir_union_idx)}, "
                 f"overlap={overlap}, union={len(union_sorted)}, "
-                f"dir_use_f3={self.cfg.dual_direction_use_f3}",
+                f"dir_use_f3={self.cfg.dual_direction_use_f3}, "
+                f"dir_eta2_dropped={dir_eta2_dropped}",
             ),
         )
 

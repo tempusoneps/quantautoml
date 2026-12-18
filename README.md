@@ -282,6 +282,11 @@ dual_direction_tier_power = 1.0
 | `features.max_top_freq_ratio` | `0.995` | `(0.0, 1.0]` | **F2a (Variance)** | Tỷ lệ xuất hiện tối đa của giá trị phổ biến nhất (bất biến theo cỡ mẫu $N$); loại các cột gần như hằng số ($\ge 99.5\%$ một giá trị). |
 | `features.min_cv` | `1e-6` | `>= 0.0` | **F2a (Variance)** | Hệ số biến thiên tối thiểu $|\sigma / \mu|$; loại bỏ các cột gần như hằng số. |
 | `features.max_peak_var_ratio` | `None` | `> 0.0` hoặc `None` | **F2a (Variance)** | Tùy chọn: tỷ số tối đa giữa phân vị 90 của phương sai trượt (`rolling_window`) và phương sai toàn tập Train (mặc định tắt). |
+| `features.max_adjacent_equal_ratio` | `None` | `(0.0, 1.0)` hoặc `None` | **F2 (Stationarity)** | Tùy chọn: loại biến bậc thang / biến lịch (tỷ lệ cặp nến liền kề hữu hạn có $\|x_t - x_{t-1}\| \le 10^{-12}$ vượt ngưỡng, vd. `0.85`). |
+| `features.max_unconditional_drift` | `None` | `> 0.0` hoặc `None` | **F2 (Stationarity)** | Tùy chọn: kiểm tra `temporal_drift` độc lập không cần `AND lag1_autocorr > max_lag1_autocorr` (vd. `1.20`). |
+| `features.max_temporal_eta2` | `None` | `(0.0, 1.0)` hoặc `None` | **F2 (Stationarity)** | Tùy chọn: loại biến time-proxy toàn cục có ANOVA $\eta^2$ (phương sai giải thích bởi `temporal_eta2_blocks` khối thời gian) vượt ngưỡng. |
+| `features.temporal_eta2_blocks` | `8` | `>= 2` | **F2, dual_gbdt** | Số khối thời gian liên tiếp trên Train dùng tính ANOVA $\eta^2$. |
+| `features.min_ic_sign_consistency` | `None` | `(0.0, 1.0]` hoặc `None` | **F3 (IC Stability)** | Tùy chọn: tỷ lệ tối thiểu các khối thời gian (`stationarity_blocks`) trong Train có trung bình Rolling IC tại `target_horizon` cùng dấu với toàn Train (vd. `0.75`). |
 | `features.rolling_window` | `63` | `>= 2` | **F2a, F3, F5, F6** | Kích thước cửa sổ cuộn (nến) để tính Rolling Variance, Rolling Rank IC và phân loại Regime. |
 | `features.icir_min` | `0.30` | float | **F3 (IC Stability)** | Ngưỡng $|\text{ICIR}(h_{\text{target}})|$ tối thiểu để đặc trưng được giữ lại. |
 | `features.fdr_alpha` | `0.05` | `(0.0, 0.05]` | **F3 (FDR Gate)** | Mức ý nghĩa kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (tối đa 5%). |
@@ -307,6 +312,7 @@ dual_direction_tier_power = 1.0
 | `features.dual_regime_max_features` | `25` | `>= 1` | **dual_gbdt (Regime)** | Số đặc trưng tối đa giữ lại cho nhánh Regime ($z = \|y - m\|$) sau GBDT Mix + Greedy RRF-dCor. |
 | `features.dual_direction_max_features` | `25` | `>= 1` | **dual_gbdt (Direction)** | Số đặc trưng tối đa giữ lại cho nhánh Direction ($d = \mathbb{I}(y > m)$ trên $\{z \ge 1\}$) sau GBDT Mix + Greedy RRF-dCor. |
 | `features.dual_direction_use_f3` | `false` | `bool` | **dual_gbdt (Direction)** | Khi `true`, chạy thêm `ICStabilityFilter` trước bước GBDT Mix trên nhánh Direction (khi đó bắt buộc khai báo `ic_horizons` và `target_horizon`). |
+| `features.dual_direction_max_temporal_eta2` | `None` | `(0.0, 1.0)` hoặc `None` | **dual_gbdt (Direction)** | Tùy chọn: chặn biến time-proxy riêng cho nhánh Direction theo ANOVA $\eta^2$ (vd. `0.12`) trong khi vẫn giữ biến biến động chậm cho nhánh Regime. |
 | `features.dual_regime_balance_power` | `0.5` | `[0.0, 1.0]` | **dual_gbdt (Regime)** | Số mũ cân bằng tần suất lớp $w_z \propto \pi_z^{-\alpha}$ khi chấm gain importance GBDT cho nhánh Regime. |
 | `features.dual_direction_tier_power` | `1.0` | `[0.0, 2.0]` | **dual_gbdt (Direction)** | Số mũ trọng số theo độ lớn biên $w_{\text{dir}} \propto z^{\gamma}$ trên $\{z \ge 1\}$ khi chấm gain importance GBDT cho nhánh Direction. |
 
@@ -658,6 +664,11 @@ flowchart TD
      Chỉ giữ các feature có $p \le p_{(k)}$.
   3. **Cấu trúc kỳ hạn đơn điệu (Term Structure Monotonicity):** Từ `target_horizon` trở đi ($h_i \ge h_{\text{target}}$), mức độ thông tin phải suy giảm tự nhiên (không loại nhầm alpha trung hạn khi $h < h_{\text{target}}$ bị nhiễu microstructure):
      $$|\text{ICIR}(h_i)| \ge |\text{ICIR}(h_{i+1})| - \epsilon_{\text{tolerance}} \quad (\epsilon = 0.05)$$
+  4. **Các cổng vệ sinh dữ liệu tự động bật/tắt độc lập (Train-only, thay thế hoàn toàn chặn tay):**
+     - `max_adjacent_equal_ratio` (F2): loại biến lịch / biến bậc thang theo ngày/giờ có tỷ lệ nến liền kề bằng nhau vượt ngưỡng.
+     - `max_unconditional_drift` & `max_temporal_eta2` (F2): loại biến trôi trung bình độc lập và biến time-proxy theo ANOVA $\eta^2$.
+     - `dual_direction_max_temporal_eta2` (F3 `dual_gbdt`): chặn time-proxy riêng trên nhánh Direction nhưng vẫn bảo toàn biến biến động chậm cho nhánh Regime.
+     - `min_ic_sign_consistency` (F3): yêu cầu tỷ lệ block thời gian trong Train giữ cùng dấu IC đạt ngưỡng tối thiểu.
 
 ---
 

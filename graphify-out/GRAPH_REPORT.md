@@ -1,12 +1,12 @@
 # Graph Report - quantautoml  (2026-12-18)
 
 ## Corpus Check
-- 180 files · ~703,314 words
+- 181 files · ~706,304 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 4152 nodes · 10403 edges · 616 communities detected
-- Extraction: 44% EXTRACTED · 56% INFERRED · 0% AMBIGUOUS · INFERRED: 5857 edges (avg confidence: 0.61)
+- 4171 nodes · 10467 edges · 616 communities detected
+- Extraction: 44% EXTRACTED · 56% INFERRED · 0% AMBIGUOUS · INFERRED: 5903 edges (avg confidence: 0.61)
 - Token cost: 0 input · 0 output
 
 ## Community Hubs (Navigation)
@@ -628,9 +628,9 @@
 - [[_COMMUNITY_Community 619|Community 619]]
 
 ## God Nodes (most connected - your core abstractions)
-1. `InvalidDataError` - 258 edges
-2. `TaskType` - 207 edges
-3. `FeaturesConfig` - 130 edges
+1. `InvalidDataError` - 262 edges
+2. `TaskType` - 212 edges
+3. `FeaturesConfig` - 144 edges
 4. `ExpectedReturnEdge` - 125 edges
 5. `DataLeakageError` - 117 edges
 6. `NoTradeBandController` - 116 edges
@@ -646,10 +646,10 @@
   src/quantautoml/common/config.py → tests/unit/test_gbdt_mix.py
 - `FeaturesConfig` --calls--> `test_features_config_regime_defaults_and_validation()`  [INFERRED]
   src/quantautoml/common/config.py → tests/unit/test_barrier_regime.py
+- `FeaturesConfig` --calls--> `test_dual_gbdt_features_config_defaults_and_validation()`  [INFERRED]
+  src/quantautoml/common/config.py → tests/unit/test_dual_head_contracts.py
 - `ModelsConfig` --calls--> `test_models_config_factorized_defaults_and_validation()`  [INFERRED]
   src/quantautoml/common/config.py → tests/unit/test_factorized_candidates.py
-- `ModelsConfig` --calls--> `test_invalid_trials_rejected()`  [INFERRED]
-  src/quantautoml/common/config.py → tests/unit/test_models_config.py
 
 ## Hyperedges (group relationships)
 - **Leakage and rank-safety gates** — claude_rule01, claude_rule03, claude_rule04, claude_rule08 [INFERRED 0.75]
@@ -658,55 +658,55 @@
 
 ### Community 0 - "Community 0"
 Cohesion: 0.03
-Nodes (273): ABC, BarInput, BaseExecutionStage, ExecutionState, from_spec(), Minimal, stage-agnostic core contracts for the modular ExecutionPipeline (Phase, Immutable raw observation at bar ``t``., Minimal causal state flowing through the ExecutionPipeline.      Stage-specific (+265 more)
+Nodes (273): BarInput, BaseExecutionStage, ExecutionState, from_spec(), Minimal, stage-agnostic core contracts for the modular ExecutionPipeline (Phase, Immutable raw observation at bar ``t``., Minimal causal state flowing through the ExecutionPipeline.      Stage-specific, Calibration-only context passed to ``BaseExecutionStage.fit()`` (RULE-1 enforced (+265 more)
 
 ### Community 1 - "Community 1"
 Cohesion: 0.01
-Nodes (344): Anti-patterns, Complexity and deterministic timing, Export and verification, Interactive controls and keyboard, Modes, Optional animation, Reduced motion, color, and accessibility, Semantic primitives (+336 more)
+Nodes (334): Anti-patterns, Complexity and deterministic timing, Export and verification, Interactive controls and keyboard, Modes, Optional animation, Reduced motion, color, and accessibility, Semantic primitives (+326 more)
 
 ### Community 2 - "Community 2"
 Cohesion: 0.02
-Nodes (250): BaseFeatureFilter, BaseGBDCandidate, BundleManifest, BundleFixture, Test-only helper: build a tiny but real model bundle (same file formats as the e, Python reference: spec -> models -> weights -> temperature. Returns calibrated p, ONNXBundleExporter, ONNXBundleExporter: write the model bundle and gate it on the numerical precisio (+242 more)
+Nodes (266): ABC, BaseFeatureFilter, BaseGBDCandidate, BundleManifest, BundleFixture, Test-only helper: build a tiny but real model bundle (same file formats as the e, Python reference: spec -> models -> weights -> temperature. Returns calibrated p, ONNXBundleExporter (+258 more)
 
 ### Community 3 - "Community 3"
 Cohesion: 0.02
-Nodes (209): BaseModel, HysteresisBuffer, _parse_eod_minutes(), Hysteresis Buffer Bands: enter on the top/bottom ``top_pct`` of the signal, exit, State machine over percentiles: +1 long, -1 short, 0 flat (also while pct is NaN, Apply causal EMA smoothing (span=1 returns input unchanged; NaN/Inf-safe)., Percentile in [0, 1] of ``scores[t]`` within ``scores[t-w+1 : t+1]``; NaN before, _binary_roc_auc() (+201 more)
+Nodes (216): BaseModel, HysteresisBuffer, _parse_eod_minutes(), Hysteresis Buffer Bands: enter on the top/bottom ``top_pct`` of the signal, exit, State machine over percentiles: +1 long, -1 short, 0 flat (also while pct is NaN, Apply causal EMA smoothing (span=1 returns input unchanged; NaN/Inf-safe)., Percentile in [0, 1] of ``scores[t]`` within ``scores[t-w+1 : t+1]``; NaN before, ClassificationMetrics (+208 more)
 
 ### Community 4 - "Community 4"
 Cohesion: 0.03
-Nodes (187): dict_to_toml(), dump_json(), phase_record(), Artifact writers shared by pipeline stages (JSON, segments, config snapshot, man, Persist the run's config.toml inside ``out_dir`` for reproducibility and compari, rel(), save_config_snapshot(), save_segment() (+179 more)
+Nodes (176): dict_to_toml(), dump_json(), phase_record(), Artifact writers shared by pipeline stages (JSON, segments, config snapshot, man, Persist the run's config.toml inside ``out_dir`` for reproducibility and compari, rel(), save_config_snapshot(), save_segment() (+168 more)
 
 ### Community 5 - "Community 5"
 Cohesion: 0.03
-Nodes (188): BarrierRegimeResult, _build_regime_state(), Barrier-regime non-directional feature scorer (analytical G-test BH-FDR + Debias, Per-feature barrier-regime dependence & stability scores on Train., Map labeled rows (y >= 0) to contiguous barrier-regime state codes 0..K_z-1., Evaluate non-directional barrier-regime dependence & Miller-Madow debiased MI-IR, score_barrier_regime_features(), fast_dcor() (+180 more)
+Nodes (183): BarrierRegimeResult, _build_regime_state(), Barrier-regime non-directional feature scorer (analytical G-test BH-FDR + Debias, Per-feature barrier-regime dependence & stability scores on Train., Map labeled rows (y >= 0) to contiguous barrier-regime state codes 0..K_z-1., Evaluate non-directional barrier-regime dependence & Miller-Madow debiased MI-IR, score_barrier_regime_features(), fast_dcor() (+175 more)
 
 ### Community 6 - "Community 6"
 Cohesion: 0.04
-Nodes (106): make_bundle(), _python_reference(), candidate_probs(), candidate_scores(), create_candidate(), fit_oof_candidates(), unpack_head_params(), _convert_catboost() (+98 more)
+Nodes (106): EnsembleWeightsResult, Result contract of the ensemble weight optimization and hurdle evaluation., make_bundle(), _python_reference(), candidate_probs(), candidate_scores(), create_candidate(), fit_oof_candidates() (+98 more)
 
 ### Community 7 - "Community 7"
-Cohesion: 0.04
-Nodes (87): BootstrapShrinkageEngine, _calc_series_ic_sharpe(), _default_optimizer(), EnsembleWeightsResult, _Optimizer, Bootstrap Shrinkage Engine and Hurdle Fallback Gate., Bootstrap weight distribution estimator with shrinkage and hurdle guard rail., Fit ensemble weights on Cal-B using Bootstrap and Shrinkage.          Parameters (+79 more)
+Cohesion: 0.03
+Nodes (96): BootstrapShrinkageEngine, _default_optimizer(), _Optimizer, Bootstrap Shrinkage Engine and Hurdle Fallback Gate., Bootstrap weight distribution estimator with shrinkage and hurdle guard rail., Fit ensemble weights on Cal-B using Bootstrap and Shrinkage.          Parameters, Moving Block Bootstrap: sample contiguous time-series blocks of length ``block_s, Resolve rolling IC window length for ``n`` observations.      When ``ic_window`` (+88 more)
 
 ### Community 8 - "Community 8"
-Cohesion: 0.05
-Nodes (95): ModelsConfig, DecisionReport, DecisionType, ModelDecisionEngine, _pair_corr(), _prune_correlated_candidates(), Decision engine evaluating Single Model vs. Ensemble Pool under 3 hard condition, Evaluation report containing the decision and metrics for all 3 gates. (+87 more)
+Cohesion: 0.06
+Nodes (87): _build_parser(), _format_duration(), main(), Command-line entrypoint: ``quantautoml run --config config.toml --out out/``., build_config(), make_frames(), Shared pytest fixtures for the quantautoml test-suite., Build (features, labels) frames with forward-looking labels.      Labels: ``y_di (+79 more)
 
 ### Community 9 - "Community 9"
 Cohesion: 0.02
 Nodes (102): Action, active-directory, admin, airflow, alert, api, aws, azure (+94 more)
 
 ### Community 10 - "Community 10"
-Cohesion: 0.06
-Nodes (66): load_config(), write_toml(), build_config_content(), detect_file_info(), main(), _session(), str, CLI: ``quantautoml run --config X --out DIR``. (+58 more)
+Cohesion: 0.05
+Nodes (81): load_config(), write_toml(), _convert_catboost(), _convert_lightgbm(), _convert_xgboost(), export_candidate_onnx(), _normalize_io(), _probabilities_tensor() (+73 more)
 
 ### Community 11 - "Community 11"
-Cohesion: 0.06
-Nodes (64): apply_fdr_correction(), Benjamini-Hochberg FDR control., Return a mask of accepted hypotheses, in the original order.      k = max{i : p_, calc_ic_sharpe(), calc_icir(), calc_rank_ic(), calc_rolling_ic(), calc_rolling_ic_matrix() (+56 more)
+Cohesion: 0.05
+Nodes (67): _calc_series_ic_sharpe(), Evaluate rolling IC Sharpe, falling back to Rank IC only on degenerate slices., apply_fdr_correction(), Benjamini-Hochberg FDR control., Return a mask of accepted hypotheses, in the original order.      k = max{i : p_, calc_ic_sharpe(), calc_icir(), calc_rank_ic() (+59 more)
 
 ### Community 12 - "Community 12"
-Cohesion: 0.09
-Nodes (63): build_config(), make_frames(), Shared pytest fixtures for the quantautoml test-suite., Build (features, labels) frames with forward-looking labels.      Labels: ``y_di, Write frames to disk and return a PipelineConfig pointing at them., _allow_entry_frames(), _load(), When selected label is numeric (e.g. tb_label in {-1, 0, 1} with mid-series NaN) (+55 more)
+Cohesion: 0.1
+Nodes (60): ModelsConfig, DecisionReport, DecisionType, ModelDecisionEngine, _pair_corr(), _prune_correlated_candidates(), Decision engine evaluating Single Model vs. Ensemble Pool under 3 hard condition, Evaluation report containing the decision and metrics for all 3 gates. (+52 more)
 
 ### Community 13 - "Community 13"
 Cohesion: 0.04
@@ -721,12 +721,12 @@ Cohesion: 0.18
 Nodes (27): ic_behavior_distance(), ICBehaviorClusterFilter, _cfg(), _ctx(), _fit(), _label(), _loading(), _noise() (+19 more)
 
 ### Community 16 - "Community 16"
-Cohesion: 0.14
-Nodes (31): verify_split(), test_imports_only_numpy_onnxruntime_stdlib(), make_dataset(), test_gap_between_every_adjacent_segment_equals_horizon(), test_horizon_too_large_for_oof_blocks_is_rejected(), test_horizon_too_large_for_static_segments_is_rejected(), test_missing_class_in_a_segment_raises_a_warning(), test_mode_is_chosen_from_row_count() (+23 more)
-
-### Community 17 - "Community 17"
 Cohesion: 0.18
 Nodes (32): label_regimes(), _cfg(), _ctx(), _fit(), _noise(), mi_floor = 0.0 keeps only features whose corrected MI is > 0 (strict inequality), _ret(), _small_regime() (+24 more)
+
+### Community 17 - "Community 17"
+Cohesion: 0.14
+Nodes (31): verify_split(), test_imports_only_numpy_onnxruntime_stdlib(), make_dataset(), test_gap_between_every_adjacent_segment_equals_horizon(), test_horizon_too_large_for_oof_blocks_is_rejected(), test_horizon_too_large_for_static_segments_is_rejected(), test_missing_class_in_a_segment_raises_a_warning(), test_mode_is_chosen_from_row_count() (+23 more)
 
 ### Community 18 - "Community 18"
 Cohesion: 0.17
@@ -750,123 +750,123 @@ Nodes (28): 10. Complexity budget, 11. Anti-patterns, 12.1 What this YAML proves
 
 ### Community 23 - "Community 23"
 Cohesion: 0.08
-Nodes (5): LabelsConfig, parse_iso_bound(), Pipeline configuration loaded from a TOML file and validated with Pydantic., Parse an ISO-8601 date or datetime string into a UTC-aware ``datetime``.      A, _validate_date_range()
+Nodes (25): graphify/SKILL.md, For /graphify add and --watch, For /graphify query, For the commit hook and native CLAUDE.md integration, For --update and --cluster-only, /graphify, Honesty Rules, Interpreter guard for subcommands (+17 more)
 
 ### Community 24 - "Community 24"
 Cohesion: 0.08
-Nodes (25): graphify/SKILL.md, For /graphify add and --watch, For /graphify query, For the commit hook and native CLAUDE.md integration, For --update and --cluster-only, /graphify, Honesty Rules, Interpreter guard for subcommands (+17 more)
+Nodes (24): 1. Tổng quan & Phạm vi (Overview & Scope), 2. Luồng dữ liệu (Data Flow), 3. Cấu hình (Configuration Contract), 4.1. Nền tảng Metrics & Rời rạc hóa dùng chung, 4.2. Chi tiết 8 Tầng lọc trong `FeatureFunnel`, 4. Chi tiết thuật toán & Xử lý (Algorithm & Implementation Details), 5.1. Data Contracts trong bộ nhớ, 5.2. Artifacts xuất ra đĩa (`src/quantautoml/pipeline.py`) (+16 more)
 
 ### Community 25 - "Community 25"
 Cohesion: 0.08
-Nodes (24): 1. Tổng quan & Phạm vi (Overview & Scope), 2. Luồng dữ liệu (Data Flow), 3. Cấu hình (Configuration Contract), 4.1. Nền tảng Metrics & Rời rạc hóa dùng chung, 4.2. Chi tiết 8 Tầng lọc trong `FeatureFunnel`, 4. Chi tiết thuật toán & Xử lý (Algorithm & Implementation Details), 5.1. Data Contracts trong bộ nhớ, 5.2. Artifacts xuất ra đĩa (`src/quantautoml/pipeline.py`) (+16 more)
+Nodes (24): 1. Tổng quan & Phạm vi (Overview & Scope), 2. Luồng dữ liệu (Data Flow), 3.1. Bảng tham số `EnsembleConfig` (`[ensemble]` trong `config.toml`), 3.2. Tham số liên quan từ `ModelsConfig` ảnh hưởng ranh giới Phase 04 $\to$ Phase 05, 3. Cấu hình (Configuration Contract), 4.1. Chuẩn bị phân mảnh `Cal-A` / `Cal-B` và xử lý `OOF_ASSISTED`, 4.2. Tối ưu lồi khả vi $C^2$ — `SmoothSLSQPOptimizer`, 4.3. Moving Block Bootstrap, Shrinkage & OOB Hurdle Gate — `BootstrapShrinkageEngine` (+16 more)
 
 ### Community 26 - "Community 26"
 Cohesion: 0.08
-Nodes (24): 1. Tổng quan & Phạm vi (Overview & Scope), 2. Luồng dữ liệu (Data Flow), 3.1. Bảng tham số `EnsembleConfig` (`[ensemble]` trong `config.toml`), 3.2. Tham số liên quan từ `ModelsConfig` ảnh hưởng ranh giới Phase 04 $\to$ Phase 05, 3. Cấu hình (Configuration Contract), 4.1. Chuẩn bị phân mảnh `Cal-A` / `Cal-B` và xử lý `OOF_ASSISTED`, 4.2. Tối ưu lồi khả vi $C^2$ — `SmoothSLSQPOptimizer`, 4.3. Moving Block Bootstrap, Shrinkage & OOB Hurdle Gate — `BootstrapShrinkageEngine` (+16 more)
+Nodes (24): 10. Complexity budget, 11. Anti-patterns, 12. Examples, 1. Inputs — the parameter contract, 2.1 Background structure, 2.2 Step header chip, 2.3 Lane labels, 2.4 Node content layout (inside the 100×64 rect) (+16 more)
 
 ### Community 27 - "Community 27"
 Cohesion: 0.08
-Nodes (24): 10. Complexity budget, 11. Anti-patterns, 12. Examples, 1. Inputs — the parameter contract, 2.1 Background structure, 2.2 Step header chip, 2.3 Lane labels, 2.4 Node content layout (inside the 100×64 rect) (+16 more)
+Nodes (23): 10.1 What this YAML proves, 10. Worked YAML — full inputs for `example-it-state.html`, 1. Inputs — the parameter contract, 2.1 Background and zone frame, 2.2 Component box, 2.3 Connector geometry (§3 holds the routing rules), 2.4 Footer bar, 2.5 Legend strip (+15 more)
 
 ### Community 28 - "Community 28"
 Cohesion: 0.08
-Nodes (23): 10.1 What this YAML proves, 10. Worked YAML — full inputs for `example-it-state.html`, 1. Inputs — the parameter contract, 2.1 Background and zone frame, 2.2 Component box, 2.3 Connector geometry (§3 holds the routing rules), 2.4 Footer bar, 2.5 Legend strip (+15 more)
+Nodes (23): Anti-patterns, Anti-patterns, Anti-patterns, Anti-patterns, Beeswarm, Box plot, Bubble, Colour (+15 more)
 
 ### Community 29 - "Community 29"
 Cohesion: 0.08
-Nodes (23): Anti-patterns, Anti-patterns, Anti-patterns, Anti-patterns, Beeswarm, Box plot, Bubble, Colour (+15 more)
-
-### Community 30 - "Community 30"
-Cohesion: 0.08
 Nodes (23): 1. Tổng quan & Phạm vi (Overview & Scope), 2. Luồng dữ liệu (Data Flow), 3.1. Bảng cấu hình `[backtest]` (`BacktestConfig`), 3.2. Bảng cấu hình `[realworld]` (`RealWorldConfig`), 3. Cấu hình (Configuration Contract), 4.1. `HysteresisBuffer` (`src/quantautoml/backtest/buffer.py`), 4.2. `FrictionCostModel` (`src/quantautoml/backtest/friction.py`), 4.3. `OOSBacktestRunner`, `evaluate_oos_performance` & `ClassificationMetrics` (+15 more)
 
-### Community 31 - "Community 31"
+### Community 30 - "Community 30"
 Cohesion: 0.09
 Nodes (23): 0. First-time setup — style guide gate, 10. Templates & Variants, 11. Importing an Existing Diagram (draw.io), Mermaid, Excalidraw, and PlantUML, 12. Output, 1. Philosophy, 2. When to Use, 3. Selection: semantic pattern, then visual type, 4. Universal Anti-patterns (+15 more)
 
-### Community 32 - "Community 32"
+### Community 31 - "Community 31"
 Cohesion: 0.09
 Nodes (22): 10.1 What this YAML proves, 10. Worked YAML — full inputs for `example-dp-security-matrix.html`, 1. Inputs — the parameter contract, 2.1 Background, 2.2 Header row (`y = 72, h = 52`), 2.3 Data row (`y = row_y(k), h = 36`), 2.4 Cell style table, 2.5 Legend (`y_top = legend_y_top, h ≈ 30`) (+14 more)
 
-### Community 33 - "Community 33"
+### Community 32 - "Community 32"
 Cohesion: 0.09
 Nodes (22): 1. Tổng quan & Phạm vi (Overview & Scope), 2. Luồng dữ liệu (Data Flow), 3. Cấu hình (Configuration Contract), 4.1. Stage 1 — Edge & Confidence (`src/quantautoml/execution/edge.py`), 4.2. Stage 2 — Pluggable Order Policies (`src/quantautoml/execution/policies.py`), 4.3. Stage 4 — Causal Risk Overlays (`src/quantautoml/execution/risk.py`), 4.4. Session Flat Guard & Stage 3 — `NoTradeBandController` (`engine.py`, `turnover.py`), 4.5. `PolicySelector` (`src/quantautoml/execution/selector.py`) (+14 more)
 
-### Community 34 - "Community 34"
+### Community 33 - "Community 33"
 Cohesion: 0.09
 Nodes (21): 1. Tổng quan & Phạm vi (Overview & Scope), 2. Luồng dữ liệu (Data Flow), 3. Cấu hình (Configuration Contract), 4.1. Biểu diễn ONNX cho Bộ tiền xử lý (`preprocessor.py`), 4.2. Chuyển đổi mô hình GBDT sang ONNX (`converters.py`), 4.3. Hợp đồng Schema & Thống kê Drift (`schema.py`), 4.4. Kiểm định sai số số học (`validator.py` & `bundle.py`), 4.5. Engine suy luận độc lập (`templates/predictor_template.py`) (+13 more)
 
-### Community 35 - "Community 35"
+### Community 34 - "Community 34"
 Cohesion: 0.1
 Nodes (21): 10. Budget — this type exceeds the default, 11. Anti-patterns, 12. Examples, 1. Inputs — the parameter contract, 2.1 Row placement (cursor algorithm), 2.2 Node placement inside a `row` entry, 2.3 Bar (full-zone-width) placement, 2.4 Source / consumer placement (side columns) (+13 more)
 
-### Community 36 - "Community 36"
+### Community 35 - "Community 35"
 Cohesion: 0.1
 Nodes (20): 10. Worked YAML, 1. Inputs — the parameter contract, 2.1 Background, 2.2 Tier card (172 × 380), 2.3 Tier styles, 2.4 Promotion arcs (over the top of the tiers), 2.5 Path row (bottom, optional), 2. Layout formulas — deterministic geometry (+12 more)
 
-### Community 37 - "Community 37"
+### Community 36 - "Community 36"
 Cohesion: 0.1
 Nodes (19): 1. Tổng quan & Phạm vi (Overview & Scope), 2. Luồng dữ liệu (Data Flow), 3.1. `[data]` (`DataConfig`), 3.2. `[labels]` (`LabelsConfig`), 3.3. `[split]` (`SplitConfig`), 3. Cấu hình (Configuration Contract), 4.1. Đọc tệp, chuẩn hóa Timestamp & Cắt khoảng thời gian (`DataIngestion`), 4.2. Ánh xạ Nhãn, Suy xuất Lợi suất Tương lai & Xử lý Trailing NaN (+11 more)
 
-### Community 38 - "Community 38"
+### Community 37 - "Community 37"
 Cohesion: 0.11
 Nodes (17): 1. Tổng quan & Phạm vi (Overview & Scope), 2. Luồng dữ liệu (Data Flow), 3. Cấu hình (Configuration Contract), 4.1. Hợp đồng thống nhất cho GBDT Trio (`candidates.py`), 4.2. Chia Walk-Forward Mở rộng có Embargo (`ExpandingWalkForwardSplitter`), 4.3. Giải đấu Ngân sách Đồng đều (`ModelTournament`), 4.4. Động cơ Quyết định 3 Cổng Cứng (`ModelDecisionEngine`), 4. Chi tiết thuật toán & Xử lý (Algorithm & Implementation Details) (+9 more)
 
-### Community 39 - "Community 39"
+### Community 38 - "Community 38"
 Cohesion: 0.12
 Nodes (17): 1. Inspect the project marker, 2. Resolve without a valid marker, Built-in `default`, Client profiles, Current-schema structural check, `delete [slug]`, Failure and recovery cases, `list` (+9 more)
 
-### Community 40 - "Community 40"
+### Community 39 - "Community 39"
 Cohesion: 0.12
 Nodes (17): Constraints (don't break these), Contrast contract, Customizing the skin, Cyrillic labels, Font source, Font stack, Inversion rule (light → dark), Korean labels (+9 more)
 
-### Community 41 - "Community 41"
+### Community 40 - "Community 40"
 Cohesion: 0.12
 Nodes (16): 1. Tổng quan & Phạm vi (Overview & Scope), 2. Luồng dữ liệu (Data Flow), 3. Cấu hình (Configuration Contract), 4.1. Không gian tìm kiếm tinh mịn (`_suggest_tuning_params`), 4.2. Bộ lấy mẫu Multivariate TPE & Cắt tỉa Hyperband, 4.3. Hàm mục tiêu Phạt Độ phức tạp (Complexity-Penalized IC Sharpe), 4.4. Các Cơ chế Refit (Train Refit, OOF Refit & `refit_on_train_cal`), 4. Chi tiết thuật toán & Xử lý (Algorithm & Implementation Details) (+8 more)
 
-### Community 42 - "Community 42"
+### Community 41 - "Community 41"
 Cohesion: 0.23
 Nodes (15): infer_task_type(), test_binary_minus_one_one_is_remapped_to_zero_one(), test_binary_string_labels(), test_binary_zero_one_float_labels(), test_empty_labels_are_rejected(), test_inf_labels_are_rejected(), test_more_than_ten_classes_is_rejected_as_regression(), test_multiclass_between_three_and_ten_integer_classes() (+7 more)
 
-### Community 43 - "Community 43"
+### Community 42 - "Community 42"
 Cohesion: 0.17
 Nodes (16): AGENTS.md Agent Guide, Agent TDD Workflow & Session Onboarding, CLAUDE.md Agent Guide, Senior Quant Developer Persona, RULE-01 Zero Look-Ahead Leakage, RULE-02 Rank Metric Consistency, RULE-03 No Isotonic; Temperature Scaling, RULE-04 C2 Pearson on Rank-Transformed SLSQP (+8 more)
 
-### Community 44 - "Community 44"
+### Community 43 - "Community 43"
 Cohesion: 0.27
 Nodes (13): _f32(), validate_numerical_precision enforces max|y_py - y_onnx| < tol., test_above_tolerance_fails(), test_at_tolerance_fails(), test_empty_arrays_pass_with_zero(), test_float64_input_raises(), test_nan_on_both_sides_raises(), test_nan_on_one_side_raises() (+5 more)
 
-### Community 45 - "Community 45"
+### Community 44 - "Community 44"
 Cohesion: 0.13
 Nodes (15): Activation bar primitive, Anti-patterns, Combined fragments (`alt` / `opt` / `loop`), Complexity budget (sequence-specific), Examples, Fragment layout rules, Frame primitive (shared), Guard + divider primitives (+7 more)
 
-### Community 46 - "Community 46"
+### Community 45 - "Community 45"
 Cohesion: 0.13
 Nodes (14): Anti-patterns, Anti-patterns, Cell element pattern, Colour, Declaring the share, Declaring the values, Examples, Honest-data rule (+6 more)
 
-### Community 47 - "Community 47"
+### Community 46 - "Community 46"
 Cohesion: 0.14
 Nodes (14): Caveat to surface to the user, Detection, Edge cases, Export to PNG / SVG, Hitting an exact pixel size, Manual algorithm (what the helper does), Output naming, PNG export procedure (+6 more)
 
-### Community 48 - "Community 48"
+### Community 47 - "Community 47"
 Cohesion: 0.14
 Nodes (14): 1. Format, 2. Size, 3. Detail level, 4. Audience level, 5. Fidelity ledger, 6. Checklist, Degrade ladder, Deriving `fit` (+6 more)
 
-### Community 49 - "Community 49"
+### Community 48 - "Community 48"
 Cohesion: 0.14
 Nodes (13): Anti-patterns, Architecture delta, Change vocabulary and redundant encoding, Components, Diagram and snapshots, Examples, Layout conventions, Ledger (+5 more)
 
-### Community 50 - "Community 50"
+### Community 49 - "Community 49"
 Cohesion: 0.14
 Nodes (13): 1. Inputs — the parameter contract, 2.1 Station centers, 2.2 Solid ring-flow endpoints, 2.3 Dashed write-back spoke endpoints, 2.4 ViewBox sizing, 2. Layout math — deterministic geometry, 3. Visual grammar, 4. Connector rules (mandatory) (+5 more)
 
-### Community 51 - "Community 51"
+### Community 50 - "Community 50"
 Cohesion: 0.19
 Nodes (10): contingency_mi(), quantile_bin_codes(), Private helpers shared by F6 and F8: quantile bin codes and contingency-table MI, Per-column ``n_bins``-quantile bin codes and the code range of each column., Plug-in MI (nats) of codes ``a`` in ``[0, na)`` vs class codes ``yc`` in ``[0, n, Shared quantile binning and contingency-table MI used by F6 and F8., test_contingency_mi_matches_sklearn(), test_contingency_mi_single_class_is_zero() (+2 more)
 
+### Community 51 - "Community 51"
+Cohesion: 0.17
+Nodes (11): Anti-patterns, Detail, Examples, Exploded axonometric, Faces and lines, Focal part, Labels, Layout conventions (+3 more)
+
 ### Community 52 - "Community 52"
 Cohesion: 0.17
-Nodes (12): 1. Inputs, 2. Layout grammar, 3. Focal and color rules, 4. Legend, 5. Reproducibility checklist, 6. What `verify-steps.py` requires, 7. Anti-patterns, Copy block (+4 more)
+Nodes (11): Anti-patterns, Complexity budget, Examples, Geometry, Input contract, Layout conventions, Polar Chart, Quantitative encoding (+3 more)
 
 ### Community 53 - "Community 53"
 Cohesion: 0.17
@@ -4223,17 +4223,17 @@ Nodes (1): Config: horizon_h Purge/Embargo
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Models package: GBDT Trio tournament, decision engine, and deep tuning.` connect `Community 3` to `Community 0`, `Community 2`, `Community 4`, `Community 5`, `Community 7`, `Community 8`, `Community 15`, `Community 18`?**
-  _High betweenness centrality (0.053) - this node is a cross-community bridge._
-- **Why does `diagram-design/SKILL.md` connect `Community 1` to `Community 32`, `Community 36`, `Community 46`, `Community 49`, `Community 50`, `Community 20`, `Community 28`, `Community 29`, `Community 31`?**
+- **Why does `Models package: GBDT Trio tournament, decision engine, and deep tuning.` connect `Community 0` to `Community 2`, `Community 3`, `Community 4`, `Community 5`, `Community 6`, `Community 7`, `Community 12`, `Community 15`, `Community 18`?**
+  _High betweenness centrality (0.063) - this node is a cross-community bridge._
+- **Why does `diagram-design/SKILL.md` connect `Community 1` to `Community 35`, `Community 45`, `Community 48`, `Community 49`, `Community 51`, `Community 20`, `Community 52`, `Community 27`, `Community 28`, `Community 30`, `Community 31`?**
   _High betweenness centrality (0.047) - this node is a cross-community bridge._
-- **Why does `InvalidDataError` connect `Community 2` to `Community 4`, `Community 5`, `Community 6`, `Community 8`, `Community 42`, `Community 11`, `Community 15`, `Community 16`, `Community 17`, `Community 18`?**
-  _High betweenness centrality (0.043) - this node is a cross-community bridge._
-- **Are the 255 inferred relationships involving `InvalidDataError` (e.g. with `ModelsOutcome` and `Phase 03: model tournament, decision engine and deep Optuna tuning.`) actually correct?**
-  _`InvalidDataError` has 255 INFERRED edges - model-reasoned connections that need verification._
-- **Are the 204 inferred relationships involving `TaskType` (e.g. with `Modern GBDT Trio model wrappers (LightGBM, CatBoost, XGBoost) with unified contr` and `Extract ``(regime_params, direction_params)`` from nested or legacy flat param d`) actually correct?**
-  _`TaskType` has 204 INFERRED edges - model-reasoned connections that need verification._
-- **Are the 128 inferred relationships involving `FeaturesConfig` (e.g. with `_SelectedLabel` and `DataIngestion`) actually correct?**
-  _`FeaturesConfig` has 128 INFERRED edges - model-reasoned connections that need verification._
+- **Why does `InvalidDataError` connect `Community 2` to `Community 4`, `Community 5`, `Community 6`, `Community 41`, `Community 11`, `Community 12`, `Community 15`, `Community 16`, `Community 17`, `Community 18`?**
+  _High betweenness centrality (0.037) - this node is a cross-community bridge._
+- **Are the 259 inferred relationships involving `InvalidDataError` (e.g. with `ModelsOutcome` and `Phase 03: model tournament, decision engine and deep Optuna tuning.`) actually correct?**
+  _`InvalidDataError` has 259 INFERRED edges - model-reasoned connections that need verification._
+- **Are the 209 inferred relationships involving `TaskType` (e.g. with `Modern GBDT Trio model wrappers (LightGBM, CatBoost, XGBoost) with unified contr` and `Extract ``(regime_params, direction_params)`` from nested or legacy flat param d`) actually correct?**
+  _`TaskType` has 209 INFERRED edges - model-reasoned connections that need verification._
+- **Are the 142 inferred relationships involving `FeaturesConfig` (e.g. with `_SelectedLabel` and `DataIngestion`) actually correct?**
+  _`FeaturesConfig` has 142 INFERRED edges - model-reasoned connections that need verification._
 - **Are the 116 inferred relationships involving `ExpectedReturnEdge` (e.g. with `_RiskOverlayAdapterStage` and `StreamingExecutionPipeline`) actually correct?**
   _`ExpectedReturnEdge` has 116 INFERRED edges - model-reasoned connections that need verification._
