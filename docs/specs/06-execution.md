@@ -11,12 +11,13 @@ Tài liệu này mô tả đặc tả kỹ thuật chi tiết, bám sát 100% m�
 Tầng **Predict-to-Order Execution (`src/quantautoml/execution/`)** chịu trách nhiệm chuyển đổi xác suất đã hiệu chuẩn (`proba [N, C]`) và điểm xếp hạng liên tục (`scores [N]`) từ frozen ONNX bundle thành kế hoạch vị thế mục tiêu (`target_weights [N] ∈ [-1.0, +1.0]`) có nhận thức chi phí ma sát và rủi ro biến động:
 
 1. **Độc lập hoàn toàn với huấn luyện mô hình**: Có thể chạy tự động trong `run_pipeline()` (Phase `06_execution`, khi `cfg.execution.enabled == True`) hoặc chạy độc lập trên bất kỳ thư mục run nào đã hoàn thành bằng `run_execution_on_run_dir()`.
-2. **Kiến trúc 4 tầng nhân quả với Batch == Streaming Parity**: `ComposedOrderEngine` và `StreamingOrderEngine` sử dụng chung chính xác một máy trạng thái từng nến (`step_precomputed`), đảm bảo kết quả backtest batch trùng khớp tuyệt đối với triển khai streaming thời gian thực.
+2. **Kiến trúc Stage Pipeline dạng module (`ExecutionPipeline` & `BaseExecutionStage`) với Batch == Streaming Parity**: Chuỗi stage nhân quả lắp ghép được (đối xứng với `FeatureFunnel`), gồm 7 built-in stage (`EdgeEVStage`, `EdgeCenterStage`, `PolicyStage`, `VolatilityTargetStage`, `EntropyGateStage`, `SessionFlatStage`, `NoTradeBandStage`) đăng ký trong `EXECUTION_STAGE_REGISTRY` và hỗ trợ preset `"standard"` / `"pure_proba"`. `ComposedOrderEngine` ủy quyền `generate_batch()` trực tiếp cho `self.pipeline: ExecutionPipeline`, đảm bảo kết quả batch, streaming và `order_engine.py` trùng khớp trong ngưỡng `< 1e-12`.
 3. **Chống rò rỉ OOS (`RULE-1`) & Kiểm soát độ phức tạp**:
-   - Ước lượng lợi nhuận kỳ vọng theo lớp (`ExpectedReturnEdge`) trên `train.npz` (fallback `cal_a.npz`).
+   - Ước lượng lợi nhuận kỳ vọng theo lớp (`ExpectedReturnEdge`) trên `train.npz` (fallback `cal_a.npz`) và tùy chọn trừ Cal-prior bias (`edge_cal_center`) chỉ tính trên `cal_contexts`.
+   - `ExecutionPipeline.fit()` chặn cứng mọi segment tên `val`/`validation`/`oos`/`test` bằng `DataLeakageError`.
    - Tìm kiếm lưới siêu tham số ứng viên trên `cal_a`/`cal_b`, chọn ứng viên tổng quát tốt nhất trên `val.npz` có áp dụng cổng *Earn Its Place*.
    - Tập `oos.npz` bị cấm tuyệt đối trong giai đoạn fit/chọn, chỉ được chạy suy luận đúng một lần duy nhất sau khi `PolicyArtifact` đã đóng băng.
-4. **Xuất engine suy luận độc lập (`RULE-2`)**: Đóng gói `02_policy_artifact.json` cùng script `order_engine.py` (chỉ dùng Python stdlib + `numpy`, không import `quantautoml`).
+4. **Xuất engine suy luận độc lập (`RULE-2`)**: Đóng gói `02_policy_artifact.json` (kèm `edge_bias_bps`, `pipeline_preset`, `stages`) cùng script `order_engine.py` (chỉ dùng Python stdlib + `numpy`, không import `quantautoml`, tương thích ngược 100% với artifact cũ).
 
 ---
 
@@ -28,19 +29,20 @@ flowchart TD
     Segs["01_data/segments/\n(train, cal_a, cal_b, val, oos .npz)"]
 
     subgraph FitSelect["Huấn luyện & Đấu loại Policy (Zero-OOS-Leakage)"]
-        S1["ExpectedReturnEdge.fit()\ntrên train.npz (fallback cal_a.npz)"]
-        S2["PolicySelector._build_candidates()\ncost_aware_deadzone / neutral_cross / continuous_vol_target"]
+        S1["ExpectedReturnEdge.fit()\ntrên train.npz (fallback cal_a.npz)\n+ tùy chọn Cal-prior edge_bias_bps"]
+        S2["PolicySelector._build_candidates()\nrisk_adjusted_ev / cost_aware_deadzone /\nneutral_cross / continuous_vol_target"]
         S3["Đánh giá trên cal_a, cal_b\nTính cal_score (NetSharpe - MDD/Trade/Complexity Penalty)"]
-        S4["Chọn top-5 theo cal_score -> Đánh giá trên val\nÁp dụng Hurdle vs baseline đơn giản nhất"]
+        S4["Chọn top-2 mỗi họ theo cal_score -> Đánh giá trên val\nÁp dụng stability-aware score & Hurdle vs baseline"]
         S1 --> S2 --> S3 --> S4
     end
 
-    subgraph Engine4["ComposedOrderEngine / StreamingOrderEngine (4 tầng nhân quả)"]
-        E1["Stage 1: ExpectedReturnEdge + entropy_confidence\n-> edge_bps_t, conf_t"]
-        E2["Stage 2: BaseOrderPolicy.step()\n-> raw_w"]
-        E3["Stage 4: Risk Overlays\nVolatilityTargetOverlay -> EntropyGateOverlay"]
-        E4["Session Flat Guard (session_flat_time)\n& Stage 3: NoTradeBandController (delta)"]
-        E1 --> E2 --> E3 --> E4
+    subgraph EnginePipe["ExecutionPipeline / ComposedOrderEngine (BaseExecutionStage nhân quả)"]
+        E1["EdgeEVStage (edge)\n-> edge_bps, std_bps, confidence, tau_rem"]
+        E2["EdgeCenterStage (signal, tùy chọn)\n-> trừ edge_bias_bps & rolling mean"]
+        E3["PolicyStage (policy)\n-> state.weight"]
+        E4["Risk Stages: VolatilityTargetStage (tắt ở pure_proba)\n-> EntropyGateStage -> SessionFlatStage"]
+        E5["NoTradeBandStage (turnover)\n-> state.weight cuối (tôn trọng forced_flat)"]
+        E1 --> E2 --> E3 --> E4 --> E5
     end
 
     subgraph ExportOOS["Đóng gói & Suy luận mù OOS"]
@@ -54,7 +56,7 @@ flowchart TD
     Segs --> S1
     Segs --> S3
     S4 --> X1
-    S2 -.->|"dùng"| Engine4
+    S2 -.->|"dùng"| EnginePipe
     X2 -.->|"target_weights -> positions_override"| BT["Phase 07 Backtest\n(xem 07-backtest.md)"]
 ```
 
@@ -70,28 +72,75 @@ Cấu hình `[execution]` được định nghĩa bởi `ExecutionConfig` (`froz
 | :--- | :--- | :--- | :--- | :--- |
 | `enabled` | `bool` | `True` | — | Bật/tắt Phase `06_execution` trong `run_pipeline()`. |
 | `mode` | `Literal["select", "fixed"]` | `"select"` | `"select"` hoặc `"fixed"` | Chế độ vận hành tầng execution. |
-| `candidates` | `list[str]` | `["cost_aware_deadzone", "neutral_cross", "continuous_vol_target"]` | Không rỗng; chỉ cho phép 3 tên policy hợp lệ | Danh sách họ policy tham gia đấu loại trong `PolicySelector`. |
+| `candidates` | `list[str]` | `["risk_adjusted_ev", "cost_aware_deadzone", "neutral_cross", "continuous_vol_target"]` | Không rỗng; chỉ cho phép 4 tên policy hợp lệ | Danh sách họ policy tham gia đấu loại trong `PolicySelector`. |
 | `edge_horizon` | `int` | `21` | `>= 1` | Kỳ hạn $h$ nến dùng trong `ExpectedReturnEdge.fit()`. |
 | `execution_price` | `Literal["close", "next_open"]` | `"next_open"` | `"close"` hoặc `"next_open"` | Giả định giá khớp lệnh khi đánh giá ứng viên và báo cáo OOS execution. |
 | `cost_multiplier_grid` | `list[float]` | `[1.5, 2.5, 3.5]` | Không rỗng, hữu hạn, `> 0.0` | Lưới `cost_multiplier` cho `cost_aware_deadzone` và hệ số quy đổi `edge_scale_bps` cho `continuous_vol_target`. |
-| `rebalance_delta_grid` | `list[float]` | `[0.20, 0.35, 0.50]` | Không rỗng, hữu hạn, trong `[0.0, 2.0]` | Lưới `delta` của `NoTradeBandController` cho `continuous_vol_target`. |
+| `exit_multiplier_grid` | `list[float]` | `[0.0]` | Không rỗng, hữu hạn, trong `[-20.0, 20.0]` | Lưới `exit_multiplier` cho `cost_aware_deadzone` (chỉ sinh cặp `-mult <= exit_m <= mult`; giá trị âm bật reversal hysteresis giữ vị thế qua vùng `0`). |
+| `deadzone_bps_grid` | `list[float]` | `[0.0]` | Không rỗng, hữu hạn, `>= 0.0` | Lưới `deadzone_bps` cho `continuous_vol_target`. |
+| `rebalance_delta_grid` | `list[float]` | `[0.20, 0.35, 0.50]` | Không rỗng, hữu hạn, trong `[0.0, 2.0]` | Lưới `delta` của `NoTradeBandController` cho `continuous_vol_target` và `risk_adjusted_ev`. |
 | `enter_pct_grid` | `list[float]` | `[0.10, 0.15, 0.20]` | Không rỗng, từng phần tử trong `(0.0, 0.5)` | Lưới ngưỡng phân vị vào lệnh cho `neutral_cross`. |
 | `exit_pct_grid` | `list[float]` | `[0.30, 0.40, 0.50, 0.55]` | Không rỗng, từng phần tử trong `(0.0, 0.85]` | Lưới ngưỡng phân vị thoát lệnh cho `neutral_cross` (chỉ sinh cặp `exit_pct >= enter_pct`). |
+| `ev_z_enter_grid` | `list[float]` | `[0.03, 0.06, 0.10, 0.15]` | Không rỗng, hữu hạn, `> 0.0` | Lưới ngưỡng `z_enter` cho `risk_adjusted_ev`. |
+| `ev_z_exit_grid` | `list[float]` | `[0.0, 0.02, 0.05]` | Không rỗng, hữu hạn, `>= 0.0` | Lưới ngưỡng `z_exit` cho `risk_adjusted_ev` (chỉ sinh cặp `z_exit < z_enter`). |
 | `rank_window` | `int` | `500` | `>= 20` | Độ dài cửa sổ trượt phân vị nhân quả cho `NeutralCrossHysteresisPolicy`. |
 | `session_bar_minutes` | `int` | `5` | `>= 1` | Thời lượng mỗi nến (phút) dùng tính `tau_rem` trong phiên. |
 | `session_scaling` | `bool` | `True` | `bool` | Bật/tắt hệ số khuếch tán cuối phiên `tau_rem` (đặt `False` để tránh nén 2 lần khi Regime Head đã có `time_int`; vẫn giữ nguyên ép đóng lệnh tại `session_flat_time`). |
-| `vol_target_annual` | `float \| None` | `0.15` | `> 0.0` hoặc `None` | Mục tiêu biến động năm hóa cho `VolatilityTargetOverlay` (`None` = tắt overlay). |
+| `vol_target_annual` | `float \| None` | `0.15` | `> 0.0` hoặc `None` | Mục tiêu biến động năm hóa cho `VolatilityTargetOverlay` (`None` = tắt overlay; bị bỏ qua khi `pipeline_preset="pure_proba"`). |
 | `vol_lookback` | `int` | `42` | `>= 5` | Số nến tính độ lệch chuẩn trượt nhân quả của lợi nhuận close-to-close. |
 | `min_confidence` | `float` | `0.0` | `[0.0, 1.0)` | Ngưỡng độ tin cậy tối thiểu cho `EntropyGateOverlay` (`0.0` = tắt overlay). |
 | `min_trades_per_segment` | `int` | `20` | `>= 1` | Số giao dịch tối thiểu trên mỗi segment Cal và Val; dưới ngưỡng bị phạt `-2.0`. |
-| `max_mdd_penalty_threshold` | `float` | `0.18` | `> 0.0` | Ngưỡng MDD trên Cal bắt đầu áp dụng phạt tuyến tính. |
-| `mdd_penalty_weight` | `float` | `5.0` | `>= 0.0` | Trọng số phạt cho phần MDD vượt ngưỡng trên Cal. |
+| `min_side_trade_ratio` | `float` | `0.0` | `[0.0, 0.5]` | Tỷ lệ cân bằng 2 chiều tối thiểu `min(long, short) / total` trên Val; dưới ngưỡng bị phạt `-1.5` và không đủ điều kiện làm baseline. |
+| `max_sharpe_drag` | `float \| None` | `None` | `> 0.0` hoặc `None` | Ngưỡng phạt phần chênh lệch `gross_sharpe - net_sharpe` trên Val vượt quá hạn mức. |
+| `edge_center_window` | `int` | `0` | `>= 0` | Cửa sổ trượt nhân quả trừ trung bình `edge_bps` trong `EdgeCenterStage` (`< 2` = tắt). |
+| `edge_cal_center` | `bool` | `False` | `bool` | Khi `True`, `PolicySelector` ước lượng `edge_bias_bps` tĩnh bằng trung bình `edge_bps` hữu hạn trên các segment `Cal` (không dùng `Val`/`OOS`) và trừ qua `EdgeCenterStage`. |
+| `pipeline_preset` | `Literal["standard", "pure_proba"]` | `"standard"` | `"standard"` hoặc `"pure_proba"` | Preset lắp ghép `ExecutionPipeline`: `"standard"` gồm đủ chuỗi stage chuẩn; `"pure_proba"` loại bỏ `VolatilityTargetStage` để đánh giá/chạy thuần xác suất. |
+| `max_mdd_penalty_threshold` | `float` | `0.18` | `> 0.0` | Ngưỡng MDD trên Cal và Val bắt đầu áp dụng phạt tuyến tính. |
+| `mdd_penalty_weight` | `float` | `5.0` | `>= 0.0` | Trọng số phạt cho phần MDD vượt ngưỡng. |
 | `complexity_penalty` | `float` | `0.05` | `>= 0.0` | Trọng số phạt độ phức tạp `policy.complexity` trong `cal_score`. |
 | `hurdle_ratio` | `float` | `0.05` | `>= 0.0` | Ngưỡng cải thiện tối thiểu trên Val để policy phức tạp hơn vượt qua baseline. |
 
 ---
 
 ## 4. Chi tiết thuật toán & Xử lý (Algorithm & Implementation Details)
+
+### 4.0. Kiến trúc Stage Module (`stages/` & `pipeline.py`)
+
+Từ v1.4, tầng Execution được tổ chức thành pipeline lắp ghép tuần tự các stage nhân quả (tương tự `FeatureFunnel`), tách biệt hợp đồng nền với thuật toán từng stage:
+
+1. **Hợp đồng tối giản (`src/quantautoml/execution/stages/base.py`)**:
+   - `StageKind = Literal["edge", "signal", "regime", "policy", "risk", "turnover"]`.
+   - `BarInput` (dataclass `frozen=True`): quan sát thô bất biến tại nến $t$ gồm `proba: NDArray[np.float64] | None`, `score: float`, `close: float`, `cost_bps: float`, `timestamp: np.datetime64 | None = None`.
+   - `ExecutionState` (dataclass): trạng thái nhân quả truyền dọc pipeline gồm `bar: BarInput`, `weight: float = 0.0`, `prev_weight: float = 0.0`, và `signals: dict[str, float]`. Mọi giá trị đặc thù của từng stage (`edge_bps`, `raw_edge_bps`, `std_bps`, `confidence`, `tau_rem`, `forced_flat`, hay tín hiệu ML tùy biến như `regime_cluster`, `p_win`) đều trao đổi qua `state.signals` mà không cần sửa `base.py`.
+   - `StageFitContext` (dataclass `frozen=True`): gói `cal_segments` (chỉ chứa tập hiệu chuẩn) và `periods_per_year` truyền cho `fit()`.
+   - `StageSpec` (Pydantic `frozen=True`): biểu diễn tuần tự hóa `kind`, `name`, `params` của một stage.
+   - `BaseExecutionStage(ABC)`: lớp trừu tượng khai báo `name: ClassVar[str]`, `kind: ClassVar[StageKind]` cùng 5 phương thức `fit(ctx) -> Self` (mặc định no-op), `reset() -> None`, `step(state) -> None`, `to_spec() -> StageSpec`, `from_spec(spec) -> Self`.
+
+2. **7 Built-in Stage Wrappers (`src/quantautoml/execution/stages/builtin.py`)**:
+
+   | Stage Class | `name` | `kind` | Thành phần được bọc & Hành vi chính |
+   | :--- | :--- | :--- | :--- |
+   | `EdgeEVStage` | `"edge_ev"` | `"edge"` | Bọc `ExpectedReturnEdge` + `entropy_confidence` + `tau_rem`; ghi `edge_bps`, `raw_edge_bps`, `std_bps`, `confidence`, `tau_rem` vào `state.signals`. `fit()` huấn luyện `ExpectedReturnEdge` trên `cal_segments` nếu chưa fit. |
+   | `EdgeCenterStage` | `"edge_center"` | `"signal"` | Trừ `edge_bias_bps` tĩnh (học bằng trung bình `cal_edges` hữu hạn khi `cal_center=True`) và/hoặc trừ trung bình trượt nhân quả theo `window >= 2`, cập nhật `state.signals["edge_bps"]` (giữ `raw_edge_bps`). |
+   | `PolicyStage` | `"policy"` | `"policy"` | Bọc bất kỳ `BaseOrderPolicy` (`risk_adjusted_ev`, `cost_aware_deadzone`, `neutral_cross`, `continuous_vol_target`) và ghi kết quả vào `state.weight`. |
+   | `VolatilityTargetStage` | `"vol_target"` | `"risk"` | Bọc `VolatilityTargetOverlay`, co `state.weight` theo mục tiêu biến động năm hóa. |
+   | `EntropyGateStage` | `"entropy_gate"` | `"risk"` | Bọc `EntropyGateOverlay`, chặn mở vị thế mới khi `confidence < min_confidence`. |
+   | `SessionFlatStage` | `"session_flat"` | `"risk"` | Ép `state.weight = 0.0` và đánh dấu `state.signals["forced_flat"] = 1.0` khi `minute_of_day >= flat_minutes` (luôn độc lập với `session_scaling`). |
+   | `NoTradeBandStage` | `"no_trade_band"` | `"turnover"` | Bọc `NoTradeBandController`; nếu `state.signals.get("forced_flat", 0.0) >= 0.5`, gọi `controller.reset()` và giữ `state.weight = 0.0`. |
+
+3. **Registry (`src/quantautoml/execution/stages/registry.py`)**:
+   - `EXECUTION_STAGE_REGISTRY`: bản đồ tên $\to$ lớp cho toàn bộ 7 stage chuẩn.
+   - `register_execution_stage(stage_cls, *, overwrite=False)`: đăng ký stage tùy biến kế thừa `BaseExecutionStage` (ném `ExecutionError` nếu tên rỗng hoặc trùng khi `overwrite=False`).
+   - `build_stage_from_spec(spec)`: tái dựng stage từ `StageSpec` qua `stage_cls.from_spec(spec)`.
+
+4. **`ExecutionPipeline` & `StreamingExecutionPipeline` (`src/quantautoml/execution/pipeline.py`)**:
+   - `fit(ctx: StageFitContext) -> Self`: kiểm tra `RULE-1` — nếu tên bất kỳ segment nào (chuẩn hóa chữ thường) thuộc `{"val", "validation", "oos", "test"}` lập tức ném `DataLeakageError`. Sau đó gọi `stage.fit(ctx)` tuần tự; riêng `EdgeCenterStage(cal_center=True)` nhận `cal_edges` thu từ các stage phía trước (`EdgeEVStage`).
+   - `create_stream() -> StreamingExecutionPipeline`: `deepcopy` từng stage, gọi `reset()`, cung cấp `step(bar: BarInput) -> ExecutionState` (tự động cập nhật `prev_weight = state.weight`).
+   - `generate_batch(ctx: ExecutionContext) -> OrderPlan`: dùng vectorized fast-path khi stage đầu là `EdgeEVStage` và gọi `stream.step_from(..., start_index=1)`, bảo toàn tuyệt đối parity `Batch == Streaming` (`< 1e-12`).
+   - `stage_specs() -> list[StageSpec]`: tuần tự hóa danh sách stage để lưu vào `PolicyArtifact.stages`.
+   - `ExecutionPipeline.from_preset(preset, ...)`:
+     - `preset="standard"`: `[EdgeEVStage, EdgeCenterStage (khi edge_cal_center hoặc edge_center_window >= 2 hoặc edge_bias_bps != 0), PolicyStage, VolatilityTargetStage (khi vol_target_annual != None), EntropyGateStage (khi min_confidence > 0), SessionFlatStage (khi session_flat_time != None), NoTradeBandStage]`.
+     - `preset="pure_proba"`: giống `"standard"` nhưng **bỏ qua `VolatilityTargetStage`** (kể cả khi `vol_target_annual` được truyền vào hoặc có `VolatilityTargetOverlay` trong `risk_overlays`).
 
 ### 4.1. Stage 1 — Edge & Confidence (`src/quantautoml/execution/edge.py`)
 
@@ -113,8 +162,9 @@ Mọi policy kế thừa `BaseOrderPolicy` với giao diện `reset()`, `step(sc
 
 1. **`CostAwareDeadzonePolicy`** (`name="cost_aware_deadzone"`, `complexity=1.0`):
    - Không cần warm-up. Nếu `edge_bps_t` non-finite $\Rightarrow$ ép về `0.0`.
-   - Ngưỡng hiệu dụng: `enter_thr = cost_multiplier * max(cost_bps, 0.5)`, `exit_thr = exit_multiplier * max(cost_bps, 0.5)` (mặc định `cost_multiplier=2.5`, `exit_multiplier=0.0`).
-   - Máy trạng thái: thoát `+1` nếu `edge_bps_t <= exit_thr`; thoát `-1` nếu `edge_bps_t >= -exit_thr`; khi phẳng (`0.0`), vào `+1` nếu `edge_bps_t >= enter_thr` hoặc vào `-1` nếu `edge_bps_t <= -enter_thr`.
+   - Miền hợp lệ: `cost_multiplier > 0` và `-cost_multiplier <= exit_multiplier <= cost_multiplier` (mặc định `cost_multiplier=2.5`, `exit_multiplier=0.0`).
+   - Ngưỡng hiệu dụng: `enter_thr = cost_multiplier * max(cost_bps, 0.5)`, `exit_thr = exit_multiplier * max(cost_bps, 0.5)`.
+   - Máy trạng thái: thoát `+1` nếu `edge_bps_t <= exit_thr`; thoát `-1` nếu `edge_bps_t >= -exit_thr`; khi phẳng (`0.0`), vào `+1` nếu `edge_bps_t >= enter_thr` hoặc vào `-1` nếu `edge_bps_t <= -enter_thr`. Khi `exit_multiplier < 0` (reversal hysteresis), vị thế được giữ xuyên qua vùng `0` và chỉ đóng khi `edge_bps_t` đảo chiều vượt ngưỡng âm `exit_thr`, hạn chế cắt lệnh sớm do nhiễu quanh `0`.
 2. **`NeutralCrossHysteresisPolicy`** (`name="neutral_cross"`, `complexity=1.5`):
    - Duy trì cửa sổ trượt nhân quả kích thước `rank_window` bằng `deque` + danh sách đã sắp xếp (`bisect_left`, `bisect_right`, `insort`).
    - Trả về `0.0` trong thời gian warm-up (`len(_buf) < rank_window`) hoặc khi `score_t` non-finite / `n_fin < 2`.
@@ -137,36 +187,39 @@ Mọi policy kế thừa `BaseOrderPolicy` với giao diện `reset()`, `step(sc
 2. **`EntropyGateOverlay`**:
    - Nếu `min_confidence > 0.0`, chặn mở vị thế mới (`prev_weight == 0.0 and weight != 0.0`) về `0.0` khi `confidence_t < min_confidence`. Không tác động đến vị thế đang nắm giữ.
 
-### 4.4. Session Flat Guard & Stage 3 — `NoTradeBandController` (`engine.py`, `turnover.py`)
+### 4.4. `ComposedOrderEngine`, Session Flat Guard & `NoTradeBandController` (`engine.py`, `turnover.py`)
 
-Trong `StreamingOrderEngine.step_precomputed()`:
+`ComposedOrderEngine` nhận thêm `edge_bias_bps: float = 0.0` và `pipeline_preset: Literal["standard", "pure_proba"] = "standard"`, khởi tạo nội bộ `self.pipeline = ExecutionPipeline.from_preset(...)` và ủy quyền `generate_batch()` cho `self.pipeline` (trong khi `create_stream()` trả về `StreamingOrderEngine` tương đương 1-1). Trong mỗi bước nến:
 1. **Session Scaling (`session_scaling`)**: Khi `session_scaling = True` và `session_flat_time` khác `None`, tính `tau_rem = min(1.0, b_rem / edge_horizon)` để truyền vào `policy.step()`; khi `session_scaling = False`, `_tau_rem()` luôn trả `1.0` (tránh nén 2 lần với model đã có `time_int`).
-2. **Session Flat Guard**: Nếu `session_flat_time` được cấu hình (định dạng `"HH:MM"`) và `minute_of_day >= _flat_minutes`: gọi `self._turnover.reset()`, đặt `_prev_weight = 0.0` và trả về `0.0` (luôn hoạt động độc lập với `session_scaling`).
-3. **`NoTradeBandController`**: Giữ nguyên trọng số trước `_prev` trừ khi `delta == 0.0` hoặc $|w_{\text{target}} - \text{\_prev}| \ge \text{delta}$, sau đó clip vào $[-1.0, +1.0]$. Giá trị non-finite ép về `0.0`.
+2. **Edge Centering (`edge_bias_bps` & `edge_center_window`)**: Trừ `edge_bias_bps` tĩnh (Cal-prior) trước khi áp trung bình trượt nhân quả `edge_center_window >= 2` (nếu bật).
+3. **Session Flat Guard**: Nếu `session_flat_time` được cấu hình (định dạng `"HH:MM"`) và `minute_of_day >= _flat_minutes`: đặt `weight = 0.0`, reset `NoTradeBandController` và đặt `_prev_weight = 0.0` (luôn hoạt động độc lập với `session_scaling`).
+4. **`NoTradeBandController`**: Giữ nguyên trọng số trước `_prev` trừ khi `delta == 0.0` hoặc $|w_{\text{target}} - \text{\_prev}| \ge \text{delta}$, sau đó clip vào $[-1.0, +1.0]$. Giá trị non-finite ép về `0.0`.
 
 ### 4.5. `PolicySelector` (`src/quantautoml/execution/selector.py`)
 
 1. **Khởi tạo & Kiểm tra `RULE-1`**:
    - Yêu cầu `cal_contexts` không rỗng. Nếu truyền `oos_index`, kiểm tra `np.intersect1d(oos_index, seg_idx).size == 0` với mọi segment trong `cal_contexts` và `val_context`; vi phạm ném `DataLeakageError`.
    - Fit `ExpectedReturnEdge(horizon=cfg.edge_horizon)` trên `(fit_y, fit_close, val_ctx.classes)`.
+   - Nếu `cfg.edge_cal_center == True`, ước lượng `edge_bias_bps = mean(finite edge_est.transform(c.proba))` gộp trên toàn bộ `cal_contexts` (tuyệt đối không chạm `val`/`oos`); ngược lại `edge_bias_bps = 0.0`.
    - Tính `periods_per_year` từ `val_ctx.timestamps` (fallback `12000.0` nếu `span <= 0`).
-2. **Đánh giá ứng viên (`evaluate_weights_summary`)**:
+2. **Sinh ứng viên & Đánh giá (`evaluate_weights_summary`)**:
+   - Với `cost_aware_deadzone`, duyệt `cost_multiplier_grid × exit_multiplier_grid` thỏa `-mult <= exit_m <= mult`. Khi `cfg.pipeline_preset == "pure_proba"`, bỏ qua `VolatilityTargetOverlay`.
    - Căn chỉnh lợi nhuận giống hệt Tier 1 (`close`: `close_px[1:]/close_px[:-1] - 1` với `weights[:-1]`; `next_open`: `open_px[2:]/open_px[1:-1] - 1` với `weights[:-2]`).
-   - Tính `turnover = 0.5 * |pos - prev|`, `net = gross - turnover * (cost_bps / 1e4)`, Sharpe năm hóa, MDD, `n_trades` (số lần `sign(pos) != 0` và `sign(pos) != sign(prev)`), `avg_hold_bars`, `active_ratio`, `cost_drag_pct`.
+   - Tính `turnover = 0.5 * |pos - prev|`, `net = gross - turnover * (cost_bps / 1e4)`, Sharpe năm hóa, MDD, `n_trades`, `long_trades`, `short_trades`, `side_balance_ratio`, `avg_hold_bars`, `active_ratio`, `cost_drag_pct`.
 3. **Chấm điểm trên Cal & Chọn trên Val**:
    - Trên tất cả segment trong `cal_contexts` (`cal_a`, `cal_b`):
      $$\text{cal\_score} = \overline{\text{NetSharpe}}_{\text{cal}} - w_{\text{mdd}}\cdot\max\!\left(0,\; \text{MDD}_{\max,\text{cal}} - \text{MDD}_{\text{thr}}\right) - \mathbb{I}(\text{min\_cal\_trades} < N_{\min})\cdot 2.0 - \lambda_{\text{comp}}\cdot\text{complexity}$$
-   - Sắp xếp giảm dần theo `cal_score`, lấy top $K = \min(5, N_{\text{cand}})$, rồi chọn `best_val` tối đa hóa:
-     $$\text{val\_net\_sharpe} - \mathbb{I}(\text{val\_n\_trades} < N_{\min})\cdot 2.0$$
-4. **Cổng `` (*Earn Its Place*)**:
-   - Tìm `baseline`: ứng viên có `_policy_complexity` nhỏ nhất (`cost_aware_deadzone`: 1.0, `neutral_cross`: 1.5, `continuous_vol_target`: 2.0; hòa thì ưu tiên `cal_score` cao hơn).
-   - Nếu `complexity(best_val) > complexity(baseline)` và `baseline.val_net_sharpe > 0` và `best_val.val_net_sharpe < baseline.val_net_sharpe * (1.0 + cfg.hurdle_ratio)`: chọn `baseline` và đặt `hurdle_applied = True`.
+   - Sắp xếp giảm dần theo `cal_score`, chọn tối đa 2 ứng viên đứng đầu cho mỗi họ policy (`_select_top_per_policy`), rồi chọn `best_val` tối đa hóa `_val_selection_score()` (xem mục 8).
+4. **Cổng Hurdle (*Earn Its Place*) & Đóng gói `PolicyArtifact`**:
+   - Tìm `baseline`: ứng viên có `_policy_complexity` nhỏ nhất (`cost_aware_deadzone`: 1.0, `risk_adjusted_ev`: 1.25, `neutral_cross`: 1.5, `continuous_vol_target`: 2.0; ưu tiên ứng viên đạt sàn lệnh & cân bằng chiều, hòa thì ưu tiên `cal_score` cao hơn).
+   - Nếu `baseline` đủ điều kiện, `complexity(best_val) > complexity(baseline)`, `baseline.val_net_sharpe > 0` và `best_val.val_net_sharpe < baseline.val_net_sharpe * (1.0 + cfg.hurdle_ratio)`: chọn `baseline` và đặt `hurdle_applied = True`.
+   - Ghi `edge_bias_bps`, `pipeline_preset` và `stages=[s.model_dump() for s in chosen_engine.pipeline.stage_specs()]` vào `PolicyArtifact`.
 
 ### 4.6. Exporter & Standalone `order_engine.py` (`exporter.py`, `templates/order_engine_template.py`, `runner.py`)
 
-- `build_engine_from_artifact(artifact)` tái dựng chính xác `ComposedOrderEngine` từ `PolicyArtifact`.
+- `build_engine_from_artifact(artifact)` tái dựng chính xác `ComposedOrderEngine` từ `PolicyArtifact`, chuyển tiếp `edge_bias_bps` và `pipeline_preset` (bỏ qua `VolatilityTargetOverlay` khi `pipeline_preset == "pure_proba"`).
 - `export_order_engine(artifact, out_dir)` ghi `02_policy_artifact.json` và sao chép `templates/order_engine_template.py` thành `order_engine.py`.
-- Class `OrderEngine` trong `order_engine.py` chỉ sử dụng Python stdlib (`json`, `bisect`, `collections.deque`, `pathlib`) và `numpy` (`RULE-2`), cung cấp cả `step(proba_t, score_t, close_t, cost_bps, minute_of_day)` và `generate_batch(proba, scores, close_px, cost_bps, timestamps)` tương đương 1-1 với `ComposedOrderEngine`.
+- Class `OrderEngine` trong `order_engine.py` chỉ sử dụng Python stdlib (`json`, `math`, `bisect`, `collections.deque`, `pathlib`) và `numpy` (`RULE-2`), đọc `edge_bias_bps` (mặc định `0.0` cho artifact cũ) và `pipeline_preset` (mặc định `"standard"`; đặt `_vol_target = None` khi `"pure_proba"`), cung cấp cả `step()` và `generate_batch()` khớp `< 1e-12` với `ComposedOrderEngine` và `ExecutionPipeline`.
 - `run_execution_on_run_dir(run_dir, config_path=None, out_dir=None)` tự nạp bundle & segments (`train`/`cal_a`/`cal_b`/`val`/`oos`), chạy `PolicySelector`, xuất artifact & `order_engine.py`, sinh `oos_plan` một lần duy nhất và ghi đầy đủ 5 artifact vào `06_execution/`.
 
 ---
@@ -179,8 +232,10 @@ Trong `StreamingOrderEngine.step_precomputed()`:
 | :--- | :--- | :--- |
 | `ExecutionContext` | `execution/contracts.py` | Dataclass frozen: `proba [N,C]` (`float32`), `scores [N]` (`float32`), `classes`, `open_px`/`high_px`/`low_px`/`close_px [N]` (`float64`), `timestamps [N]`, `cost_bps` (`>= 0`). |
 | `OrderPlan` | `execution/contracts.py` | Dataclass frozen: `target_weights [N]` (`[-1, 1]`), `edge_bps [N]`, `confidence [N]` (`[0, 1]`), `stop_loss`, `take_profit`. |
-| `ExecutionMetricsSummary` | `execution/contracts.py` | Pydantic frozen: `gross_sharpe`, `net_sharpe`, `gross_return_pct`, `net_return_pct`, `cost_drag_pct`, `max_drawdown`, `mean_turnover`, `n_trades`, `avg_hold_bars`, `active_ratio`. |
-| `PolicyArtifact` | `execution/contracts.py` | Pydantic frozen (`extra="forbid"`): `policy_name`, `version` (`"1.0"`), `classes`, `class_means_bps`, `class_vars_bps2`, `edge_horizon`, `policy_params`, `rebalance_delta`, `vol_target_annual`, `vol_lookback`, `periods_per_year`, `min_confidence`, `execution_price`, `session_flat_time`, `session_bar_minutes`, `session_scaling`, `edge_center_window`, `fitted_on_segments`, `selected_on_segment`. |
+| `ExecutionMetricsSummary` | `execution/contracts.py` | Pydantic frozen: `gross_sharpe`, `net_sharpe`, `gross_return_pct`, `net_return_pct`, `cost_drag_pct`, `max_drawdown`, `mean_turnover`, `n_trades`, `avg_hold_bars`, `active_ratio`, `long_trades`, `short_trades`, `side_balance_ratio`. |
+| `PolicyArtifact` | `execution/contracts.py` | Pydantic frozen (`extra="forbid"`): `policy_name`, `version` (`"1.0"`), `classes`, `class_means_bps`, `class_vars_bps2`, `edge_horizon`, `policy_params`, `rebalance_delta`, `vol_target_annual`, `vol_lookback`, `periods_per_year`, `min_confidence`, `execution_price`, `session_flat_time`, `session_bar_minutes`, `session_scaling`, `edge_center_window`, `edge_bias_bps` (`0.0`), `pipeline_preset` (`"standard"` \| `"pure_proba"`), `stages` (`list[dict[str, Any]]`, mặc định `[]`), `fitted_on_segments`, `selected_on_segment`. |
+| `BarInput`, `ExecutionState`, `StageFitContext`, `StageSpec`, `BaseExecutionStage` | `execution/stages/base.py` | Hợp đồng stage nhân quả tối giản (`signals: dict[str, float]`, `StageKind`, tuần tự hóa `StageSpec`). |
+| `ExecutionPipeline`, `StreamingExecutionPipeline` | `execution/pipeline.py` | Điều phối chuỗi `BaseExecutionStage` với `fit()` chống leakage (`RULE-1`), `create_stream()`, `generate_batch()`, `stage_specs()`, `from_preset()`. |
 | `PolicyCandidateResult` | `execution/selector.py` | Pydantic frozen: `policy_name`, `policy_params`, `rebalance_delta`, `cal_score`, `cal_net_sharpe`, `val_net_sharpe`, `val_net_return_pct`, `val_mdd`, `val_n_trades`, `cal_metrics`, `val_metrics`. |
 | `PolicySelectionResult` | `execution/selector.py` | Dataclass frozen: `artifact`, `selected_candidate`, `candidates`, `baseline_val_net_sharpe`, `hurdle_applied`. |
 | `ExecutionRunResult` | `execution/runner.py` | Dataclass frozen: `out_dir`, `selection`, `oos_summary`, `artifact_path`, `engine_path`. |
@@ -203,7 +258,7 @@ Trong `StreamingOrderEngine.step_precomputed()`:
 
 | Quy tắc | Cách thực thi trong mã nguồn |
 | :--- | :--- |
-| **RULE-1 (Zero Look-Ahead Leakage)** | - `ExpectedReturnEdge.fit()` chỉ dùng `train.npz` (hoặc `cal_a.npz` fallback).<br>- `PolicySelector.select()` ném `DataLeakageError` nếu `oos_index` giao với `cal_contexts` hoặc `val_context`.<br>- Mọi tầng xử lý (`ExpectedReturnEdge`, 3 policy, `VolatilityTargetOverlay`, `EntropyGateOverlay`, `NoTradeBandController`) đều nhân quả tuyệt đối ($\le t$) và đảm bảo Batch == Streaming parity. |
+| **RULE-1 (Zero Look-Ahead Leakage)** | - `ExpectedReturnEdge.fit()` chỉ dùng `train.npz` (hoặc `cal_a.npz` fallback); `edge_cal_center` chỉ tính `edge_bias_bps` trên `cal_contexts`.<br>- `ExecutionPipeline.fit()` ném `DataLeakageError` nếu tên segment thuộc `{"val", "validation", "oos", "test"}`.<br>- `PolicySelector.select()` ném `DataLeakageError` nếu `oos_index` giao với `cal_contexts` hoặc `val_context`.<br>- Toàn bộ 7 built-in stage và mọi policy/overlay đều nhân quả tuyệt đối ($\le t$) và đảm bảo Batch == Streaming == `order_engine.py` parity (`< 1e-12`). |
 | **Earn Its Place** | `PolicySelector.select()` chỉ chấp nhận policy có độ phức tạp cao hơn baseline nếu `val_net_sharpe >= baseline.val_net_sharpe * (1 + hurdle_ratio)` khi `baseline.val_net_sharpe > 0`; ngược lại tự động fallback về baseline. |
 | **RULE-2 (Decoupled Inference Engine)** | `06_execution/order_engine.py` sinh từ `order_engine_template.py` chỉ phụ thuộc Python stdlib + `numpy`, hoàn toàn không import `quantautoml` hay framework huấn luyện. |
 | **RULE-3 (Friction-Aware Evaluation)** | `evaluate_weights_summary()` trừ chi phí `0.5 * |w_t - w_{t-1}| * cost_bps / 1e4` với `cost_bps = fee_bps + slippage_bps` trong cả vòng chọn Cal/Val lẫn báo cáo OOS. |
@@ -212,8 +267,8 @@ Trong `StreamingOrderEngine.step_precomputed()`:
 
 | Ngoại lệ | Điều kiện phát sinh |
 | :--- | :--- |
-| `DataLeakageError` | `oos_index` giao với bất kỳ phân đoạn nào trong `cal_contexts` hoặc `val_context` khi chạy `PolicySelector.select()`. |
-| `ExecutionError` | Thiếu `05_packaging/bundle/predictor.py`, `val.npz`, `oos.npz`, hoặc không có `cal_a.npz`/`cal_b.npz`; thiếu cột giá trong `features_schema.json`; `ExpectedReturnEdge` chưa fit, lệch độ dài `y`/`close_px`, không đủ `> horizon` nến, hoặc sai số cột `proba`; `cal_contexts` rỗng; không sinh được ứng viên nào; `policy_name` không hợp lệ trong `PolicyArtifact`. |
+| `DataLeakageError` | `oos_index` giao với bất kỳ phân đoạn nào trong `cal_contexts` hoặc `val_context` khi chạy `PolicySelector.select()`; hoặc truyền segment tên `val`/`validation`/`oos`/`test` vào `ExecutionPipeline.fit()`. |
+| `ExecutionError` | Thiếu `05_packaging/bundle/predictor.py`, `val.npz`, `oos.npz`, hoặc không có `cal_a.npz`/`cal_b.npz`; thiếu cột giá trong `features_schema.json`; `ExpectedReturnEdge` chưa fit, lệch độ dài `y`/`close_px`, không đủ `> horizon` nến, hoặc sai số cột `proba`; `cal_contexts` rỗng; không sinh được ứng viên nào; `policy_name` không hợp lệ trong `PolicyArtifact`/`StageSpec`; đăng ký trùng hoặc tra cứu stage không tồn tại trong `EXECUTION_STAGE_REGISTRY`. |
 | `ValueError` | Sai hình dạng/độ dài mảng trong `ExecutionContext`, `cost_bps < 0`, hoặc tham số khởi tạo policy/overlay/controller nằm ngoài miền hợp lệ. |
 
 ---
@@ -232,7 +287,12 @@ Trong `StreamingOrderEngine.step_precomputed()`:
 | `src/quantautoml/execution/policies.py` | `BaseOrderPolicy`, `CostAwareDeadzonePolicy`, `NeutralCrossHysteresisPolicy`, `ContinuousConvictionPolicy`. |
 | `src/quantautoml/execution/risk.py` | `BaseRiskOverlay`, `VolatilityTargetOverlay`, `EntropyGateOverlay`. |
 | `src/quantautoml/execution/turnover.py` | `NoTradeBandController`. |
-| `src/quantautoml/execution/engine.py` | `StreamingOrderEngine`, `ComposedOrderEngine` (Batch == Streaming parity). |
+| `src/quantautoml/execution/stages/base.py` | Hợp đồng lõi tối giản: `StageKind`, `BarInput`, `ExecutionState`, `StageFitContext`, `StageSpec`, `BaseExecutionStage`. |
+| `src/quantautoml/execution/stages/builtin.py` | 7 stage chuẩn bọc thành phần hiện hữu: `EdgeEVStage`, `EdgeCenterStage`, `PolicyStage`, `VolatilityTargetStage`, `EntropyGateStage`, `SessionFlatStage`, `NoTradeBandStage`. |
+| `src/quantautoml/execution/stages/registry.py` | `EXECUTION_STAGE_REGISTRY`, `register_execution_stage()`, `build_stage_from_spec()`. |
+| `src/quantautoml/execution/stages/__init__.py` | Export thống nhất các hợp đồng stage, 7 built-in stage và registry. |
+| `src/quantautoml/execution/pipeline.py` | `ExecutionPipeline`, `StreamingExecutionPipeline` (`fit`, `create_stream`, `generate_batch`, `stage_specs`, `from_preset`). |
+| `src/quantautoml/execution/engine.py` | `StreamingOrderEngine`, `ComposedOrderEngine` (ủy quyền `generate_batch()` cho `self.pipeline: ExecutionPipeline`). |
 | `src/quantautoml/execution/selector.py` | `PolicyCandidateResult`, `PolicySelectionResult`, `evaluate_weights_summary()`, `PolicySelector`. |
 | `src/quantautoml/execution/exporter.py` | `build_engine_from_artifact()`, `export_order_engine()`. |
 | `src/quantautoml/execution/runner.py` | `ExecutionRunResult`, `run_execution_on_run_dir()`. |
@@ -245,6 +305,7 @@ Trong `StreamingOrderEngine.step_precomputed()`:
 | Unit | `tests/unit/test_execution_config.py` | Xác thực `ExecutionConfig` và các validator lưới tham số. |
 | Unit | `tests/unit/test_execution_engine.py` | `ExpectedReturnEdge`, `entropy_confidence`, 3 policy, `NoTradeBandController`, Risk Overlays, Session Flat Guard, và Batch == Streaming parity. |
 | Unit | `tests/unit/test_execution_selector_exporter.py` | `PolicySelector` (`RULE-1`), `build_engine_from_artifact()`, `export_order_engine()` (`RULE-2`), `OrderEngine` parity, và `run_execution_on_run_dir()`. |
+| Unit | `tests/unit/test_execution_pipeline.py` | `BaseExecutionStage`, 7 built-in stage, `EXECUTION_STAGE_REGISTRY`, `ExecutionPipeline` (`RULE-1` `DataLeakageError`, `from_preset`, Batch == Streaming parity), `edge_cal_center`, `exit_multiplier < 0`, `PolicyArtifact` tương thích ngược, và `order_engine.py` AST `RULE-2` + parity `< 1e-12`. |
 
 ---
 

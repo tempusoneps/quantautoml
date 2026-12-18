@@ -2,7 +2,7 @@
 
 **System:** Quant AutoML Pipeline  
 **Version:** `v1.0.0-PROD-SPEC`  
-**Status:** Approved & Implemented (Phases 1–5 + Dual-Tier Realistic Backtest)  
+**Status:** Approved & Implemented (Phases 1–5 + Modular Predict-to-Order Execution + Dual-Tier Realistic Backtest)  
 **Standalone Diagrams:**
 - 🌐 **Interactive HTML Diagram (Editorial Design):** [`docs/diagrams/architecture.html`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/diagrams/architecture.html)
 - 📐 **Vector SVG Diagram:** [`docs/diagrams/architecture.svg`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/docs/diagrams/architecture.svg)
@@ -50,12 +50,13 @@ flowchart TD
         SLSQP -->|"Cal-A (or OOF)"| Calib["Temperature Scaling (T > 0)\n100% Rank Invariant, ECE < 0.05"]
     end
 
-    subgraph PackagingStage["Giai đoạn 5: Packaging & Dual-Tier Friction-Aware Acceptance"]
+    subgraph PackagingStage["Giai đoạn 5–7: ONNX Packaging, Modular Execution & Dual-Tier Acceptance"]
         Calib --> Bundle["ONNX Model Bundle Packaging\n(preprocessor.onnx, model_*.onnx, meta, schema, predictor.py)"]
         Bundle --> PrecisionCheck{"Numerical Precision\n|y_py - y_onnx| < 1e-4?"}
-        PrecisionCheck -->|"Pass"| Tier1Test["Tier 1: Fast Vectorized OOS Acceptance (NumPy)\n+ Friction Matrix (Fee + Slippage)\n+ Hysteresis Buffer (Turnover Cap)\n+ Downside IC & Latency (< 5ms) Gate"]
+        PrecisionCheck -->|"Pass"| ExecStage["Giai đoạn 6: Predict-to-Order Execution (tùy chọn)\nExecutionPipeline (stages/: EdgeEV -> EdgeCenter -> Policy -> Risk -> NoTradeBand)\nPolicySelector (Cal/Val) -> 02_policy_artifact.json + order_engine.py (RULE-2)"]
         PrecisionCheck -->|"Fail"| ErrorStop["Raise PrecisionValidationError"]
-        Tier1Test -->|"accepted = True"| Tier2Test["Tier 2: Realistic Execution Simulation (backtesting.py)\n+ Next-Bar Open Fill (trade_on_close=False)\n+ Interactive HTML Chart + trades.csv"]
+        ExecStage --> Tier1Test["Giai đoạn 7 — Tier 1: Fast Vectorized OOS Acceptance (NumPy)\n+ Friction Matrix (Fee + Slippage)\n+ Hysteresis Buffer / OrderPlan positions_override\n+ Downside IC & Latency (< 5ms) Gate"]
+        Tier1Test -->|"accepted = True"| Tier2Test["Tier 2: Realistic Execution Simulation (tempusonebt)\n+ Next-Bar Open Fill (trade_on_close=False)\n+ Interactive HTML Chart + trades.csv"]
         Tier1Test -->|"accepted = False"| Report["Production Artifacts & Acceptance Report (backtest_report.json)"]
         Tier2Test --> Report
     end
@@ -150,6 +151,7 @@ Trong đó $\text{Turnover}_t = \frac{1}{2} \sum_j |w_{j, t} - w_{j, t^-}|$.
 | **Hyperparameter Tuning** | `optuna` (TPE Multivariate) | Tối ưu hóa Bayesian đa biến kết hợp tỉa sớm Hyperband. |
 | **Convex Optimizer** | `scipy.optimize` (SLSQP) | Tối ưu hóa lồi có ràng buộc hộp với hàm Pearson Rank $C^2$. |
 | **Inference Packaging** | `onnx`, `onnxruntime` | Xuất Model Bundle siêu nhẹ, độc lập nền tảng, độ trễ $< 5.0\text{ ms}$. |
+| **Execution Pipeline** | `numpy`, `pydantic` (`execution/pipeline.py`, `execution/stages/`) | Lắp ghép chuỗi `BaseExecutionStage` nhân quả (`ExecutionPipeline`, `EXECUTION_STAGE_REGISTRY`), chọn policy trên Cal/Val và xuất `order_engine.py` thuần stdlib + `numpy` (`RULE-2`). |
 | **Testing & CI Gates** | `pytest`, `pytest-cov` | Kiểm thử TDD, bảo đảm không rò rỉ dữ liệu và sai số số học $< 10^{-4}$. |
 
 ---
