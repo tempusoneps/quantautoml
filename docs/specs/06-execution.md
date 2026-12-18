@@ -95,6 +95,12 @@ Cấu hình `[execution]` được định nghĩa bởi `ExecutionConfig` (`froz
 | `edge_center_window` | `int` | `0` | `>= 0` | Cửa sổ trượt nhân quả trừ trung bình `edge_bps` trong `EdgeCenterStage` (`< 2` = tắt). |
 | `edge_cal_center` | `bool` | `False` | `bool` | Khi `True`, `PolicySelector` ước lượng `edge_bias_bps` tĩnh bằng trung bình `edge_bps` hữu hạn trên các segment `Cal` (không dùng `Val`/`OOS`) và trừ qua `EdgeCenterStage`. |
 | `pipeline_preset` | `Literal["standard", "pure_proba"]` | `"standard"` | `"standard"` hoặc `"pure_proba"` | Preset lắp ghép `ExecutionPipeline`: `"standard"` gồm đủ chuỗi stage chuẩn; `"pure_proba"` loại bỏ `VolatilityTargetStage` để đánh giá/chạy thuần xác suất. |
+| `meta_label_enabled` | `bool` | `False` | `bool` | Bật/tắt `MetaLabelGateStage` (L2-Logistic Meta-Labeling) trong `PolicySelector`. |
+| `meta_label_mode` | `Literal["entry_gate", "scale"]` | `"entry_gate"` | `"entry_gate"` hoặc `"scale"` | Chế độ lọc khi `p_win < threshold`: `"entry_gate"` chỉ lọc mở lệnh/đảo chiều; `"scale"` co giãn liên tục tới `meta_label_scale_full_prob`. |
+| `meta_label_l2_alpha` | `float` | `1.0` | `> 0.0` | Hệ số phạt L2 của bộ giải IRLS Logistic Regression (chuẩn hóa trung bình theo $1/N$) trên `Cal-A`/`Cal-B`. |
+| `meta_label_threshold_grid` | `list[float]` | `[0.0, 0.45, 0.50, 0.55]` | Không rỗng, hữu hạn, trong `[0.0, 1.0)` | Lưới ngưỡng $P(\text{win})$ đấu loại trong `PolicySelector` (`0.0` = tắt gate để cạnh tranh trực tiếp với baseline). |
+| `meta_label_scale_full_prob` | `float` | `0.65` | `(0.0, 1.0]` | Mốc $P(\text{win})$ đạt hệ số nhân `1.0` khi `meta_label_mode = "scale"`. |
+| `meta_label_min_edge_cost_mult` | `float` | `1.0` | `>= 0.0` | Lọc mẫu huấn luyện trên Cal: chỉ học trên các nến có `|edge_bps| >= mult * cost_bps`. |
 | `max_mdd_penalty_threshold` | `float` | `0.18` | `> 0.0` | Ngưỡng MDD trên Cal và Val bắt đầu áp dụng phạt tuyến tính. |
 | `mdd_penalty_weight` | `float` | `5.0` | `>= 0.0` | Trọng số phạt cho phần MDD vượt ngưỡng. |
 | `complexity_penalty` | `float` | `0.05` | `>= 0.0` | Trọng số phạt độ phức tạp `policy.complexity` trong `cal_score`. |
@@ -123,7 +129,8 @@ Từ v1.4, tầng Execution được tổ chức thành pipeline lắp ghép tu�
    | `EdgeEVStage` | `"edge_ev"` | `"edge"` | Bọc `ExpectedReturnEdge` + `entropy_confidence` + `tau_rem`; ghi `edge_bps`, `raw_edge_bps`, `std_bps`, `confidence`, `tau_rem` vào `state.signals`. `fit()` gọi `ExpectedReturnEdge.fit_segments()` theo từng segment (không nối giá vượt ranh giới embargo) nếu chưa fit. |
    | `EdgeCenterStage` | `"edge_center"` | `"signal"` | Trừ `edge_bias_bps` tĩnh (học bằng trung bình `cal_edges` hữu hạn khi `cal_center=True`) và/hoặc trừ trung bình trượt nhân quả theo `window >= 2`, cập nhật `state.signals["edge_bps"]` (giữ `raw_edge_bps`). |
    | `PolicyStage` | `"policy"` | `"policy"` | Bọc bất kỳ `BaseOrderPolicy` (`risk_adjusted_ev`, `cost_aware_deadzone`, `neutral_cross`, `continuous_vol_target`) và ghi kết quả vào `state.weight`. |
-   | `VolatilityTargetStage` | `"vol_target"` | `"risk"` | Bọc `VolatilityTargetOverlay`, co `state.weight` theo mục tiêu biến động năm hóa. |
+   | `VolatilityTargetStage` | `"vol_target"` | `"risk"` | Bọc `VolatilityTargetOverlay`, co `state.weight` theo mục tiêu biến động năm hóa và ghi `state.signals["realized_vol"]`. |
+   | `MetaLabelGateStage` | `"meta_label_gate"` | `"risk"` | ML Stage đầu tiên (`stages/meta_label.py`): L2-Logistic Regression thuần `numpy` (IRLS chuẩn hóa loss theo $1/N$) fit trên từng đoạn `Cal` (không nối giá xuyên embargo) dự đoán $P(d_t \cdot r_{\text{fwd}, t}^{\text{bps}} > 2 \cdot \text{cost\_bps})$ từ 5 đặc trưng trực giao (`ev_zscore`, `p_aligned_tail`, `p_move`, `confidence`, `realized_vol`), ghi `state.signals["meta_p_win"]` và áp dụng `"entry_gate"` hoặc `"scale"` (khóa size theo điểm vào lệnh để tránh micro-churn). |
    | `EntropyGateStage` | `"entropy_gate"` | `"risk"` | Bọc `EntropyGateOverlay`, chặn mở vị thế mới khi `confidence < min_confidence`. |
    | `SessionFlatStage` | `"session_flat"` | `"risk"` | Ép `state.weight = 0.0` và đánh dấu `state.signals["forced_flat"] = 1.0` khi `minute_of_day >= flat_minutes` (luôn độc lập với `session_scaling`). |
    | `NoTradeBandStage` | `"no_trade_band"` | `"turnover"` | Bọc `NoTradeBandController`; nếu `state.signals.get("forced_flat", 0.0) >= 0.5`, gọi `controller.reset()` và giữ `state.weight = 0.0`. |
@@ -289,6 +296,7 @@ Mọi policy kế thừa `BaseOrderPolicy` với giao diện `reset()`, `step(sc
 | `src/quantautoml/execution/turnover.py` | `NoTradeBandController`. |
 | `src/quantautoml/execution/stages/base.py` | Hợp đồng lõi tối giản: `StageKind`, `BarInput`, `ExecutionState`, `StageFitContext`, `StageSpec`, `BaseExecutionStage`. |
 | `src/quantautoml/execution/stages/builtin.py` | 7 stage chuẩn bọc thành phần hiện hữu: `EdgeEVStage`, `EdgeCenterStage`, `PolicyStage`, `VolatilityTargetStage`, `EntropyGateStage`, `SessionFlatStage`, `NoTradeBandStage`. |
+| `src/quantautoml/execution/stages/meta_label.py` | ML Stage đầu tiên: `MetaLabelGateStage` (L2-Logistic Meta-Labeling thuần `numpy` fit trên `Cal` và suy luận độc lập `RULE-2`). |
 | `src/quantautoml/execution/stages/registry.py` | `EXECUTION_STAGE_REGISTRY`, `register_execution_stage()`, `build_stage_from_spec()`. |
 | `src/quantautoml/execution/stages/__init__.py` | Export thống nhất các hợp đồng stage, 7 built-in stage và registry. |
 | `src/quantautoml/execution/pipeline.py` | `ExecutionPipeline`, `StreamingExecutionPipeline` (`fit`, `create_stream`, `generate_batch`, `stage_specs`, `from_preset`). |
@@ -306,6 +314,7 @@ Mọi policy kế thừa `BaseOrderPolicy` với giao diện `reset()`, `step(sc
 | Unit | `tests/unit/test_execution_engine.py` | `ExpectedReturnEdge`, `entropy_confidence`, 3 policy, `NoTradeBandController`, Risk Overlays, Session Flat Guard, và Batch == Streaming parity. |
 | Unit | `tests/unit/test_execution_selector_exporter.py` | `PolicySelector` (`RULE-1`), `build_engine_from_artifact()`, `export_order_engine()` (`RULE-2`), `OrderEngine` parity, và `run_execution_on_run_dir()`. |
 | Unit | `tests/unit/test_execution_pipeline.py` | `BaseExecutionStage`, 7 built-in stage, `EXECUTION_STAGE_REGISTRY`, `ExecutionPipeline` (`RULE-1` `DataLeakageError`, `from_preset`, Batch == Streaming parity), `edge_cal_center`, `exit_multiplier < 0`, `PolicyArtifact` tương thích ngược, và `order_engine.py` AST `RULE-2` + parity `< 1e-12`. |
+| Unit | `tests/unit/test_execution_meta_label.py` | `MetaLabelGateStage` (`ExecutionConfig`, IRLS chống nối giá xuyên embargo, `RULE-1` `DataLeakageError`, `to_spec`/`from_spec`, parity `< 1e-12` Batch/Streaming/Standalone ở cả `"entry_gate"` & `"scale"`, AST `RULE-2`, và `PolicySelector`). |
 
 ---
 

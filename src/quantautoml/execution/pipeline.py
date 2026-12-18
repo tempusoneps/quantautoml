@@ -35,6 +35,7 @@ from quantautoml.execution.stages.builtin import (
     SessionFlatStage,
     VolatilityTargetStage,
 )
+from quantautoml.execution.stages.meta_label import MetaLabelGateStage
 from quantautoml.execution.turnover import NoTradeBandController
 
 _FORBIDDEN_FIT_SEGMENTS: tuple[str, ...] = ("val", "validation", "oos", "test")
@@ -160,12 +161,65 @@ class ExecutionPipeline:
             if isinstance(stage, EdgeCenterStage) and stage.cal_center:
                 cal_edges = self._collect_cal_edges(ctx, fitted, last_edge_stage)
                 stage.fit(ctx, cal_edges=cal_edges)
+            elif isinstance(stage, MetaLabelGateStage):
+                cal_upstream = self._collect_cal_upstream(ctx, fitted)
+                stage.fit(ctx, cal_upstream=cal_upstream)
             else:
                 stage.fit(ctx)
             if type(stage) is EdgeEVStage:
                 last_edge_stage = stage
             fitted.append(stage)
         return self
+
+    @staticmethod
+    def _collect_cal_upstream(
+        ctx: StageFitContext,
+        upstream_stages: Sequence[BaseExecutionStage],
+    ) -> list[
+        tuple[
+            ExecutionContext,
+            NDArray[np.float64],
+            NDArray[np.float64],
+            NDArray[np.float64],
+            NDArray[np.float64],
+        ]
+    ]:
+        if not ctx.cal_segments or not upstream_stages:
+            return []
+        prefix = ExecutionPipeline(upstream_stages)
+        out: list[
+            tuple[
+                ExecutionContext,
+                NDArray[np.float64],
+                NDArray[np.float64],
+                NDArray[np.float64],
+                NDArray[np.float64],
+            ]
+        ] = []
+        for _, seg_ctx, _ in ctx.cal_segments:
+            n = len(seg_ctx.close_px)
+            edges = np.empty(n, dtype=np.float64)
+            stds = np.empty(n, dtype=np.float64)
+            confs = np.empty(n, dtype=np.float64)
+            vols = np.empty(n, dtype=np.float64)
+            stream = prefix.create_stream()
+            proba64 = np.asarray(seg_ctx.proba, dtype=np.float64)
+            for t in range(n):
+                st = stream.step(
+                    BarInput(
+                        proba=proba64[t],
+                        score=float(seg_ctx.scores[t]),
+                        close=float(seg_ctx.close_px[t]),
+                        cost_bps=seg_ctx.cost_bps,
+                        timestamp=seg_ctx.timestamps[t],
+                    )
+                )
+                edges[t] = st.signals.get("edge_bps", 0.0)
+                stds[t] = st.signals.get("std_bps", 1.0)
+                confs[t] = st.signals.get("confidence", 1.0)
+                vols[t] = st.signals.get("realized_vol", 0.0)
+            out.append((seg_ctx, edges, stds, confs, vols))
+        return out
 
     @staticmethod
     def _collect_cal_edges(
@@ -298,6 +352,7 @@ class ExecutionPipeline:
         vol_lookback: int = 42,
         periods_per_year: float = 12000.0,
         min_confidence: float = 0.0,
+        meta_label_stage: MetaLabelGateStage | None = None,
     ) -> ExecutionPipeline:
         """Build a standard or ``pure_proba`` execution pipeline from high-level components."""
         if preset not in ("standard", "pure_proba"):
@@ -323,27 +378,35 @@ class ExecutionPipeline:
 
         stages.append(PolicyStage(policy))
 
+        vol_stages: list[BaseExecutionStage] = []
+        post_meta_risk_stages: list[BaseExecutionStage] = []
         has_vol_overlay = False
         has_entropy_overlay = False
         for ov in risk_overlays:
             if isinstance(ov, VolatilityTargetOverlay):
                 has_vol_overlay = True
                 if preset != "pure_proba":
-                    stages.append(VolatilityTargetStage(overlay=ov))
+                    vol_stages.append(VolatilityTargetStage(overlay=ov))
             elif isinstance(ov, EntropyGateOverlay):
                 has_entropy_overlay = True
-                stages.append(EntropyGateStage(overlay=ov))
+                post_meta_risk_stages.append(EntropyGateStage(overlay=ov))
             else:
-                stages.append(_RiskOverlayAdapterStage(ov))
+                post_meta_risk_stages.append(_RiskOverlayAdapterStage(ov))
 
         if preset != "pure_proba" and vol_target_annual is not None and not has_vol_overlay:
-            stages.append(
+            vol_stages.append(
                 VolatilityTargetStage(
                     vol_target_annual=vol_target_annual,
                     lookback=vol_lookback,
                     periods_per_year=periods_per_year,
                 )
             )
+        stages.extend(vol_stages)
+
+        if meta_label_stage is not None:
+            stages.append(meta_label_stage)
+
+        stages.extend(post_meta_risk_stages)
         if min_confidence > 0.0 and not has_entropy_overlay:
             stages.append(EntropyGateStage(min_confidence=min_confidence))
 

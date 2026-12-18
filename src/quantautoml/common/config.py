@@ -384,6 +384,12 @@ class ExecutionConfig(_Strict):
     hurdle_ratio: float = Field(default=0.05, ge=0.0)
     pipeline_preset: Literal["standard", "pure_proba"] = "standard"
     edge_cal_center: bool = False
+    meta_label_enabled: bool = False
+    meta_label_mode: Literal["entry_gate", "scale"] = "entry_gate"
+    meta_label_l2_alpha: float = Field(default=1.0, gt=0.0)
+    meta_label_threshold_grid: list[float] = Field(default_factory=lambda: [0.0, 0.45, 0.50, 0.55])
+    meta_label_scale_full_prob: float = Field(default=0.65, gt=0.0, le=1.0)
+    meta_label_min_edge_cost_mult: float = Field(default=1.0, ge=0.0)
 
     @field_validator("candidates")
     @classmethod
@@ -445,6 +451,13 @@ class ExecutionConfig(_Strict):
     def _validate_exit_pct_grid(cls, v: list[float]) -> list[float]:
         if not v or any(not (0.0 < x <= 0.85) for x in v):
             raise ValueError("exit_pct_grid values must be in (0, 0.85]")
+        return v
+
+    @field_validator("meta_label_threshold_grid")
+    @classmethod
+    def _validate_meta_label_threshold_grid(cls, v: list[float]) -> list[float]:
+        if not v or any(not math.isfinite(x) or x < 0.0 or x >= 1.0 for x in v):
+            raise ValueError("meta_label_threshold_grid values must be finite and in [0, 1)")
         return v
 
 

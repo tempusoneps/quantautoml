@@ -216,9 +216,10 @@ quantautoml/
 │       │   ├── risk.py               # Quản trị rủi ro vị thế (vol targeting, EOD flat, leverage/caps)
 │       │   ├── turnover.py           # Rebalance deadband & cost-aware turnover governor
 │       │   ├── stages/               # Kiến trúc stage lắp ghép nhân quả (BaseExecutionStage + Registry)
-│       │   │   ├── __init__.py       # Export hợp đồng stage, 7 built-in stage và registry
+│       │   │   ├── __init__.py       # Export hợp đồng stage, built-in stages, MetaLabelGateStage và registry
 │       │   │   ├── base.py           # BarInput, ExecutionState (signals), StageFitContext, StageSpec, BaseExecutionStage
 │       │   │   ├── builtin.py        # 7 stage chuẩn (EdgeEV, EdgeCenter, Policy, VolTarget, EntropyGate, SessionFlat, NoTradeBand)
+│       │   │   ├── meta_label.py     # ML Stage đầu tiên: MetaLabelGateStage (L2-Logistic thuần numpy)
 │       │   │   └── registry.py       # EXECUTION_STAGE_REGISTRY, register_execution_stage(), build_stage_from_spec()
 │       │   ├── pipeline.py           # ExecutionPipeline & StreamingExecutionPipeline (fit chống leakage, Batch == Streaming)
 │       │   ├── engine.py             # ComposedOrderEngine (ủy quyền cho ExecutionPipeline) & StreamingOrderEngine

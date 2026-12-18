@@ -44,6 +44,30 @@ class OrderEngine:
         self._flat_minutes: int | None = (
             None if sft is None else int(str(sft)[:2]) * 60 + int(str(sft)[3:5])
         )
+        self._meta_enabled: bool = False
+        self._meta_threshold: float = 0.0
+        self._meta_mode: str = "entry_gate"
+        self._meta_scale_full: float = 0.65
+        self._meta_use_vol: bool = True
+        self._meta_mean = np.zeros(0, dtype=np.float64)
+        self._meta_std = np.ones(0, dtype=np.float64)
+        self._meta_weights = np.zeros(0, dtype=np.float64)
+        self._meta_bias: float = 0.0
+        for st in cfg.get("stages", []):
+            if isinstance(st, dict) and st.get("name") == "meta_label_gate":
+                mp = st.get("params", {})
+                self._meta_threshold = float(mp.get("threshold", 0.0))
+                self._meta_mode = str(mp.get("mode", "entry_gate"))
+                self._meta_scale_full = float(mp.get("scale_full_prob", 0.65))
+                self._meta_use_vol = bool(mp.get("use_realized_vol", True))
+                self._meta_mean = np.asarray(mp.get("feature_mean", []), dtype=np.float64)
+                self._meta_std = np.maximum(
+                    np.asarray(mp.get("feature_std", []), dtype=np.float64), 1e-6
+                )
+                self._meta_weights = np.asarray(mp.get("weights", []), dtype=np.float64)
+                self._meta_bias = float(mp.get("bias", 0.0))
+                self._meta_enabled = self._meta_threshold > 0.0 and self._meta_weights.size > 0
+                break
         self.reset()
 
     def reset(self) -> None:
@@ -171,6 +195,58 @@ class OrderEngine:
 
         raise ValueError(f"Unsupported policy_name: {self._policy_name!r}")
 
+    def _apply_meta_label_gate(
+        self,
+        *,
+        proba_t: np.ndarray,
+        eff_edge: float,
+        std_t: float,
+        conf_t: float,
+        cost_bps: float,
+        realized_vol: float,
+        adj_w: float,
+    ) -> float:
+        if not self._meta_enabled or abs(adj_w) <= 1e-12:
+            return adj_w
+        p = np.clip(np.asarray(proba_t, dtype=np.float64), 0.0, 1.0)
+        total = float(np.sum(p))
+        k = p.shape[0]
+        if k == 0:
+            return adj_w
+        p = p / total if total > 0.0 else np.full(k, 1.0 / float(k), dtype=np.float64)
+        half = k // 2
+        p_move = float(1.0 - p[half]) if (k % 2 == 1 and k >= 3) else 1.0
+        p_aligned_tail = float(p[-1]) if adj_w > 0.0 else float(p[0])
+        abs_edge = abs(float(eff_edge)) if np.isfinite(eff_edge) else 0.0
+        safe_std = max(float(std_t), 1e-6) if np.isfinite(std_t) else 1.0
+        _ = cost_bps
+        vals = [
+            abs_edge / safe_std,
+            p_aligned_tail,
+            p_move,
+            float(np.clip(conf_t, 0.0, 1.0)) if np.isfinite(conf_t) else 0.0,
+        ]
+        if self._meta_use_vol:
+            vals.append(float(realized_vol) if np.isfinite(realized_vol) else 0.0)
+        x = np.asarray(vals, dtype=np.float64)
+        z = np.clip((x - self._meta_mean) / self._meta_std, -5.0, 5.0)
+        logit = float(np.dot(self._meta_weights, z) + self._meta_bias)
+        z_clip = max(-30.0, min(30.0, logit))
+        p_win = 1.0 / (1.0 + math.exp(-z_clip))
+        is_new_or_flip = abs(self._prev_weight) <= 1e-9 or (adj_w * self._prev_weight < 0.0)
+        if self._meta_mode == "entry_gate":
+            if is_new_or_flip and p_win < self._meta_threshold:
+                return 0.0
+            return adj_w
+        if is_new_or_flip:
+            if p_win < self._meta_threshold:
+                return 0.0
+            span = max(self._meta_scale_full - self._meta_threshold, 1e-6)
+            mult = min(1.0, max(0.0, (p_win - self._meta_threshold) / span))
+            return float(np.clip(adj_w * mult, -1.0, 1.0))
+        capped = min(abs(self._prev_weight), abs(adj_w))
+        return float(math.copysign(capped, adj_w))
+
     def step(
         self,
         proba_t: np.ndarray,
@@ -214,12 +290,26 @@ class OrderEngine:
             self._ret_sum += r
             self._ret_sum_sq += r * r
         self._prev_close = float(close_t)
+        realized_vol = 0.0
         if self._vol_target is not None and len(self._rets) >= self._vol_lookback:
             n = float(len(self._rets))
             var = max(0.0, (self._ret_sum_sq - (self._ret_sum * self._ret_sum) / n) / (n - 1.0))
             ann_vol = float(np.sqrt(var)) * self._sqrt_ppy
-            if np.isfinite(ann_vol) and ann_vol > 1e-12:
-                adj_w = float(np.clip(adj_w * min(1.0, self._vol_target / ann_vol), -1.0, 1.0))
+            if np.isfinite(ann_vol):
+                realized_vol = ann_vol
+                if ann_vol > 1e-12:
+                    adj_w = float(np.clip(adj_w * min(1.0, self._vol_target / ann_vol), -1.0, 1.0))
+
+        # Meta-labeling gate/sizer stage
+        adj_w = self._apply_meta_label_gate(
+            proba_t=p,
+            eff_edge=eff_edge,
+            std_t=std_t,
+            conf_t=conf_t,
+            cost_bps=float(cost_bps),
+            realized_vol=realized_vol,
+            adj_w=adj_w,
+        )
 
         # Entropy gate overlay
         if self._min_conf > 0.0 and self._prev_weight == 0.0 and adj_w != 0.0 and conf_t < self._min_conf:
