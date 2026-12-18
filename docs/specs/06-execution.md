@@ -14,7 +14,7 @@ Tầng **Predict-to-Order Execution (`src/quantautoml/execution/`)** chịu trá
 2. **Kiến trúc Stage Pipeline dạng module (`ExecutionPipeline` & `BaseExecutionStage`) với Batch == Streaming Parity**: Chuỗi stage nhân quả lắp ghép được (đối xứng với `FeatureFunnel`), gồm 7 built-in stage (`EdgeEVStage`, `EdgeCenterStage`, `PolicyStage`, `VolatilityTargetStage`, `EntropyGateStage`, `SessionFlatStage`, `NoTradeBandStage`) đăng ký trong `EXECUTION_STAGE_REGISTRY` và hỗ trợ preset `"standard"` / `"pure_proba"`. `ComposedOrderEngine` ủy quyền `generate_batch()` trực tiếp cho `self.pipeline: ExecutionPipeline`, đảm bảo kết quả batch, streaming và `order_engine.py` trùng khớp trong ngưỡng `< 1e-12`.
 3. **Chống rò rỉ OOS (`RULE-1`) & Kiểm soát độ phức tạp**:
    - Ước lượng lợi nhuận kỳ vọng theo lớp (`ExpectedReturnEdge`) trên `train.npz` (fallback `cal_a.npz`) và tùy chọn trừ Cal-prior bias (`edge_cal_center`) chỉ tính trên `cal_contexts`.
-   - `ExecutionPipeline.fit()` chặn cứng mọi segment tên `val`/`validation`/`oos`/`test` bằng `DataLeakageError`.
+   - `ExecutionPipeline.fit()` chặn cứng mọi segment tên `val`/`validation`/`oos`/`test` (kể cả hậu tố `_`/`-` như `val_0`, `oos_fold1`, `test-fold`) và kiểm tra chồng lấn timestamp từng cặp giữa các `cal_segments` bằng `DataLeakageError`.
    - Tìm kiếm lưới siêu tham số ứng viên trên `cal_a`/`cal_b`, chọn ứng viên tổng quát tốt nhất trên `val.npz` có áp dụng cổng *Earn Its Place*.
    - Tập `oos.npz` bị cấm tuyệt đối trong giai đoạn fit/chọn, chỉ được chạy suy luận đúng một lần duy nhất sau khi `PolicyArtifact` đã đóng băng.
 4. **Xuất engine suy luận độc lập (`RULE-2`)**: Đóng gói `02_policy_artifact.json` (kèm `edge_bias_bps`, `pipeline_preset`, `stages`) cùng script `order_engine.py` (chỉ dùng Python stdlib + `numpy`, không import `quantautoml`, tương thích ngược 100% với artifact cũ).
@@ -120,7 +120,7 @@ Từ v1.4, tầng Execution được tổ chức thành pipeline lắp ghép tu�
 
    | Stage Class | `name` | `kind` | Thành phần được bọc & Hành vi chính |
    | :--- | :--- | :--- | :--- |
-   | `EdgeEVStage` | `"edge_ev"` | `"edge"` | Bọc `ExpectedReturnEdge` + `entropy_confidence` + `tau_rem`; ghi `edge_bps`, `raw_edge_bps`, `std_bps`, `confidence`, `tau_rem` vào `state.signals`. `fit()` huấn luyện `ExpectedReturnEdge` trên `cal_segments` nếu chưa fit. |
+   | `EdgeEVStage` | `"edge_ev"` | `"edge"` | Bọc `ExpectedReturnEdge` + `entropy_confidence` + `tau_rem`; ghi `edge_bps`, `raw_edge_bps`, `std_bps`, `confidence`, `tau_rem` vào `state.signals`. `fit()` gọi `ExpectedReturnEdge.fit_segments()` theo từng segment (không nối giá vượt ranh giới embargo) nếu chưa fit. |
    | `EdgeCenterStage` | `"edge_center"` | `"signal"` | Trừ `edge_bias_bps` tĩnh (học bằng trung bình `cal_edges` hữu hạn khi `cal_center=True`) và/hoặc trừ trung bình trượt nhân quả theo `window >= 2`, cập nhật `state.signals["edge_bps"]` (giữ `raw_edge_bps`). |
    | `PolicyStage` | `"policy"` | `"policy"` | Bọc bất kỳ `BaseOrderPolicy` (`risk_adjusted_ev`, `cost_aware_deadzone`, `neutral_cross`, `continuous_vol_target`) và ghi kết quả vào `state.weight`. |
    | `VolatilityTargetStage` | `"vol_target"` | `"risk"` | Bọc `VolatilityTargetOverlay`, co `state.weight` theo mục tiêu biến động năm hóa. |
@@ -134,9 +134,9 @@ Từ v1.4, tầng Execution được tổ chức thành pipeline lắp ghép tu�
    - `build_stage_from_spec(spec)`: tái dựng stage từ `StageSpec` qua `stage_cls.from_spec(spec)`.
 
 4. **`ExecutionPipeline` & `StreamingExecutionPipeline` (`src/quantautoml/execution/pipeline.py`)**:
-   - `fit(ctx: StageFitContext) -> Self`: kiểm tra `RULE-1` — nếu tên bất kỳ segment nào (chuẩn hóa chữ thường) thuộc `{"val", "validation", "oos", "test"}` lập tức ném `DataLeakageError`. Sau đó gọi `stage.fit(ctx)` tuần tự; riêng `EdgeCenterStage(cal_center=True)` nhận `cal_edges` thu từ các stage phía trước (`EdgeEVStage`).
+   - `fit(ctx: StageFitContext) -> Self`: kiểm tra `RULE-1` — nếu tên bất kỳ segment nào (chuẩn hóa chữ thường) trùng hoặc có tiền tố `val`/`validation`/`oos`/`test` kèm `_`/`-`, hoặc phát hiện chồng lấn timestamp (non-NaT) giữa các segment hiệu chuẩn, lập tức ném `DataLeakageError`. Sau đó gọi `stage.fit(ctx)` tuần tự; riêng `EdgeCenterStage(cal_center=True)` nhận `cal_edges` thu từ các stage phía trước (`EdgeEVStage`).
    - `create_stream() -> StreamingExecutionPipeline`: `deepcopy` từng stage, gọi `reset()`, cung cấp `step(bar: BarInput) -> ExecutionState` (tự động cập nhật `prev_weight = state.weight`).
-   - `generate_batch(ctx: ExecutionContext) -> OrderPlan`: dùng vectorized fast-path khi stage đầu là `EdgeEVStage` và gọi `stream.step_from(..., start_index=1)`, bảo toàn tuyệt đối parity `Batch == Streaming` (`< 1e-12`).
+   - `generate_batch(ctx: ExecutionContext) -> OrderPlan`: dùng vectorized fast-path khi stage đầu có đúng kiểu `type(stage) is EdgeEVStage` (không bỏ qua subclass tùy biến) và gọi `stream.step_from(..., start_index=1)`, bảo toàn tuyệt đối parity `Batch == Streaming` (`< 1e-12`).
    - `stage_specs() -> list[StageSpec]`: tuần tự hóa danh sách stage để lưu vào `PolicyArtifact.stages`.
    - `ExecutionPipeline.from_preset(preset, ...)`:
      - `preset="standard"`: `[EdgeEVStage, EdgeCenterStage (khi edge_cal_center hoặc edge_center_window >= 2 hoặc edge_bias_bps != 0), PolicyStage, VolatilityTargetStage (khi vol_target_annual != None), EntropyGateStage (khi min_confidence > 0), SessionFlatStage (khi session_flat_time != None), NoTradeBandStage]`.
@@ -145,7 +145,7 @@ Từ v1.4, tầng Execution được tổ chức thành pipeline lắp ghép tu�
 ### 4.1. Stage 1 — Edge & Confidence (`src/quantautoml/execution/edge.py`)
 
 - **`ExpectedReturnEdge`**:
-  - `fit(y, close_px, classes)`: Tính lợi nhuận kỳ hạn $h$ (`edge_horizon`) bằng bps:
+  - `fit(y, close_px, classes)` / `fit_segments(segments, classes)`: Tính lợi nhuận kỳ hạn $h$ (`edge_horizon`) bằng bps riêng biệt trong từng segment (không bao giờ tính vượt ranh giới embargo giữa hai segment rời rạc):
     $$r^{(h)}_{\text{bps}, t} = \left(\frac{\text{Close}_{t+h}}{\text{Close}_t} - 1\right) \times 10^4$$
   - Hỗ trợ tự động cả nhãn gốc (ví dụ `{-2, -1, 0, 1, 2}`) và chỉ số lớp đã mã hóa (`0..C-1`). Với mỗi lớp $c$, ước lượng trung bình điều kiện $\mu_c$ (fallback về trung bình toàn cục `global_mean` nếu lớp vắng mặt), sau đó tâm hóa quanh 0 để triệt tiêu xu hướng trôi thị trường (market drift) của tập Train/Cal:
     $$\tilde{\mu}_c = \mu_c - \frac{1}{C}\sum_{k=1}^{C}\mu_k$$
@@ -258,7 +258,7 @@ Mọi policy kế thừa `BaseOrderPolicy` với giao diện `reset()`, `step(sc
 
 | Quy tắc | Cách thực thi trong mã nguồn |
 | :--- | :--- |
-| **RULE-1 (Zero Look-Ahead Leakage)** | - `ExpectedReturnEdge.fit()` chỉ dùng `train.npz` (hoặc `cal_a.npz` fallback); `edge_cal_center` chỉ tính `edge_bias_bps` trên `cal_contexts`.<br>- `ExecutionPipeline.fit()` ném `DataLeakageError` nếu tên segment thuộc `{"val", "validation", "oos", "test"}`.<br>- `PolicySelector.select()` ném `DataLeakageError` nếu `oos_index` giao với `cal_contexts` hoặc `val_context`.<br>- Toàn bộ 7 built-in stage và mọi policy/overlay đều nhân quả tuyệt đối ($\le t$) và đảm bảo Batch == Streaming == `order_engine.py` parity (`< 1e-12`). |
+| **RULE-1 (Zero Look-Ahead Leakage)** | - `ExpectedReturnEdge.fit()` / `fit_segments()` chỉ dùng `train.npz` (hoặc từng segment `cal` riêng rẽ không vượt ranh giới embargo); `edge_cal_center` chỉ tính `edge_bias_bps` trên `cal_contexts`.<br>- `ExecutionPipeline.fit()` ném `DataLeakageError` nếu tên segment trùng hoặc có tiền tố `val`/`validation`/`oos`/`test` (`_`/`-`), hoặc các segment trong `cal_segments` có timestamp (non-NaT) chồng lấn.<br>- `PolicySelector.select()` ném `DataLeakageError` nếu `oos_index` giao với `cal_contexts` hoặc `val_context`.<br>- Toàn bộ 7 built-in stage và mọi policy/overlay đều nhân quả tuyệt đối ($\le t$) và đảm bảo Batch == Streaming == `order_engine.py` parity (`< 1e-12`). |
 | **Earn Its Place** | `PolicySelector.select()` chỉ chấp nhận policy có độ phức tạp cao hơn baseline nếu `val_net_sharpe >= baseline.val_net_sharpe * (1 + hurdle_ratio)` khi `baseline.val_net_sharpe > 0`; ngược lại tự động fallback về baseline. |
 | **RULE-2 (Decoupled Inference Engine)** | `06_execution/order_engine.py` sinh từ `order_engine_template.py` chỉ phụ thuộc Python stdlib + `numpy`, hoàn toàn không import `quantautoml` hay framework huấn luyện. |
 | **RULE-3 (Friction-Aware Evaluation)** | `evaluate_weights_summary()` trừ chi phí `0.5 * |w_t - w_{t-1}| * cost_bps / 1e4` với `cost_bps = fee_bps + slippage_bps` trong cả vòng chọn Cal/Val lẫn báo cáo OOS. |
@@ -267,7 +267,7 @@ Mọi policy kế thừa `BaseOrderPolicy` với giao diện `reset()`, `step(sc
 
 | Ngoại lệ | Điều kiện phát sinh |
 | :--- | :--- |
-| `DataLeakageError` | `oos_index` giao với bất kỳ phân đoạn nào trong `cal_contexts` hoặc `val_context` khi chạy `PolicySelector.select()`; hoặc truyền segment tên `val`/`validation`/`oos`/`test` vào `ExecutionPipeline.fit()`. |
+| `DataLeakageError` | `oos_index` giao với bất kỳ phân đoạn nào trong `cal_contexts` hoặc `val_context` khi chạy `PolicySelector.select()`; hoặc truyền segment tên/tiền tố `val`/`validation`/`oos`/`test` hay các segment có timestamp chồng lấn vào `ExecutionPipeline.fit()`. |
 | `ExecutionError` | Thiếu `05_packaging/bundle/predictor.py`, `val.npz`, `oos.npz`, hoặc không có `cal_a.npz`/`cal_b.npz`; thiếu cột giá trong `features_schema.json`; `ExpectedReturnEdge` chưa fit, lệch độ dài `y`/`close_px`, không đủ `> horizon` nến, hoặc sai số cột `proba`; `cal_contexts` rỗng; không sinh được ứng viên nào; `policy_name` không hợp lệ trong `PolicyArtifact`/`StageSpec`; đăng ký trùng hoặc tra cứu stage không tồn tại trong `EXECUTION_STAGE_REGISTRY`. |
 | `ValueError` | Sai hình dạng/độ dài mảng trong `ExecutionContext`, `cost_bps < 0`, hoặc tham số khởi tạo policy/overlay/controller nằm ngoài miền hợp lệ. |
 

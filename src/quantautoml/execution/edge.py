@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Self
 
 import numpy as np
 from numpy.typing import NDArray
@@ -69,27 +70,52 @@ class ExpectedReturnEdge:
             raise ExecutionError("ExpectedReturnEdge must be fitted before accessing class_vars_bps2")
         return self._class_vars_bps2
 
-    def fit(
+    def fit_segments(
         self,
-        *,
-        y: NDArray[np.int32] | NDArray[np.float64] | NDArray[np.float32],
-        close_px: NDArray[np.float64],
+        segments: Sequence[
+            tuple[
+                NDArray[np.int32] | NDArray[np.float64] | NDArray[np.float32],
+                NDArray[np.float64],
+            ]
+        ],
         classes: Sequence[float],
-    ) -> ExpectedReturnEdge:
-        """Estimate conditional mean & variance of ``horizon``-bar forward return (bps) per class."""
+    ) -> Self:
+        """Estimate conditional mean & variance of ``horizon``-bar forward return per class across disjoint segments."""
+        if not segments:
+            raise ExecutionError("ExpectedReturnEdge.fit_segments requires at least one segment")
         h = self.horizon
-        if len(y) != len(close_px):
-            raise ExecutionError(f"y length ({len(y)}) != close_px length ({len(close_px)})")
-        if len(close_px) <= h:
-            raise ExecutionError(f"need > {h} bars to fit horizon={h} edge, got {len(close_px)}")
-        fwd_bps = (close_px[h:] / close_px[:-h] - 1.0) * 1e4
-        y_head = np.asarray(y[:-h], dtype=np.float64)
+        fwd_parts: list[NDArray[np.float64]] = []
+        y_parts: list[NDArray[np.float64]] = []
+        max_len = 0
+        for y_seg, close_seg in segments:
+            if len(y_seg) != len(close_seg):
+                raise ExecutionError(
+                    f"y length ({len(y_seg)}) != close_px length ({len(close_seg)})"
+                )
+            max_len = max(max_len, len(close_seg))
+            if len(close_seg) <= h:
+                continue
+            close_arr = np.asarray(close_seg, dtype=np.float64)
+            fwd_parts.append((close_arr[h:] / close_arr[:-h] - 1.0) * 1e4)
+            y_parts.append(np.asarray(y_seg[:-h], dtype=np.float64))
+
+        if not fwd_parts:
+            raise ExecutionError(f"need > {h} bars to fit horizon={h} edge, got {max_len}")
+
+        fwd_bps = np.concatenate(fwd_parts)
+        y_head = np.concatenate(y_parts)
         # Support both raw class values (e.g. -2..+2) and encoded indices (0..C-1)
         cls_arr = np.asarray(classes, dtype=np.float64)
-        valid_y = y_head[np.isfinite(y_head) & (y_head != -1.0)] if (-1.0 not in cls_arr.tolist()) else y_head[np.isfinite(y_head)]
+        valid_y = (
+            y_head[np.isfinite(y_head) & (y_head != -1.0)]
+            if (-1.0 not in cls_arr.tolist())
+            else y_head[np.isfinite(y_head)]
+        )
         unique_y = set(np.unique(valid_y).tolist())
-        use_indices = bool(unique_y) and not unique_y.issubset(set(cls_arr.tolist())) and unique_y.issubset(
-            set(float(i) for i in range(len(cls_arr)))
+        use_indices = (
+            bool(unique_y)
+            and not unique_y.issubset(set(cls_arr.tolist()))
+            and unique_y.issubset({float(i) for i in range(len(cls_arr))})
         )
 
         means: list[float] = []
@@ -109,6 +135,16 @@ class ExpectedReturnEdge:
         self._class_means_bps = tuple(m - center for m in means)
         self._class_vars_bps2 = tuple(vars_list)
         return self
+
+    def fit(
+        self,
+        *,
+        y: NDArray[np.int32] | NDArray[np.float64] | NDArray[np.float32],
+        close_px: NDArray[np.float64],
+        classes: Sequence[float],
+    ) -> Self:
+        """Estimate conditional mean & variance of ``horizon``-bar forward return (bps) per class."""
+        return self.fit_segments([(y, close_px)], classes=classes)
 
     def transform(self, proba: NDArray[np.float32] | NDArray[np.float64]) -> NDArray[np.float64]:
         means = np.asarray(self.class_means_bps, dtype=np.float64)

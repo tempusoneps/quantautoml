@@ -97,10 +97,11 @@ class EdgeEVStage(BaseExecutionStage):
             return self
         if not ctx.cal_segments:
             raise ExecutionError("EdgeEVStage.fit requires at least one calibration segment")
-        y_all = np.concatenate([np.asarray(y_seg) for _, _, y_seg in ctx.cal_segments])
-        close_all = np.concatenate([seg_ctx.close_px for _, seg_ctx, _ in ctx.cal_segments])
         classes = ctx.cal_segments[0][1].classes
-        self.edge_estimator.fit(y=y_all, close_px=close_all, classes=classes)
+        self.edge_estimator.fit_segments(
+            [(y_seg, seg_ctx.close_px) for _, seg_ctx, y_seg in ctx.cal_segments],
+            classes=classes,
+        )
         return self
 
     def reset(self) -> None:
