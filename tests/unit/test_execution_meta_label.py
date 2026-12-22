@@ -332,3 +332,29 @@ def test_policy_selector_supports_meta_label_enabled_contract() -> None:
     assert res.artifact.policy_name == "cost_aware_deadzone"
     rebuilt = build_engine_from_artifact(res.artifact)
     assert len(rebuilt.generate_batch(ctx_val).target_weights) == len(ctx_val.close_px)
+
+
+def test_event_based_meta_labeling_trade_extraction_and_fit_contract() -> None:
+    from quantautoml.execution.stages import extract_trade_events
+
+    assert ExecutionConfig().meta_label_target == "trade_event"
+    with pytest.raises(ValidationError):
+        ExecutionConfig(meta_label_target="invalid")  # type: ignore[arg-type]
+
+    ctx, _ = _tiny_ctx(36, seed=7, start_ts="2025-01-02T09:00")
+    weights = np.zeros(36, dtype=np.float64)
+    weights[5:12] = 1.0
+    weights[16:22] = -1.0
+    events = extract_trade_events(ctx, weights, execution_price="next_open")
+    assert len(events) == 2
+    assert events[0][0] == 5 and events[0][1] == 1.0
+    assert events[1][0] == 16 and events[1][1] == -1.0
+
+    stage = MetaLabelGateStage(threshold=0.5, mode="entry_gate", horizon=3, l2_alpha=5.0)
+    edges = np.where(weights != 0.0, weights * 15.0, 0.0)
+    stds = np.full(36, 30.0, dtype=np.float64)
+    confs = np.full(36, 0.5, dtype=np.float64)
+    vols = np.full(36, 0.15, dtype=np.float64)
+    stage.fit_from_trade_events([(ctx, weights, edges, stds, confs, vols)], min_events=2)
+    assert stage.n_train_samples == 2
+    assert 0.0 <= stage.train_pos_rate <= 1.0

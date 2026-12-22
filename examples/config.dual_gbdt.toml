@@ -79,6 +79,8 @@ regime_tuning_trials = 40
 regime_complexity_penalty = 0.02
 direction_logloss_weight = 0.25
 tournament_logloss_weight = 0.25
+turnover_penalty = 0.20
+symmetry_penalty = 0.25
 
 [ensemble]
 min_weight = 0.05
@@ -121,12 +123,21 @@ min_trades_per_segment = 20
 min_side_trade_ratio = 0.15
 max_sharpe_drag = 0.80
 hurdle_ratio = 0.05
+selection_metric = "daily_lcb"
+selection_lcb_z = 0.5
+auto_scale_grid = true
+auto_debias = true
+meta_label_enabled = true
+meta_label_target = "trade_event"
+meta_label_mode = "entry_gate"
+meta_label_l2_alpha = 1.0
+meta_label_threshold_grid = [0.0, 0.45, 0.50, 0.55]
 
 [backtest]
 price_col = "Close"
 execution_price = "next_open"
-fee_bps = 1.5
-slippage_bps = 1.0
+fee_bps = 1.0
+slippage_bps = 0.5
 top_pct = 0.15
 exit_pct = 0.30
 eod_flat_time = "14:25"
@@ -142,7 +153,7 @@ min_downside_ic = 0.0
 [realworld]
 enabled = true
 cash = 10000.0
-commission = 0.00025
+commission = 0.00015
 margin = 1.0
 size = "auto"
 trade_on_close = false

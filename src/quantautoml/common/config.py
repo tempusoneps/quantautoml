@@ -216,6 +216,8 @@ class ModelsConfig(_Strict):
     regime_complexity_penalty: float = Field(default=0.02, ge=0.0)
     direction_logloss_weight: float = Field(default=0.25, ge=0.0)
     tournament_logloss_weight: float = Field(default=0.25, ge=0.0)
+    turnover_penalty: float = Field(default=0.0, ge=0.0)
+    symmetry_penalty: float = Field(default=0.0, ge=0.0)
 
     @field_validator("enabled_models")
     @classmethod
@@ -388,10 +390,15 @@ class ExecutionConfig(_Strict):
     mdd_penalty_weight: float = Field(default=5.0, ge=0.0)
     complexity_penalty: float = Field(default=0.05, ge=0.0)
     hurdle_ratio: float = Field(default=0.05, ge=0.0)
+    selection_metric: Literal["daily_lcb", "daily_sharpe", "bar_sharpe"] = "daily_lcb"
+    selection_lcb_z: float = Field(default=0.5, ge=0.0)
+    auto_scale_grid: bool = False
+    auto_debias: bool = False
     pipeline_preset: Literal["standard", "pure_proba"] = "standard"
     edge_cal_center: bool = False
     meta_label_enabled: bool = False
     meta_label_mode: Literal["entry_gate", "scale"] = "entry_gate"
+    meta_label_target: Literal["bar_horizon", "trade_event"] = "trade_event"
     meta_label_l2_alpha: float = Field(default=1.0, gt=0.0)
     meta_label_threshold_grid: list[float] = Field(default_factory=lambda: [0.0, 0.45, 0.50, 0.55])
     meta_label_scale_full_prob: float = Field(default=0.65, gt=0.0, le=1.0)

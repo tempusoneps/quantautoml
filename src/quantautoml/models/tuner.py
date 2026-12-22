@@ -151,6 +151,58 @@ def _binary_logloss(p1: NDArray[np.float32], y_bin: NDArray[np.int32]) -> float:
     return float(-np.mean(yb * np.log(p) + (1.0 - yb) * np.log(1.0 - p)))
 
 
+def _prediction_churn(pred: NDArray[np.float32]) -> float:
+    """Scale-invariant lag-1 prediction instability ``clip(1 - corr(z_{t-1}, z_t), 0, 2)``."""
+    arr = np.asarray(pred, dtype=np.float64)
+    arr = arr[np.isfinite(arr)]
+    if arr.size < 3:
+        return 0.0
+    sd = float(np.std(arr))
+    if sd <= 1e-12:
+        return 0.0
+    z = np.clip((arr - float(np.mean(arr))) / sd, -5.0, 5.0)
+    a, b = z[:-1], z[1:]
+    da = a - float(np.mean(a))
+    db = b - float(np.mean(b))
+    denom = float(np.sqrt(np.dot(da, da) * np.dot(db, db)))
+    if denom <= 1e-12:
+        return 0.0
+    corr = float(np.dot(da, db) / denom)
+    return float(np.clip(1.0 - corr, 0.0, 2.0))
+
+
+def _directional_asymmetry(
+    pred: NDArray[np.float32],
+    y: NDArray[np.float32 | np.int32],
+    *,
+    is_binary_prob: bool = False,
+) -> float:
+    """Absolute recall/hit-rate gap in ``[0, 1]`` between positive and negative moves."""
+    p = np.asarray(pred, dtype=np.float64)
+    yv = np.asarray(y, dtype=np.float64)
+    ok = np.isfinite(p) & np.isfinite(yv)
+    p, yv = p[ok], yv[ok]
+    if p.size < 4:
+        return 0.0
+    if is_binary_prob:
+        pos_mask = yv > 0.5
+        neg_mask = ~pos_mask
+        if not (np.any(pos_mask) and np.any(neg_mask)):
+            return 0.0
+        rec_pos = float(np.mean(p[pos_mask] >= 0.5))
+        rec_neg = float(np.mean(p[neg_mask] < 0.5))
+        return float(abs(rec_pos - rec_neg))
+    y_med = float(np.median(yv))
+    pos_mask = yv > y_med
+    neg_mask = yv < y_med
+    if not (np.any(pos_mask) and np.any(neg_mask)):
+        return 0.0
+    p_med = float(np.median(p))
+    hit_pos = float(np.mean(p[pos_mask] > p_med))
+    hit_neg = float(np.mean(p[neg_mask] < p_med))
+    return float(abs(hit_pos - hit_neg))
+
+
 def _slice_head_features(
     X: NDArray[np.float32], idx: tuple[int, ...] | None, head_name: str
 ) -> NDArray[np.float32]:
@@ -326,8 +378,12 @@ class DeepOptunaTuner:
             ).complexity_score()
             sub_ics: list[float] = []
             ll_dirs: list[float] = []
+            churns: list[float] = []
+            asyms: list[float] = []
             ic_sharpe_dir = 0.0
             mean_dir_ll = log2
+            mean_churn = 0.0
+            mean_asym = 0.0
             obj_val = -self.cfg.complexity_penalty * comp_dir
 
             for step, (train_idx, test_idx) in enumerate(folds):
@@ -361,6 +417,15 @@ class DeepOptunaTuner:
                             )
                         )
                         ll_dirs.append(_binary_logloss(p_dir, d_all[te_dir_idx]))
+                        if self.cfg.turnover_penalty > 0.0:
+                            p_fold_all = direction_head.predict_proba(X_dir[test_idx])[:, 1].astype(
+                                np.float32
+                            )
+                            churns.append(_prediction_churn(p_fold_all))
+                        if self.cfg.symmetry_penalty > 0.0:
+                            asyms.append(
+                                _directional_asymmetry(p_dir, d_all[te_dir_idx], is_binary_prob=True)
+                            )
 
                 ic_sharpe_dir = (
                     float(calc_ic_sharpe(np.array(sub_ics, dtype=np.float64)))
@@ -368,10 +433,14 @@ class DeepOptunaTuner:
                     else 0.0
                 )
                 mean_dir_ll = float(np.mean(ll_dirs)) if ll_dirs else log2
+                mean_churn = float(np.mean(churns)) if churns else 0.0
+                mean_asym = float(np.mean(asyms)) if asyms else 0.0
                 obj_val = (
                     ic_sharpe_dir
                     - self.cfg.direction_logloss_weight * (mean_dir_ll - log2)
                     - self.cfg.complexity_penalty * comp_dir
+                    - self.cfg.turnover_penalty * mean_churn
+                    - self.cfg.symmetry_penalty * mean_asym
                 )
                 trial.report(obj_val, step=step)
                 if step >= 1 and trial.should_prune():
@@ -380,6 +449,8 @@ class DeepOptunaTuner:
             trial.set_user_attr("ic_sharpe", ic_sharpe_dir)
             trial.set_user_attr("mean_logloss", mean_dir_ll)
             trial.set_user_attr("complexity", comp_dir)
+            trial.set_user_attr("mean_churn", mean_churn)
+            trial.set_user_attr("mean_asymmetry", mean_asym)
             return obj_val
 
         dir_study.optimize(direction_objective, n_trials=self.cfg.tuning_trials)
@@ -551,7 +622,11 @@ class DeepOptunaTuner:
                     direction_feature_idx=dir_idx_tuple,
                 ).complexity_score()
                 sub_ics: list[float] = []
+                churns: list[float] = []
+                asyms: list[float] = []
                 ic_sharpe = 0.0
+                mean_churn = 0.0
+                mean_asym = 0.0
                 objective_val = -self.cfg.complexity_penalty * complexity
 
                 for step, (train_idx, test_idx) in enumerate(folds):
@@ -572,9 +647,26 @@ class DeepOptunaTuner:
                     sub_ics.extend(
                         fold_subwindow_ics(pred, y[test_idx], ic_window=self.cfg.ic_window)
                     )
+                    if self.cfg.turnover_penalty > 0.0:
+                        churns.append(_prediction_churn(pred))
+                    if self.cfg.symmetry_penalty > 0.0:
+                        asyms.append(
+                            _directional_asymmetry(
+                                pred,
+                                y[test_idx],
+                                is_binary_prob=(self.task_type == TaskType.BINARY_CLASSIFICATION),
+                            )
+                        )
 
                     ic_sharpe = float(calc_ic_sharpe(np.array(sub_ics, dtype=np.float64)))
-                    objective_val = ic_sharpe - self.cfg.complexity_penalty * complexity
+                    mean_churn = float(np.mean(churns)) if churns else 0.0
+                    mean_asym = float(np.mean(asyms)) if asyms else 0.0
+                    objective_val = (
+                        ic_sharpe
+                        - self.cfg.complexity_penalty * complexity
+                        - self.cfg.turnover_penalty * mean_churn
+                        - self.cfg.symmetry_penalty * mean_asym
+                    )
                     # Report intermediate progress on the exact same scale as final objective
                     trial.report(objective_val, step=step)
 
@@ -583,6 +675,8 @@ class DeepOptunaTuner:
 
                 trial.set_user_attr("ic_sharpe", ic_sharpe)
                 trial.set_user_attr("complexity", complexity)
+                trial.set_user_attr("mean_churn", mean_churn)
+                trial.set_user_attr("mean_asymmetry", mean_asym)
                 return objective_val
 
             study.optimize(objective, n_trials=self.cfg.tuning_trials)

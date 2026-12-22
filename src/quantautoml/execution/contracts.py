@@ -62,6 +62,11 @@ class ExecutionMetricsSummary(BaseModel):
 
     gross_sharpe: float
     net_sharpe: float
+    daily_gross_sharpe: float | None = None
+    daily_net_sharpe: float | None = None
+    sharpe_lcb: float | None = None
+    deflated_sharpe_ratio: float | None = None
+    n_days: int = 0
     gross_return_pct: float
     net_return_pct: float
     cost_drag_pct: float

@@ -172,6 +172,51 @@ def _segment_forward_return_bps(
     return fwd
 
 
+def extract_trade_events(
+    seg_ctx: ExecutionContext,
+    weights: NDArray[np.float64],
+    *,
+    execution_price: Literal["close", "next_open"],
+) -> list[tuple[int, float, float]]:
+    """Extract causal within-segment primary-policy trades as ``(entry_bar, side, gross_ret_bps)``.
+
+    Each trade starts when the primary policy enters from flat or flips direction and ends on
+    the first subsequent bar where the position leaves that direction (or the last tradeable bar).
+    """
+    n = len(seg_ctx.close_px)
+    if n < 3 or len(weights) != n:
+        return []
+    px = (
+        np.asarray(seg_ctx.open_px, dtype=np.float64)
+        if execution_price == "next_open"
+        else np.asarray(seg_ctx.close_px, dtype=np.float64)
+    )
+    px_offset = 1 if execution_price == "next_open" else 0
+    max_bar = n - 1 - px_offset
+    if max_bar < 1:
+        return []
+
+    signs = np.where(weights > 1e-9, 1.0, np.where(weights < -1e-9, -1.0, 0.0))
+    events: list[tuple[int, float, float]] = []
+    t = 0
+    while t < max_bar:
+        s = float(signs[t])
+        prev_s = float(signs[t - 1]) if t > 0 else 0.0
+        if s != 0.0 and s != prev_s:
+            exit_t = t + 1
+            while exit_t < max_bar and float(signs[exit_t]) == s:
+                exit_t += 1
+            entry_px = float(px[t + px_offset])
+            exit_px = float(px[exit_t + px_offset])
+            if np.isfinite(entry_px) and np.isfinite(exit_px) and entry_px > 0.0:
+                gross_bps = s * (exit_px / entry_px - 1.0) * 1e4
+                events.append((t, s, float(gross_bps)))
+            t = exit_t
+        else:
+            t += 1
+    return events
+
+
 class MetaLabelGateStage(BaseExecutionStage):
     """Supervised L2-Logistic Meta-Labeling gate/sizer predicting P(net profit > 0 | x_t)."""
 
@@ -317,6 +362,76 @@ class MetaLabelGateStage(BaseExecutionStage):
             self.n_train_samples = 0
             self.train_pos_rate = 0.0
             return self
+
+        X_mat = np.vstack(X_rows)
+        y_vec = np.asarray(y_rows, dtype=np.float64)
+        mean = np.mean(X_mat, axis=0)
+        std = np.std(X_mat, axis=0)
+        std = np.where(std > 1e-6, std, 1.0)
+        Z = np.clip((X_mat - mean) / std, -5.0, 5.0)
+        w, b = _fit_l2_logistic_irls(Z, y_vec, l2_alpha=self.l2_alpha)
+
+        self.feature_mean = mean.astype(np.float64)
+        self.feature_std = std.astype(np.float64)
+        self.weights = w.astype(np.float64)
+        self.bias = float(b)
+        self.n_train_samples = int(len(y_vec))
+        self.train_pos_rate = float(np.mean(y_vec))
+        return self
+
+    def fit_from_trade_events(
+        self,
+        segment_event_inputs: Sequence[
+            tuple[
+                ExecutionContext,
+                NDArray[np.float64],
+                NDArray[np.float64],
+                NDArray[np.float64],
+                NDArray[np.float64],
+                NDArray[np.float64],
+            ]
+        ],
+        *,
+        min_events: int = 10,
+    ) -> Self:
+        """Fit L2-Logistic strictly on actual primary-policy entry events & realized net trade PnL.
+
+        Each tuple is ``(seg_ctx, primary_weights, edges, stds, confs, vols)``. Falls back to
+        ``fit_from_segments`` when fewer than ``min_events`` closed trades occur on calibration.
+        """
+        X_rows: list[NDArray[np.float64]] = []
+        y_rows: list[float] = []
+        for seg_ctx, weights, edges, stds, confs, vols in segment_event_inputs:
+            events = extract_trade_events(
+                seg_ctx, weights, execution_price=self.execution_price
+            )
+            proba64 = np.asarray(seg_ctx.proba, dtype=np.float64)
+            cost_bps = float(seg_ctx.cost_bps)
+            rt_cost = 2.0 * cost_bps
+            for t_entry, side, gross_bps in events:
+                e_t = float(edges[t_entry])
+                if not np.isfinite(e_t):
+                    continue
+                feat = extract_meta_features(
+                    proba=proba64[t_entry],
+                    edge_bps=e_t,
+                    std_bps=float(stds[t_entry]),
+                    confidence=float(confs[t_entry]),
+                    cost_bps=cost_bps,
+                    side_sign=side,
+                    realized_vol=float(vols[t_entry]) if t_entry < len(vols) else 0.0,
+                    use_realized_vol=self.use_realized_vol,
+                )
+                X_rows.append(feat)
+                y_rows.append(1.0 if gross_bps > rt_cost else 0.0)
+
+        if len(X_rows) < min_events:
+            return self.fit_from_segments(
+                [
+                    (seg_ctx, edges, stds, confs, vols)
+                    for seg_ctx, _, edges, stds, confs, vols in segment_event_inputs
+                ]
+            )
 
         X_mat = np.vstack(X_rows)
         y_vec = np.asarray(y_rows, dtype=np.float64)

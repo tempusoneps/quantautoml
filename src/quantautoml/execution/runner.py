@@ -263,6 +263,7 @@ def run_execution_on_run_dir(
         weights=oos_plan.target_weights,
         ctx=oos_ctx,
         execution_price=selection.artifact.execution_price,
+        lcb_z=exec_cfg.selection_lcb_z,
     )
 
     # Persist tournament, OOS order plan, and OOS summary report
