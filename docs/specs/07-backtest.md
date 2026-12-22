@@ -142,12 +142,12 @@ Chuyển đổi chuỗi điểm số liên tục `scores` (`float32`) thành v�
 
 ### 4.2. `FrictionCostModel` (`src/quantautoml/backtest/friction.py`)
 
-Hiện thực hóa `RULE-3`:
+Hiện thực hóa `RULE-3` (đồng bộ 1-1 với phí một chiều `realworld.commission` của Tier 2):
 - Vị thế trước nến 0 mặc định bằng phẳng ($w_{-1} = 0.0$), nên mở vị thế ngay ở nến 0 vẫn bị tính phí.
 - Vòng quay danh mục (one-way turnover):
   $$\text{Turnover}_t = 0.5 \cdot |w_t - w_{t-1}|$$
-- Lợi nhuận ròng:
-  $$R_{\text{net}, t} = R_{\text{gross}, t} - \text{Turnover}_t \cdot \frac{\text{fee\_bps} + \text{slippage\_bps}}{10^4}$$
+- Vì `fee_bps` và `slippage_bps` là chi phí **một chiều (per-side)** (vào `0 -> +1` trả $1\times$, đóng `+1 -> 0` trả $1\times$, cả vòng trả $2\times$), lợi nhuận ròng được tính theo khối lượng giao dịch thực tế $|w_t - w_{t-1}| = 2 \cdot \text{Turnover}_t$:
+  $$R_{\text{net}, t} = R_{\text{gross}, t} - 2 \cdot \text{Turnover}_t \cdot \frac{\text{fee\_bps} + \text{slippage\_bps}}{10^4} = R_{\text{gross}, t} - |w_t - w_{t-1}| \cdot \frac{\text{fee\_bps} + \text{slippage\_bps}}{10^4}$$
 
 ### 4.3. `OOSBacktestRunner`, `evaluate_oos_performance` & `ClassificationMetrics`
 
@@ -248,7 +248,7 @@ Hiện thực hóa `RULE-3`:
 | **RULE-1 (Zero Look-Ahead Leakage)** | - `OOSBacktestRunner`: kiểm tra `np.intersect1d(oos.index, seg.index).size == 0` với mọi phân đoạn khác; không fit bất kỳ tham số nào.<br>- `HysteresisBuffer`: EMA và rolling percentile hoàn toàn nhân quả ($\le t$).<br>- `WalkForwardOOSRunner`: bắt buộc timestamp tăng nghiêm ngặt và purging đúng bằng `horizon_h` nến. |
 | **Rank Metric Consistency** | Nghiệm thu bắt buộc dựa trên `rank_ic` (Spearman), `icir` (rolling IC) và `downside_ic` trên các nến stress. |
 | **RULE-2 (Decoupled Inference Engine)** | `OOSBacktestRunner` nạp `predictor.py` độc lập từ bundle và bắt buộc đạt cổng độ trễ `latency_ms < latency_budget_ms` (mặc định `5.0 ms`). |
-| **RULE-3 (Friction-Aware Acceptance)** | `FrictionCostModel` trừ chi phí `Turnover * (fee_bps + slippage_bps) / 1e4`; kiểm soát vòng quay qua `HysteresisBuffer` (hoặc vị thế từ `06_execution`); Tier 2 chỉ chạy sau khi Tier 1 vượt qua toàn bộ 6 cổng. |
+| **RULE-3 (Friction-Aware Acceptance)** | `FrictionCostModel` trừ chi phí 1 chiều trên cả 2 đầu vào/ra `|w_t - w_{t-1}| * (fee_bps + slippage_bps) / 1e4` (`= 2 * Turnover * one_way_cost`, đồng bộ Tier 2); kiểm soát vòng quay qua `HysteresisBuffer` (hoặc vị thế từ `06_execution`); Tier 2 chỉ chạy sau khi Tier 1 vượt qua toàn bộ 6 cổng. |
 
 ### 6.2. Các Ngoại lệ chuyên biệt (`src/quantautoml/common/exceptions.py`)
 

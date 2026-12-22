@@ -97,6 +97,7 @@ Cấu hình `[execution]` được định nghĩa bởi `ExecutionConfig` (`froz
 | `pipeline_preset` | `Literal["standard", "pure_proba"]` | `"standard"` | `"standard"` hoặc `"pure_proba"` | Preset lắp ghép `ExecutionPipeline`: `"standard"` gồm đủ chuỗi stage chuẩn; `"pure_proba"` loại bỏ `VolatilityTargetStage` để đánh giá/chạy thuần xác suất. |
 | `meta_label_enabled` | `bool` | `False` | `bool` | Bật/tắt `MetaLabelGateStage` (L2-Logistic Meta-Labeling) trong `PolicySelector`. |
 | `meta_label_mode` | `Literal["entry_gate", "scale"]` | `"entry_gate"` | `"entry_gate"` hoặc `"scale"` | Chế độ lọc khi `p_win < threshold`: `"entry_gate"` chỉ lọc mở lệnh/đảo chiều; `"scale"` co giãn liên tục tới `meta_label_scale_full_prob`. |
+| `meta_label_target` | `Literal["bar_horizon", "trade_event"]` | `"trade_event"` | `"trade_event"` hoặc `"bar_horizon"` | Nguồn nhãn huấn luyện Meta-Labeling trên `Cal`: `"trade_event"` (mặc định — trích xuất từng sự kiện mở lệnh thực tế của policy sơ cấp qua `extract_trade_events()` và gán `y = 1` nếu lệnh thực sự có lãi ròng `> 2 * cost_bps`); `"bar_horizon"` (gán nhãn theo lợi suất tiến `edge_horizon` nến trên mọi nến vượt ngưỡng edge). |
 | `meta_label_l2_alpha` | `float` | `1.0` | `> 0.0` | Hệ số phạt L2 của bộ giải IRLS Logistic Regression (chuẩn hóa trung bình theo $1/N$) trên `Cal-A`/`Cal-B`. |
 | `meta_label_threshold_grid` | `list[float]` | `[0.0, 0.45, 0.50, 0.55]` | Không rỗng, hữu hạn, trong `[0.0, 1.0)` | Lưới ngưỡng $P(\text{win})$ đấu loại trong `PolicySelector` (`0.0` = tắt gate để cạnh tranh trực tiếp với baseline). |
 | `meta_label_scale_full_prob` | `float` | `0.65` | `(0.0, 1.0]` | Mốc $P(\text{win})$ đạt hệ số nhân `1.0` khi `meta_label_mode = "scale"`. |
@@ -105,6 +106,10 @@ Cấu hình `[execution]` được định nghĩa bởi `ExecutionConfig` (`froz
 | `mdd_penalty_weight` | `float` | `5.0` | `>= 0.0` | Trọng số phạt cho phần MDD vượt ngưỡng. |
 | `complexity_penalty` | `float` | `0.05` | `>= 0.0` | Trọng số phạt độ phức tạp `policy.complexity` trong `cal_score`. |
 | `hurdle_ratio` | `float` | `0.05` | `>= 0.0` | Ngưỡng cải thiện tối thiểu trên Val để policy phức tạp hơn vượt qua baseline. |
+| `selection_metric` | `Literal["daily_lcb", "daily_sharpe", "bar_sharpe"]` | `"daily_lcb"` | `"daily_lcb"`, `"daily_sharpe"`, hoặc `"bar_sharpe"` | Thước đo Sharpe dùng để xếp hạng Cal, chọn Val và cổng Hurdle: `"daily_lcb"` (Daily Compounded Net Sharpe trừ $z \cdot \widehat{\text{SE}}$, mặc định), `"daily_sharpe"`, hoặc `"bar_sharpe"`. |
+| `selection_lcb_z` | `float` | `0.5` | `>= 0.0` | Hệ số độ tin cậy $z$ cho Lower Confidence Bound $\text{LCB} = \widehat{\text{SR}}_{\text{daily}} - z \cdot \widehat{\text{SE}}(\widehat{\text{SR}}, N_{\text{eff}}, \gamma_3, \gamma_4)$ với $N_{\text{eff}} = \min(N_{\text{days}}, \max(n_{\text{trades}}, 2))$. |
+| `auto_scale_grid` | `bool` | `False` | `bool` | Khi `True`, tự sinh ngưỡng vào/ra và scale theo phân vị `[50%, 70%, 85%, 90%]` của `|edge_bps|` trên `Cal` so với phí cả vòng `2 * cost_bps` (scale-invariant, không phụ thuộc đơn vị bps của 1 tài sản). |
+| `auto_debias` | `bool` | `False` | `bool` | Khi `True`, đấu loại trực tiếp cả 2 nhánh `edge_bias_bps = 0.0` (raw) và `edge_bias_bps = mean(edge_cal)` (cal-centered) trong `PolicySelector` rồi lưu bias thắng vào `PolicyArtifact`. |
 
 ---
 
@@ -212,14 +217,14 @@ Mọi policy kế thừa `BaseOrderPolicy` với giao diện `reset()`, `step(sc
 2. **Sinh ứng viên & Đánh giá (`evaluate_weights_summary`)**:
    - Với `cost_aware_deadzone`, duyệt `cost_multiplier_grid × exit_multiplier_grid` thỏa `-mult <= exit_m <= mult`. Khi `cfg.pipeline_preset == "pure_proba"`, bỏ qua `VolatilityTargetOverlay`.
    - Căn chỉnh lợi nhuận giống hệt Tier 1 (`close`: `close_px[1:]/close_px[:-1] - 1` với `weights[:-1]`; `next_open`: `open_px[2:]/open_px[1:-1] - 1` với `weights[:-2]`).
-   - Tính `turnover = 0.5 * |pos - prev|`, `net = gross - turnover * (cost_bps / 1e4)`, Sharpe năm hóa, MDD, `n_trades`, `long_trades`, `short_trades`, `side_balance_ratio`, `avg_hold_bars`, `active_ratio`, `cost_drag_pct`.
+   - Tính `turnover = 0.5 * |pos - prev|`, `net = gross - 2.0 * turnover * (cost_bps / 1e4)` (`= gross - |pos - prev| * one_way_cost`, đồng bộ 1-1 với `FrictionCostModel` và `realworld.commission` của Tier 2), Sharpe nến năm hóa, **Daily Compounded Net Sharpe** (`daily_net_sharpe`, $\times\sqrt{252}$ khi `n_days >= 5`, fallback về bar-level nếu `< 5` ngày), **Sharpe Lower Confidence Bound** (`sharpe_lcb` theo Lo 2002 / Bailey–López de Prado 2014 với $N_{\text{eff}} = \min(N_{\text{days}}, \max(n_{\text{trades}}, 2))$), `deflated_sharpe_ratio`, MDD, `n_trades`, `long_trades`, `short_trades`, `side_balance_ratio`, `avg_hold_bars`, `active_ratio`, `cost_drag_pct`.
 3. **Chấm điểm trên Cal & Chọn trên Val**:
-   - Trên tất cả segment trong `cal_contexts` (`cal_a`, `cal_b`):
-     $$\text{cal\_score} = \overline{\text{NetSharpe}}_{\text{cal}} - w_{\text{mdd}}\cdot\max\!\left(0,\; \text{MDD}_{\max,\text{cal}} - \text{MDD}_{\text{thr}}\right) - \mathbb{I}(\text{min\_cal\_trades} < N_{\min})\cdot 2.0 - \lambda_{\text{comp}}\cdot\text{complexity}$$
-   - Sắp xếp giảm dần theo `cal_score`, chọn tối đa 2 ứng viên đứng đầu cho mỗi họ policy (`_select_top_per_policy`), rồi chọn `best_val` tối đa hóa `_val_selection_score()` (xem mục 8).
+   - Đặt $S(m)$ là thước đo đang kích hoạt bởi `cfg.selection_metric` (`sharpe_lcb` khi `"daily_lcb"`, `daily_net_sharpe` khi `"daily_sharpe"`, `net_sharpe` khi `"bar_sharpe"`). Trên tất cả segment trong `cal_contexts` (`cal_a`, `cal_b`):
+     $$\text{cal\_score} = \overline{S}_{\text{cal}} - w_{\text{mdd}}\cdot\max\!\left(0,\; \text{MDD}_{\max,\text{cal}} - \text{MDD}_{\text{thr}}\right) - \mathbb{I}(\text{min\_cal\_trades} < N_{\min})\cdot 2.0 - \lambda_{\text{comp}}\cdot\text{complexity}$$
+   - Sắp xếp giảm dần theo `cal_score`, chọn tối đa 2 ứng viên đứng đầu cho mỗi họ policy (`_select_top_per_policy`), rồi chọn `best_val` tối đa hóa `_val_selection_score()` (kết hợp `0.5 * S(val) + 0.5 * min(S(cal), S(val))` trừ các khoản phạt MDD, số lệnh, lệch chiều và drag).
 4. **Cổng Hurdle (*Earn Its Place*) & Đóng gói `PolicyArtifact`**:
    - Tìm `baseline`: ứng viên có `_policy_complexity` nhỏ nhất (`cost_aware_deadzone`: 1.0, `risk_adjusted_ev`: 1.25, `neutral_cross`: 1.5, `continuous_vol_target`: 2.0; ưu tiên ứng viên đạt sàn lệnh & cân bằng chiều, hòa thì ưu tiên `cal_score` cao hơn).
-   - Nếu `baseline` đủ điều kiện, `complexity(best_val) > complexity(baseline)`, `baseline.val_net_sharpe > 0` và `best_val.val_net_sharpe < baseline.val_net_sharpe * (1.0 + cfg.hurdle_ratio)`: chọn `baseline` và đặt `hurdle_applied = True`.
+   - Nếu `baseline` đủ điều kiện, `complexity(best_val) > complexity(baseline)`, $S(\text{baseline}_{\text{val}}) > 0$ và $S(\text{best\_val}_{\text{val}}) < S(\text{baseline}_{\text{val}}) \cdot (1 + \text{hurdle\_ratio})$: chọn `baseline` và đặt `hurdle_applied = True`.
    - Ghi `edge_bias_bps`, `pipeline_preset` và `stages=[s.model_dump() for s in chosen_engine.pipeline.stage_specs()]` vào `PolicyArtifact`.
 
 ### 4.6. Exporter & Standalone `order_engine.py` (`exporter.py`, `templates/order_engine_template.py`, `runner.py`)
@@ -239,7 +244,7 @@ Mọi policy kế thừa `BaseOrderPolicy` với giao diện `reset()`, `step(sc
 | :--- | :--- | :--- |
 | `ExecutionContext` | `execution/contracts.py` | Dataclass frozen: `proba [N,C]` (`float32`), `scores [N]` (`float32`), `classes`, `open_px`/`high_px`/`low_px`/`close_px [N]` (`float64`), `timestamps [N]`, `cost_bps` (`>= 0`). |
 | `OrderPlan` | `execution/contracts.py` | Dataclass frozen: `target_weights [N]` (`[-1, 1]`), `edge_bps [N]`, `confidence [N]` (`[0, 1]`), `stop_loss`, `take_profit`. |
-| `ExecutionMetricsSummary` | `execution/contracts.py` | Pydantic frozen: `gross_sharpe`, `net_sharpe`, `gross_return_pct`, `net_return_pct`, `cost_drag_pct`, `max_drawdown`, `mean_turnover`, `n_trades`, `avg_hold_bars`, `active_ratio`, `long_trades`, `short_trades`, `side_balance_ratio`. |
+| `ExecutionMetricsSummary` | `execution/contracts.py` | Pydantic frozen: `gross_sharpe`, `net_sharpe`, `daily_gross_sharpe`, `daily_net_sharpe`, `sharpe_lcb`, `deflated_sharpe_ratio`, `n_days`, `gross_return_pct`, `net_return_pct`, `cost_drag_pct`, `max_drawdown`, `mean_turnover`, `n_trades`, `avg_hold_bars`, `active_ratio`, `long_trades`, `short_trades`, `side_balance_ratio`. |
 | `PolicyArtifact` | `execution/contracts.py` | Pydantic frozen (`extra="forbid"`): `policy_name`, `version` (`"1.0"`), `classes`, `class_means_bps`, `class_vars_bps2`, `edge_horizon`, `policy_params`, `rebalance_delta`, `vol_target_annual`, `vol_lookback`, `periods_per_year`, `min_confidence`, `execution_price`, `session_flat_time`, `session_bar_minutes`, `session_scaling`, `edge_center_window`, `edge_bias_bps` (`0.0`), `pipeline_preset` (`"standard"` \| `"pure_proba"`), `stages` (`list[dict[str, Any]]`, mặc định `[]`), `fitted_on_segments`, `selected_on_segment`. |
 | `BarInput`, `ExecutionState`, `StageFitContext`, `StageSpec`, `BaseExecutionStage` | `execution/stages/base.py` | Hợp đồng stage nhân quả tối giản (`signals: dict[str, float]`, `StageKind`, tuần tự hóa `StageSpec`). |
 | `ExecutionPipeline`, `StreamingExecutionPipeline` | `execution/pipeline.py` | Điều phối chuỗi `BaseExecutionStage` với `fit()` chống leakage (`RULE-1`), `create_stream()`, `generate_batch()`, `stage_specs()`, `from_preset()`. |
@@ -268,7 +273,7 @@ Mọi policy kế thừa `BaseOrderPolicy` với giao diện `reset()`, `step(sc
 | **RULE-1 (Zero Look-Ahead Leakage)** | - `ExpectedReturnEdge.fit()` / `fit_segments()` chỉ dùng `train.npz` (hoặc từng segment `cal` riêng rẽ không vượt ranh giới embargo); `edge_cal_center` chỉ tính `edge_bias_bps` trên `cal_contexts`.<br>- `ExecutionPipeline.fit()` ném `DataLeakageError` nếu tên segment trùng hoặc có tiền tố `val`/`validation`/`oos`/`test` (`_`/`-`), hoặc các segment trong `cal_segments` có timestamp (non-NaT) chồng lấn.<br>- `PolicySelector.select()` ném `DataLeakageError` nếu `oos_index` giao với `cal_contexts` hoặc `val_context`.<br>- Toàn bộ 7 built-in stage và mọi policy/overlay đều nhân quả tuyệt đối ($\le t$) và đảm bảo Batch == Streaming == `order_engine.py` parity (`< 1e-12`). |
 | **Earn Its Place** | `PolicySelector.select()` chỉ chấp nhận policy có độ phức tạp cao hơn baseline nếu `val_net_sharpe >= baseline.val_net_sharpe * (1 + hurdle_ratio)` khi `baseline.val_net_sharpe > 0`; ngược lại tự động fallback về baseline. |
 | **RULE-2 (Decoupled Inference Engine)** | `06_execution/order_engine.py` sinh từ `order_engine_template.py` chỉ phụ thuộc Python stdlib + `numpy`, hoàn toàn không import `quantautoml` hay framework huấn luyện. |
-| **RULE-3 (Friction-Aware Evaluation)** | `evaluate_weights_summary()` trừ chi phí `0.5 * |w_t - w_{t-1}| * cost_bps / 1e4` với `cost_bps = fee_bps + slippage_bps` trong cả vòng chọn Cal/Val lẫn báo cáo OOS. |
+| **RULE-3 (Friction-Aware Evaluation)** | `evaluate_weights_summary()` trừ chi phí 1 chiều trên cả 2 đầu vào/ra `|w_t - w_{t-1}| * cost_bps / 1e4` (`= 2 * turnover * one_way_cost`) với `cost_bps = fee_bps + slippage_bps` (đồng bộ `FrictionCostModel` và Tier 2) trong cả vòng chọn Cal/Val lẫn báo cáo OOS. |
 
 ### 6.2. Các Ngoại lệ chuyên biệt (`src/quantautoml/common/exceptions.py`)
 

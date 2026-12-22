@@ -19,7 +19,9 @@ from quantautoml.execution.selector import (
     PolicySelector,
     _is_eligible_baseline,
     _select_top_per_policy,
+    _sharpe_uncertainty_stats,
     _val_selection_score,
+    evaluate_weights_summary,
 )
 
 
@@ -304,3 +306,64 @@ def test_select_top_per_policy_and_baseline_eligibility_contracts() -> None:
     assert "continuous_vol_target" in names
     assert _is_eligible_baseline(by_cal[3], cfg) is False
     assert _is_eligible_baseline(by_cal[4], cfg) is True
+
+
+def test_selection_metric_config_and_one_way_cost_and_lcb_contract() -> None:
+    cfg = ExecutionConfig(selection_metric="daily_lcb", selection_lcb_z=0.5)
+    assert cfg.selection_metric == "daily_lcb"
+    assert cfg.selection_lcb_z == 0.5
+    with pytest.raises(ValueError):
+        ExecutionConfig(selection_lcb_z=-0.1)
+
+    # Exact one-way per-side friction parity: entering 0->1 and exiting 1->0 pays 2 * cost_bps
+    n = 10
+    px = np.full(n, 100.0, dtype=np.float64)
+    ts = np.arange("2025-01-01", n, dtype="datetime64[D]").astype("datetime64[us]")
+    ctx = ExecutionContext(
+        proba=np.full((n, 2), 0.5, dtype=np.float32),
+        scores=np.zeros(n, dtype=np.float32),
+        classes=(0.0, 1.0),
+        open_px=px,
+        high_px=px,
+        low_px=px,
+        close_px=px,
+        timestamps=ts,
+        cost_bps=2.5,
+    )
+    weights = np.array([0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float64)
+    summary = evaluate_weights_summary(weights=weights, ctx=ctx, execution_price="close", lcb_z=0.5)
+    assert summary.cost_drag_pct == pytest.approx(0.05, abs=1e-9)  # 5.0 bps round-trip = 0.05%
+    assert summary.n_days == 9
+    assert summary.daily_net_sharpe is not None
+    assert summary.sharpe_lcb is not None
+    assert summary.deflated_sharpe_ratio is not None
+
+    # LCB penalizes fewer trades strictly more than higher trade count on identical returns
+    daily = np.array([0.002, 0.001, 0.003, -0.001, 0.002, 0.0015, 0.0025, 0.0005] * 4)
+    _, lcb_many, dsr_many = _sharpe_uncertainty_stats(daily, 252.0, n_trades=100, lcb_z=0.5)
+    _, lcb_few, dsr_few = _sharpe_uncertainty_stats(daily, 252.0, n_trades=10, lcb_z=0.5)
+    assert lcb_many > lcb_few
+    assert dsr_many > dsr_few
+
+
+def test_auto_scale_grid_and_auto_debias_selector_contract() -> None:
+    cal_ctx, cal_y, cal_idx = _synthetic_segment(120, seed=51, start_offset=0)
+    val_ctx, _, val_idx = _synthetic_segment(120, seed=52, start_offset=200)
+
+    cfg = ExecutionConfig(
+        candidates=["cost_aware_deadzone"],
+        edge_horizon=5,
+        auto_scale_grid=True,
+        auto_debias=True,
+        vol_lookback=10,
+        min_trades_per_segment=1,
+    )
+    res = PolicySelector(cfg).select(
+        fit_y=cal_y,
+        fit_close=cal_ctx.close_px,
+        cal_contexts=[("cal_a", cal_ctx, cal_idx)],
+        val_context=("val", val_ctx, val_idx),
+    )
+    biases = {round(c.edge_bias_bps, 6) for c in res.candidates}
+    assert 0.0 in biases and len(biases) >= 2
+    assert res.artifact.edge_bias_bps == pytest.approx(res.selected_candidate.edge_bias_bps)

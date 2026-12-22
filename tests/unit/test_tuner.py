@@ -177,3 +177,27 @@ def test_tuner_forwards_explicit_ic_window(
         models_to_tune=["lightgbm"], X=X, y=y
     )
     assert seen_windows and all(w == 120 for w in seen_windows)
+
+
+def test_persistence_and_symmetry_helpers_and_config_contract() -> None:
+    from pydantic import ValidationError
+    from quantautoml.models.tuner import _directional_asymmetry, _prediction_churn
+
+    cfg = ModelsConfig(turnover_penalty=0.2, symmetry_penalty=0.25)
+    assert cfg.turnover_penalty == pytest.approx(0.2)
+    assert cfg.symmetry_penalty == pytest.approx(0.25)
+    with pytest.raises(ValidationError):
+        ModelsConfig(turnover_penalty=-0.1)
+    with pytest.raises(ValidationError):
+        ModelsConfig(symmetry_penalty=-0.1)
+
+    smooth = np.linspace(-1.0, 1.0, 50, dtype=np.float32)
+    choppy = np.where(np.arange(50) % 2 == 0, 1.0, -1.0).astype(np.float32)
+    assert _prediction_churn(smooth) < 0.05
+    assert _prediction_churn(choppy) > 1.5
+
+    y_bin = np.array([0, 0, 0, 0, 1, 1, 1, 1], dtype=np.int32)
+    p_sym = np.array([0.2, 0.3, 0.2, 0.3, 0.8, 0.7, 0.8, 0.7], dtype=np.float32)
+    p_asym = np.array([0.2, 0.3, 0.2, 0.3, 0.2, 0.3, 0.2, 0.3], dtype=np.float32)
+    assert _directional_asymmetry(p_sym, y_bin, is_binary_prob=True) == pytest.approx(0.0)
+    assert _directional_asymmetry(p_asym, y_bin, is_binary_prob=True) == pytest.approx(1.0)

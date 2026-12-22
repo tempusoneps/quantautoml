@@ -225,6 +225,8 @@ tournament_logloss_weight = 0.25
 | `models.regime_complexity_penalty` | `0.02` | `>= 0.0` | Hệ số phạt độ phức tạp cho đầu Regime khi `tuning_objective = "dual_head"` (nhẹ hơn `complexity_penalty` để tránh underfit lớp biên). |
 | `models.direction_logloss_weight` | `0.25` | `>= 0.0` | Trọng số phạt vượt chuẩn Binary LogLoss $\alpha_{\text{dir}}$ trong **Study 2 (Direction Head)** khi `tuning_objective = "dual_head"`. |
 | `models.tournament_logloss_weight` | `0.25` | `>= 0.0` | Trọng số phạt vượt chuẩn Multiclass LogLoss $(\text{mean\_logloss} - \ln C)$ trong `ModelTournament` khi `tuning_objective = "dual_head"`. |
+| `models.turnover_penalty` | `0.0` | `>= 0.0` | Hệ số phạt độ giật tín hiệu dự báo (`1 - lag1_autocorr`) trên fold Walk-Forward trong `DeepOptunaTuner` nhằm ưu tiên mô hình mượt, ít vòng quay sau phí. |
+| `models.symmetry_penalty` | `0.0` | `>= 0.0` | Hệ số phạt lệch hiệu năng giữa chiều tăng và chiều giảm (`|Recall_+ - Recall_-|`) trên fold Walk-Forward trong `DeepOptunaTuner`. |
 
 ---
 
@@ -307,8 +309,8 @@ min_downside_ic   = 0.0
 | `backtest.price_col` | `"Close"` | Tên cột trong `X` | Cột giá đóng cửa trong ma trận đặc trưng thô của tập `OOS` dùng để tính lợi suất thị trường $r_t = \text{Close}_{t+1}/\text{Close}_t - 1$. |
 | `backtest.open_col` | `"Open"` | Tên cột trong `X` | Cột giá mở cửa dùng khi `execution_price = "next_open"`. |
 | `backtest.execution_price` | `"close"` | `"close"` \| `"next_open"` | Chế độ giá khớp lệnh ở Tier 1: `"close"` (mặc định) hoặc `"next_open"` ($r_t = \text{Open}_{t+2}/\text{Open}_{t+1} - 1$, đồng bộ với Tier 2). Báo cáo OOS luôn kèm `daily_net_sharpe` ($\times\sqrt{252}$) và `deflated_sharpe_ratio`. |
-| `backtest.fee_bps` | `4.0` | `>= 0.0` | Phí giao dịch (Taker fee) tính theo **Basis Points** ($1\text{ bps} = 0.01\% = 10^{-4}$). |
-| `backtest.slippage_bps` | `1.0` | `>= 0.0` | Độ trượt giá khớp lệnh (Slippage) tính theo **Basis Points**. Tổng chi phí mỗi đơn vị turnover là `(fee_bps + slippage_bps) / 10000`. |
+| `backtest.fee_bps` | `4.0` | `>= 0.0` | Phí giao dịch **một chiều (per-side)** (Taker fee) tính theo **Basis Points** ($1\text{ bps} = 0.01\% = 10^{-4}$), đồng bộ với `realworld.commission`. |
+| `backtest.slippage_bps` | `1.0` | `>= 0.0` | Độ trượt giá khớp lệnh **một chiều (per-side)** tính theo **Basis Points**. Mỗi lần thay đổi vị thế chịu chi phí `|w_t - w_{t-1}| * (fee_bps + slippage_bps) / 10000` (`= 2 * turnover * one_way_cost`, tổng cả vòng vào–ra = `2 * (fee_bps + slippage_bps)`). |
 | `backtest.top_pct` | `0.20` | `(0.0, 0.5)` | **Ngưỡng mở vị thế (Entry Percentile):** Mở Long (`+1`) khi phân vị tín hiệu $\ge 1 - \text{top\_pct}$ (`0.80`, tức Top 20%); mở Short (`-1`) khi phân vị $\le \text{top\_pct}$ (`0.20`, tức Bottom 20%). |
 | `backtest.exit_pct` | `0.30` | `[top_pct, 0.5)` | **Ngưỡng đóng vị thế (Hysteresis Exit Percentile):** Đang Long chỉ đóng về Flat (`0`) khi phân vị tụt xuống $< 1 - \text{exit\_pct}$ (`0.70`); đang Short chỉ đóng khi phân vị vượt lên $> \text{exit\_pct}$ (`0.30`). Khoảng đệm `[0.20, 0.30]` giúp triệt tiêu nhiễu đảo lệnh liên tục quanh ngưỡng. |
 | `backtest.signal_ema_span` | `1` | `>= 1` | **Làm mượt tín hiệu nhân quả (Causal EMA):** Hệ số $\alpha = 2 / (\text{span} + 1)$ áp lên điểm tín hiệu trước khi tính phân vị trong `HysteresisBuffer` (`1` = giữ nguyên bản; an toàn với `NaN`/`±inf`). Đánh giá `Rank IC`/`ICIR`/`Downside IC` vẫn dùng raw score gốc. |

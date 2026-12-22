@@ -1,4 +1,4 @@
-"""FrictionCostModel: R_net = R_gross - Turnover * (fee + slippage), Turnover = 0.5*sum|dw|."""
+"""FrictionCostModel: R_net = R_gross - 2 * Turnover * one_way_cost = R_gross - |dw| * (fee + slippage)."""
 
 import numpy as np
 import pytest
@@ -23,13 +23,15 @@ def test_known_net_returns() -> None:
     pos = np.array([0.0, 1.0, 1.0, -1.0, 0.0])
     gross = np.array([0.0, 0.01, 0.01, 0.01, 0.0])
     net = FrictionCostModel(4.0, 1.0).net_returns(gross, pos)
-    cost = 5e-4  # (4 + 1) bps
-    np.testing.assert_allclose(net, gross - np.array([0.0, 0.5, 0.0, 1.0, 0.5]) * cost, atol=1e-12)
+    one_way_cost = 5e-4  # (4 + 1) bps per side -> |dw| * one_way_cost
+    np.testing.assert_allclose(
+        net, gross - np.array([0.0, 1.0, 0.0, 2.0, 1.0]) * one_way_cost, atol=1e-12
+    )
 
 
 def test_first_bar_entry_pays_cost() -> None:
     net = FrictionCostModel(10.0, 0.0).net_returns(np.array([0.0, 0.0]), np.array([1.0, 1.0]))
-    assert net[0] == pytest.approx(-0.5 * 10e-4)
+    assert net[0] == pytest.approx(-10e-4)
     assert net[1] == 0.0
 
 

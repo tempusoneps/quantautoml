@@ -22,7 +22,7 @@ def _oos(n: int = 3000, seed: int = 5) -> Segment:
     X = rng.normal(size=(n, 6)).astype(np.float32)
     s = X[:, 0] + 0.5 * X[:, 1]
     y = ((s + 0.5 * rng.normal(size=n)) > np.median(s)).astype(np.int32)
-    ret = 0.001 * np.tanh(X[:, 0]) + 0.0005 * rng.normal(size=n)
+    ret = 0.002 * np.tanh(X[:, 0]) + 0.0005 * rng.normal(size=n)
     close = 100.0 * np.cumprod(np.concatenate(([1.0], 1.0 + ret[:-1])))
     X[:, 5] = close.astype(np.float32)
     ts = np.datetime64("2024-01-01T00:00:00", "us") + np.arange(n) * np.timedelta64(5, "m")
