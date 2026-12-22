@@ -72,12 +72,12 @@ class PolicySelectionResult:
 def _select_top_per_policy(
     by_cal: Sequence[PolicyCandidateResult], per_policy: int = 2
 ) -> list[PolicyCandidateResult]:
-    """Keep up to ``per_policy`` Cal-ranked candidates per policy family (and meta-gate status)
-    so no single grid-heavy policy can crowd out other families before Val selection."""
-    counts: dict[tuple[str, bool], int] = {}
+    """Keep up to ``per_policy`` Cal-ranked candidates per (policy family, meta-gate, debias)
+    so neither grid-heavy families nor raw vs debiased branches crowd each other out before Val."""
+    counts: dict[tuple[str, bool, bool], int] = {}
     pool: list[PolicyCandidateResult] = []
     for cand in by_cal:
-        key = (cand.policy_name, cand.meta_label_threshold > 0.0)
+        key = (cand.policy_name, cand.meta_label_threshold > 0.0, abs(cand.edge_bias_bps) > 1e-9)
         seen = counts.get(key, 0)
         if seen < per_policy:
             pool.append(cand)
@@ -368,7 +368,9 @@ class PolicySelector:
                     cal_metrics: dict[str, ExecutionMetricsSummary] = {}
                     cal_sharpes: list[float] = []
                     cal_mdds: list[float] = []
+                    cal_drags: list[float] = []
                     min_cal_trades = 10**9
+                    min_cal_side_ratio = 1.0
                     for seg_i, (seg_name, seg_ctx, _) in enumerate(cal_contexts):
                         if meta_thr == 0.0 and primary_cal_weights is not None:
                             seg_weights = primary_cal_weights[seg_i]
@@ -383,19 +385,35 @@ class PolicySelector:
                         cal_metrics[seg_name] = summary
                         cal_sharpes.append(_selection_sharpe(summary, self.cfg))
                         cal_mdds.append(summary.max_drawdown)
+                        cal_drags.append(_selection_drag(summary, self.cfg))
                         min_cal_trades = min(min_cal_trades, summary.n_trades)
+                        min_cal_side_ratio = min(min_cal_side_ratio, summary.side_balance_ratio)
 
                     mean_cal_sharpe = float(np.mean(cal_sharpes))
                     worst_cal_mdd = float(np.max(cal_mdds))
+                    mean_cal_drag = float(np.mean(cal_drags))
                     mdd_pen = self.cfg.mdd_penalty_weight * max(
                         0.0, worst_cal_mdd - self.cfg.max_mdd_penalty_threshold
                     )
                     trade_pen = 2.0 if min_cal_trades < self.cfg.min_trades_per_segment else 0.0
+                    cal_side_pen = (
+                        1.5
+                        if self.cfg.min_side_trade_ratio > 0.0
+                        and min_cal_side_ratio < self.cfg.min_side_trade_ratio
+                        else 0.0
+                    )
+                    cal_drag_pen = (
+                        max(0.0, mean_cal_drag - self.cfg.max_sharpe_drag)
+                        if self.cfg.max_sharpe_drag is not None
+                        else 0.0
+                    )
                     cand_complexity = policy.complexity + (0.25 if meta_thr > 0.0 else 0.0)
                     cal_score = (
                         mean_cal_sharpe
                         - mdd_pen
                         - trade_pen
+                        - cal_side_pen
+                        - cal_drag_pen
                         - self.cfg.complexity_penalty * cand_complexity
                     )
 
@@ -509,7 +527,7 @@ class PolicySelector:
                     round(max(1.5 * c_rt, float(q90)), 2),
                 }
             )
-            deadzone_bps = sorted({0.0, round(0.5 * c_rt, 2)})
+            deadzone_bps = sorted({round(c_rt, 2), round(1.5 * c_rt, 2)})
         else:
             deadzone_mults = list(cfg.cost_multiplier_grid)
             exit_mults = list(cfg.exit_multiplier_grid)

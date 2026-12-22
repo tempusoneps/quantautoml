@@ -367,3 +367,14 @@ def test_auto_scale_grid_and_auto_debias_selector_contract() -> None:
     biases = {round(c.edge_bias_bps, 6) for c in res.candidates}
     assert 0.0 in biases and len(biases) >= 2
     assert res.artifact.edge_bias_bps == pytest.approx(res.selected_candidate.edge_bias_bps)
+
+    # _select_top_per_policy preserves both raw and debiased branches separately
+    raw_c = [
+        _make_candidate("cost_aware_deadzone", 2.5, 2.5, 1.0),
+        _make_candidate("cost_aware_deadzone", 2.4, 2.4, 1.0),
+    ]
+    deb_c = _make_candidate("cost_aware_deadzone", 2.0, 2.0, 2.5).model_copy(
+        update={"edge_bias_bps": -2.0}
+    )
+    pool = _select_top_per_policy([*raw_c, deb_c], per_policy=2)
+    assert any(abs(c.edge_bias_bps) > 1e-9 for c in pool)
