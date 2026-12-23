@@ -33,7 +33,16 @@
 - **[L-07] `dual_gbdt` + `dual_direction_use_f3 = true` + chặn biến lịch/drift + bỏ `risk_adjusted_ev` + `session_scaling = false` phá vỡ đánh đổi Accuracy vs Net Sharpe (`dec17_03 → dec17_04`):**
   - *Thay đổi:* Từ `dec17_03` sang `dec17_04`: bỏ `risk_adjusted_ev`, tắt `execution.session_scaling = false`, nới `rebalance_delta_grid = [0.40, 0.55, 0.70]`, loại `prev_day_close_vs_ema20_pct` & `mac_v5`.
   - *Kết quả:* Đạt **✅ 6/6 Hard Gates chuẩn `next_open`** (`lightgbm` gọn `Reg depth=3 | Dir depth=4`), kéo `Exec next_open OOS Net Sharpe` từ **`-1.90 → +1.59`** (`+13.02%`, `MDD = 5.08%`, `DSR = 0.9262`), đồng thời giữ đỉnh **`OOS Accuracy = 42.92%`**, **`Balanced Acc = 29.23%`**, **`LogLoss = 1.3177`**, **`OOS ECE = 0.0253`** (`1/38` drift, `31/38` giữ dấu IC) và đưa **Tier 2 (`size = auto`) lên `+6.84%`, `Sharpe = 0.79`, `Sortino = 1.75`, `Calmar = 1.56`, `PF = 1.15`, max loss `-1.46%`**.
-  - *Điểm cần tối ưu tiếp:* Cắt vòng quay (`287` lệnh, phí `1,029` > lãi `684`) bằng `cost_multiplier_grid = [3.0, 4.0, 5.0]` + `edge_center_window = 500` để chữa lỗ chiều Long (`-370.83`), và chặn tiếp họ `prev_day_ema20*` (lập tức thế chỗ `18.9%` Dir splits).
+  - *Điểm cần tối ưu tiếp:* Cắt vòng quay (`287` lệnh, phí `1,029` > lãi `684`) bằng `cost_multiplier_grid = [3.0, 4.0, 5.0]` + `edge_center_window = 500` để chữa lỗ chiều Long (`-370.83`), và thay `exclude_patterns` thủ công bằng cổng vệ sinh tự động (đã kiểm chứng thành công ở **[L-08]**).
+
+- **[L-08] Cổng vệ sinh feature tự động + phạt turnover/symmetry + Execution AutoML (`daily_lcb`, `auto_scale_grid`, `meta_label_gate`, đồng bộ phí 5 bps per-side) lập kỷ lục toàn diện không cần `exclude_patterns` (`dec17_04 → dec23_01`):**
+  - *Thay đổi:* Bỏ sạch `exclude_patterns = []`, bật vệ sinh tự động (`max_unconditional_drift = 1.2`, `max_adjacent_equal_ratio = 0.85`, `dual_direction_max_temporal_eta2 = 0.12`, `min_ic_sign_consistency = 0.75`), thêm `turnover_penalty = 0.20`, `symmetry_penalty = 0.25`, và nâng cấp Execution (`selection_metric = "daily_lcb"`, `auto_scale_grid = true`, `auto_debias = true`, `meta_label_enabled = true`).
+  - *Kết quả (`catboost`, 6/6 Hard Gates chuẩn `next_open`, 5 bps khứ hồi):* `OOS Rank IC` tăng `0.0957 → 0.1226` (`+28.1%`), `OOS ICIR` tăng `0.6508 → 0.9184` (`+41.1%`), `Downside IC` tăng `0.0653 → 0.0895`, `OOS Accuracy` lập đỉnh mới **`43.49%`** (`OOS ECE = 0.0230`), `Exec/Tier 1 next_open Net Sharpe` tăng **`1.59 → 1.98`** (`Val 1.77 → OOS 1.98`, không sụp), `MDD = 1.52%`, **Tier 2** tăng vọt (`Sharpe 0.79 → 1.44`, `Sortino 1.75 → 3.18`, `Calmar 1.56 → 2.49`, `PF 1.15 → 2.26`, cả Long `+114.6` & Short `+147.6` đều lãi, tỷ lệ phí/lãi giảm `1.50× → 0.30×`).
+  - *Điểm đánh đổi cần theo dõi:* `auto_scale_grid (cost_mult=3.95)` + `meta_label_gate ("entry_gate", th=0.45)` siết độ phủ xuống chỉ `22` lệnh OOS (`active_ratio = 2.28%`, `54.5%` lệnh vào cuối phiên `14:00–14:25`, lợi nhuận `+2.62%` vs B&H `+8.15%`); nhánh Regime vẫn còn `3/39` biến drift (`std_macro`, `std_long`, `amihud`). Đã khắc phục thành công ở **[L-09]**.
+
+- **[L-09] Execution AutoML Hướng B (`min_trades_per_day`, `auto_debias` 3 nhánh kèm `rolling_500`, `auto_scale_grid [q70..q95]` sàn `>=1.25×` RT, `cal_score` ổn định, `meta_label_prune_quantiles`) lập đỉnh lịch sử ở mục tiêu ~1 lệnh/ngày (`dec23_02 → dec23_03`):**
+  - *Thay đổi:* Bổ sung `min_trades_per_day = 0.6` (phạt mượt tỷ lệ dưới sàn mật độ), `edge_center_window = 500` đấu loại tự động trong `auto_debias`, `meta_label_prune_quantiles = [0.0, 0.20, 0.35, 0.50]`, mở rộng `auto_scale_grid` lên `[q70, q85, q90, q95]` với sàn `>= 1.25×` phí khứ hồi, và ổn định hóa `cal_score = 0.5*mean + 0.5*min`.
+  - *Kết quả (`dec23_03`, `catboost`, 6/6 Hard Gates chuẩn `next_open`, 5 bps khứ hồi):* Lập kỷ lục toàn lịch sử **`OOS Rank IC = 0.1439`**, **`OOS ICIR = 1.1527`**, **`Downside IC = 0.0989`**, **`OOS ROC-AUC = 0.7060`**, `Exec/Tier 1 Net Sharpe = 1.69` (vượt `Val = 1.62`, `DSR = 0.9388`), và **đỉnh lịch sử Tier 2 full-pipeline** ở đúng mật độ mục tiêu: **`217` lệnh (`1.11` lệnh/ngày)**, **`+15.32%`** (gấp ~2× B&H `+8.15%`), **`Sharpe = 1.70`**, **`Sortino = 4.81`**, **`Calmar = 4.46`**, `PF = 1.44`, `MDD = 4.54%`, `AvgWin/AvgLoss = 2.33×`, lệnh cuối phiên `>=14h` chỉ còn **`4.1%`** (giảm từ `54.5%`). Trên kiểm chứng chéo bundle `dec23_01` & `dec23_02`, cùng bộ selector đều đạt 6/6 cổng (`T2 Sharpe 2.16` & `1.54`, `+16.14%` & `+12.36%`).
 
 ---
 
@@ -71,6 +80,10 @@
   - *Bằng chứng:* `dec17_03` (`dual_gbdt` + `dual_direction_use_f3 = true` + loại 17 cột lịch/drift) đạt chất lượng mô hình & phân loại tốt nhất lịch sử trên cửa sổ `→ 2026-06-26` (**`0/34` drift**, **`30/34` giữ dấu IC**, **`OOS Accuracy = 42.83%`**, **`OOS LogLoss = 1.3118` #1 lịch sử**, **`OOS ICIR = 0.7645`**, **`IC(r21_oo) = +0.0701`**), nhưng **`risk_adjusted_ev` lại sụp `Val +1.39 → OOS -1.90` (`Gross -1.07`)**! Nguyên nhân đo được theo từng giờ: `time_int` (`19.5%` Reg splits) + `session_scaling` phóng đại `|edge|` đầu phiên sáng (`09:00–10:55`, nơi `IC(r5_oo) = -0.0666`) khiến policy dồn `62.5%` thời gian vào lệnh ở giờ sáng (lỗ `-6.26%` gross) và **bóp nghẹt hoàn toàn giờ `14:00` (`active = 0.8%`)** nơi `IC(r5_oo) = +0.1220`! Trên cùng model `dec17_03`, `continuous_vol_target` (`reb=0.5`) đạt **`OOS Gross Sharpe = +1.50 → +2.18`** (`Net +0.30`).
   - *Hành động tránh lặp:* Bỏ `risk_adjusted_ev` (hoặc không dùng `z_enter/z_exit` quá sát làm `avg_hold ~ 12` nến khi alpha tập trung ở `h = 21`); tránh **double-penalization cuối phiên** (`time_int` trong model + `session_scaling` trong Execution); loại `prev_day_close_vs_ema20_pct` (`18.9%` Dir splits, `OOS IC = -0.0150`) khỏi đầu Direction.
 
+- **[D-11] `auto_scale_grid` dừng ở `q85` + phạt vách đứng `-2.0` của `min_trades_per_day` gây vỡ `friction_drag` khi model nén `|edge|` (`dec23_02`):**
+  - *Bằng chứng:* Cùng config `[features]`/`[models]` như `dec23_01`, CatBoost CUDA không tất định chọn L2 cao (`l2=16.49, lr=0.031`), vẫn lập đỉnh lịch sử **`OOS Rank IC = 0.1343`**, **`OOS ECE = 0.0227`**, **`ROC-AUC = 0.7010`** (5/6 gates PASS), nhưng nén `|edge_bps|` xuống `q85 = 7.49 bps` (`= 3.0×` chi phí một chiều). Do `auto_scale_grid` chỉ lấy tối đa `q85` (`cost_mult <= 3.0`) và `min_trades_per_day = 0.6` phạt cứng `-2.0` với ứng viên hơi thấp dưới `117` lệnh, `PolicySelector` buộc chọn `cost_mult=3.0, ml=0.0` (`210` lệnh OOS, `cost_drag = 9.11%`, `Gross 1.65 → Net 0.50`, FAIL gate `net_sharpe`).
+  - *Bài học AutoML:* `auto_scale_grid` phải phủ tới `q90`/`q95` (không dừng ở `q85`), phạt thiếu lệnh phải mượt theo tỷ lệ thay vì vách đứng `-2.0`, và `meta_label_mode = "scale"` không phù hợp broker lot nguyên (`tempusonebt` làm tròn trọng số nhỏ về `0` hợp đồng).
+
 ---
 
 ## 3. Giả Thuyết Đang Mở (Open Hypotheses Backlog)
@@ -93,9 +106,9 @@ Xếp theo thứ tự ưu tiên (mỗi lần chạy chỉ thay đổi **1 nhóm 
 
 ## 4. Nhắc Nhở Kiểm Soát Đa Kiểm Định (OOS Snooping Guard)
 
-- Tổng số runs đã ghi nhận trong `insights/registry.jsonl`: **`30`** (`dec17_04` vừa bổ sung), phân bổ theo cửa sổ OOS:
+- Tổng số runs đã ghi nhận trong `insights/registry.jsonl`: **`33`** (`dec23_03` vừa bổ sung), phân bổ theo cửa sổ OOS:
   - `2025-12-19 -> 2026-10-15`: **`12` runs** (`nov29_02` → `dec15_02`, `dec17_01`) — đã tiệm cận ngưỡng cảnh báo `15–20` runs!
-  - `2025-09-15 -> 2026-06-26`: **`7` runs** (`dec14_01`, `dec15_01`, `dec16_01`, `dec16_02`, `dec17_02`, `dec17_03`, `dec17_04`).
+  - `2025-09-15 -> 2026-06-26`: **`10` runs** (`dec14_01`, `dec15_01`, `dec16_01`, `dec16_02`, `dec17_02`, `dec17_03`, `dec17_04`, `dec23_01`, `dec23_02`, `dec23_03`).
   - `2025-12-18 -> 2026-10-15`: **`4` runs** (`nov24_05` → `nov27_02`).
   - `2026-02-06/09 -> 2026-10-15`: **`4` runs** (`nov24_01`, `nov27_03`, `nov27_04`, `nov29_01`).
   - `2025-08-14 -> 2026-10-15`: **`3` runs** (`nov24_02` → `nov24_04`).
