@@ -17,12 +17,15 @@ from quantautoml.execution.exporter import build_engine_from_artifact, export_or
 from quantautoml.execution.selector import (
     PolicyCandidateResult,
     PolicySelector,
+    _effective_min_trades,
     _is_eligible_baseline,
     _select_top_per_policy,
     _sharpe_uncertainty_stats,
+    _trade_floor_penalty,
     _val_selection_score,
     evaluate_weights_summary,
 )
+from quantautoml.execution.stages.meta_label import MetaLabelGateStage
 
 
 def _synthetic_segment(n: int, seed: int, start_offset: int) -> tuple[ExecutionContext, np.ndarray, np.ndarray]:
@@ -368,7 +371,7 @@ def test_auto_scale_grid_and_auto_debias_selector_contract() -> None:
     assert 0.0 in biases and len(biases) >= 2
     assert res.artifact.edge_bias_bps == pytest.approx(res.selected_candidate.edge_bias_bps)
 
-    # _select_top_per_policy preserves both raw and debiased branches separately
+    # _select_top_per_policy preserves raw, static, and rolling debias branches separately
     raw_c = [
         _make_candidate("cost_aware_deadzone", 2.5, 2.5, 1.0),
         _make_candidate("cost_aware_deadzone", 2.4, 2.4, 1.0),
@@ -376,5 +379,55 @@ def test_auto_scale_grid_and_auto_debias_selector_contract() -> None:
     deb_c = _make_candidate("cost_aware_deadzone", 2.0, 2.0, 2.5).model_copy(
         update={"edge_bias_bps": -2.0}
     )
-    pool = _select_top_per_policy([*raw_c, deb_c], per_policy=2)
+    roll_c = _make_candidate("cost_aware_deadzone", 1.9, 1.9, 2.6).model_copy(
+        update={"edge_center_window": 500}
+    )
+    pool = _select_top_per_policy([*raw_c, deb_c, roll_c], per_policy=2)
     assert any(abs(c.edge_bias_bps) > 1e-9 for c in pool)
+    assert any(c.edge_center_window == 500 for c in pool)
+
+
+def test_min_trades_per_day_and_quantile_meta_label_and_rolling_debias_contracts() -> None:
+    cfg = ExecutionConfig(min_trades_per_segment=20, min_trades_per_day=0.6)
+    m_long = _make_metrics(1.5, n_trades=80).model_copy(update={"n_days": 200})
+    m_short = _make_metrics(1.5, n_trades=25).model_copy(update={"n_days": 10})
+    assert _effective_min_trades(m_long, cfg) == 120
+    assert _effective_min_trades(m_short, cfg) == 20
+    # Hard -2.0 below min_trades_per_segment; smooth proportional penalty below min_trades_per_day floor
+    m_below_hard = _make_metrics(1.5, n_trades=10).model_copy(update={"n_days": 200})
+    m_near_target = _make_metrics(1.5, n_trades=90).model_copy(update={"n_days": 200})
+    assert _trade_floor_penalty(m_below_hard, cfg) == pytest.approx(2.0)
+    assert _trade_floor_penalty(m_near_target, cfg) == pytest.approx(2.0 * (120 - 90) / 120)
+    assert _trade_floor_penalty(m_short, cfg) == pytest.approx(0.0)
+
+    # MetaLabelGateStage.resolve_prune_thresholds maps Cal quantiles to monotonic thresholds
+    stage = MetaLabelGateStage()
+    stage.train_p_wins_ = np.array([0.30, 0.35, 0.40, 0.45, 0.50], dtype=np.float64)
+    thrs = stage.resolve_prune_thresholds([0.0, 0.25, 0.50, 0.75])
+    assert thrs[0] == 0.0
+    assert thrs[1:] == sorted(thrs[1:])
+    assert thrs[2] == pytest.approx(0.40)
+
+    # Selector explores rolling branch alongside raw & static when auto_debias + edge_center_window >= 2
+    cal_ctx, cal_y, cal_idx = _synthetic_segment(120, seed=61, start_offset=0)
+    val_ctx, _, val_idx = _synthetic_segment(120, seed=62, start_offset=200)
+    sel_cfg = ExecutionConfig(
+        candidates=["cost_aware_deadzone"],
+        edge_horizon=5,
+        auto_scale_grid=True,
+        auto_debias=True,
+        edge_center_window=30,
+        meta_label_enabled=True,
+        meta_label_prune_quantiles=[0.0, 0.35],
+        vol_lookback=10,
+        min_trades_per_segment=1,
+    )
+    res = PolicySelector(sel_cfg).select(
+        fit_y=cal_y,
+        fit_close=cal_ctx.close_px,
+        cal_contexts=[("cal_a", cal_ctx, cal_idx)],
+        val_context=("val", val_ctx, val_idx),
+    )
+    windows = {c.edge_center_window for c in res.candidates}
+    assert 0 in windows and 30 in windows
+    assert res.artifact.edge_center_window == res.selected_candidate.edge_center_window
