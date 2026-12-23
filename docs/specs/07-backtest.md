@@ -209,7 +209,7 @@ Hiện thực hóa `RULE-3` (đồng bộ 1-1 với phí một chiều `realworl
   - Bắt buộc `oos_start - train_end == horizon_h` (Purging chính xác $h$ nến).
 - `WalkForwardOOSRunner.run()`:
   - Kiểm tra timestamp toàn dataset tăng nghiêm ngặt (`np.diff(ts) > 0`) và `ts[train_end - 1] < ts[oos_start]` trên từng cửa sổ; vi phạm ném `DataLeakageError`.
-  - Cắt `prefix_ds` (`[:train_end]`) và `oos_seg` (`[oos_start:oos_end]`), gọi callback `window_evaluator(spec, prefix_ds, oos_seg)`, và tổng hợp thành `WalkForwardOOSReport` (`acceptance_rate`, `mean_rank_ic`, `std_rank_ic`, `mean_icir`, `mean_net_sharpe`, `min_net_sharpe`, `worst_mdd`, `positive_sharpe_ratio`).
+  - Cắt `prefix_ds` (`[:train_end]`) và `oos_seg` (`[oos_start:oos_end]`), gọi callback `window_evaluator(spec, prefix_ds, oos_seg)` (trong `run_walkforward_pipeline()`, sử dụng `AdaptiveTimeSeriesSplitter.split_prefix(prefix_ds, oos_seg, horizon_h)` để phân bổ đủ `100%` `prefix_ds` cho `Train/(Cal-A/Cal-B)/Val` mà không lãng phí lát cắt `oos` thừa, bảo đảm khoảng cách `Val → OOS` chính xác bằng `horizon_h` nến), và tổng hợp thành `WalkForwardOOSReport` (`acceptance_rate`, `mean_rank_ic`, `std_rank_ic`, `mean_icir`, `mean_net_sharpe`, `min_net_sharpe`, `worst_mdd`, `positive_sharpe_ratio`).
 
 ---
 

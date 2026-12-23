@@ -16,7 +16,7 @@ Skipped phase directories are not created. Segment ``.npz`` files keep the unfil
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 from quantautoml.artifacts import (
@@ -162,10 +162,9 @@ def run_walkforward_pipeline(
         t_start = str(oos_seg.timestamps[0])
         t_end = str(oos_seg.timestamps[-1])
 
-        prefix_split = AdaptiveTimeSeriesSplitter(
+        win_split = AdaptiveTimeSeriesSplitter(
             static_ratios=cfg.split.static_ratios
-        ).split(prefix_ds, cfg.split.horizon_h)
-        win_split = replace(prefix_split, oos=oos_seg)
+        ).split_prefix(prefix_ds, oos_seg, cfg.split.horizon_h)
 
         data_dir = win_out / "01_data"
         seg_dir = data_dir / "segments"

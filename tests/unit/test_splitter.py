@@ -234,3 +234,32 @@ def test_string_class_names_appear_in_class_counts() -> None:
     )
     counts = SPLITTER.split(ds, horizon_h=5).report.segments[0].class_counts
     assert counts is not None and set(counts) == set(names)
+
+
+@pytest.mark.parametrize(("n_prefix", "expected_mode"), [(12_000, SplitMode.STATIC_5WAY), (2_000, SplitMode.OOF_ASSISTED)])
+def test_split_prefix_uses_full_prefix_with_exact_horizon_gap_to_oos(
+    n_prefix: int, expected_mode: SplitMode
+) -> None:
+    h = 21
+    n_oos = 1_000
+    full = make_dataset(n_prefix + h + n_oos)
+    prefix = dataclasses.replace(
+        full,
+        X=full.X[:n_prefix],
+        y=None if full.y is None else full.y[:n_prefix],
+        labels_aux={k: v[:n_prefix] for k, v in full.labels_aux.items()},
+        timestamps=full.timestamps[:n_prefix],
+    )
+    oos_idx = np.arange(n_prefix + h, n_prefix + h + n_oos, dtype=np.int64)
+    oos_seg = Segment(
+        X=full.X[oos_idx],
+        y=None if full.y is None else full.y[oos_idx],
+        labels_aux={k: v[oos_idx] for k, v in full.labels_aux.items()},
+        timestamps=full.timestamps[oos_idx],
+        index=oos_idx,
+    )
+    res = SPLITTER.split_prefix(prefix, oos_seg, horizon_h=h)
+    assert res.mode is expected_mode
+    assert int(res.val.index[-1]) == n_prefix - 1
+    assert int(res.oos.index[0] - res.val.index[-1] - 1) == h
+    verify_split(res, h)

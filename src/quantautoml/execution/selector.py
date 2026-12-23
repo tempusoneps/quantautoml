@@ -150,6 +150,16 @@ def _selection_drag(summary: ExecutionMetricsSummary, cfg: ExecutionConfig) -> f
     return summary.gross_sharpe - summary.net_sharpe
 
 
+def _drag_penalty(drag: float, max_drag: float | None) -> float:
+    """Progressive friction-drag penalty: linear up to 1.5x ``max_drag``, steep (3x slope) beyond
+    so severe high-turnover churn (e.g., drag > 1.5x budget) cannot win over cleaner policies."""
+    if max_drag is None or drag <= max_drag:
+        return 0.0
+    excess = drag - max_drag
+    severe_excess = max(0.0, drag - 1.5 * max_drag)
+    return excess + 2.0 * severe_excess
+
+
 def _val_selection_score(cand: PolicyCandidateResult, cfg: ExecutionConfig) -> float:
     """Stability-aware selection score across Cal segments and Val.
 
@@ -169,11 +179,7 @@ def _val_selection_score(cand: PolicyCandidateResult, cfg: ExecutionConfig) -> f
         and cand.val_metrics.side_balance_ratio < cfg.min_side_trade_ratio
         else 0.0
     )
-    drag_pen = (
-        max(0.0, _selection_drag(cand.val_metrics, cfg) - cfg.max_sharpe_drag)
-        if cfg.max_sharpe_drag is not None
-        else 0.0
-    )
+    drag_pen = _drag_penalty(_selection_drag(cand.val_metrics, cfg), cfg.max_sharpe_drag)
     return 0.5 * val_score + 0.5 * worst_score - mdd_pen - trade_pen - side_pen - drag_pen
 
 
@@ -452,7 +458,7 @@ class PolicySelector:
                     worst_cal_sharpe = float(np.min(cal_sharpes))
                     cal_base = 0.5 * mean_cal_sharpe + 0.5 * worst_cal_sharpe
                     worst_cal_mdd = float(np.max(cal_mdds))
-                    mean_cal_drag = float(np.mean(cal_drags))
+                    worst_cal_drag = float(np.max(cal_drags))
                     mdd_pen = self.cfg.mdd_penalty_weight * max(
                         0.0, worst_cal_mdd - self.cfg.max_mdd_penalty_threshold
                     )
@@ -463,11 +469,7 @@ class PolicySelector:
                         and min_cal_side_ratio < self.cfg.min_side_trade_ratio
                         else 0.0
                     )
-                    cal_drag_pen = (
-                        max(0.0, mean_cal_drag - self.cfg.max_sharpe_drag)
-                        if self.cfg.max_sharpe_drag is not None
-                        else 0.0
-                    )
+                    cal_drag_pen = _drag_penalty(worst_cal_drag, self.cfg.max_sharpe_drag)
                     cand_complexity = policy.complexity + (0.25 if meta_thr > 0.0 else 0.0)
                     cal_score = (
                         cal_base

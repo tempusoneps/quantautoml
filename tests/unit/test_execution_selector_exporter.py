@@ -17,6 +17,7 @@ from quantautoml.execution.exporter import build_engine_from_artifact, export_or
 from quantautoml.execution.selector import (
     PolicyCandidateResult,
     PolicySelector,
+    _drag_penalty,
     _effective_min_trades,
     _is_eligible_baseline,
     _select_top_per_policy,
@@ -251,7 +252,10 @@ def test_val_selection_score_penalizes_side_imbalance_and_sharpe_drag() -> None:
     s_one = _val_selection_score(wrap(one_sided_m), cfg)
     s_drag = _val_selection_score(wrap(high_drag_m), cfg)
     assert s_bal - s_one == pytest.approx(1.5)
-    assert s_bal - s_drag == pytest.approx(0.5)
+    # drag = 1.3 vs max_sharpe_drag = 0.8 (1.5x = 1.2): excess 0.5 + 2.0 * severe_excess 0.1 = 0.7
+    assert s_bal - s_drag == pytest.approx(0.7)
+    assert _drag_penalty(1.0, 0.8) == pytest.approx(0.2)
+    assert _drag_penalty(2.0, 0.8) == pytest.approx(1.2 + 2.0 * 0.8)
 
 
 def test_selector_deadzone_exit_grids_and_edge_centering_standalone_parity(tmp_path: Path) -> None:
