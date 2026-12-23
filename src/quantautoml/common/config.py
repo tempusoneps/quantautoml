@@ -383,6 +383,7 @@ class ExecutionConfig(_Strict):
     vol_lookback: int = Field(default=42, ge=5)
     min_confidence: float = Field(default=0.0, ge=0.0, lt=1.0)
     min_trades_per_segment: int = Field(default=20, ge=1)
+    min_trades_per_day: float | None = Field(default=None, gt=0.0)
     min_side_trade_ratio: float = Field(default=0.0, ge=0.0, le=0.5)
     max_sharpe_drag: float | None = Field(default=None, gt=0.0)
     edge_center_window: int = Field(default=0, ge=0)
@@ -401,6 +402,7 @@ class ExecutionConfig(_Strict):
     meta_label_target: Literal["bar_horizon", "trade_event"] = "trade_event"
     meta_label_l2_alpha: float = Field(default=1.0, gt=0.0)
     meta_label_threshold_grid: list[float] = Field(default_factory=lambda: [0.0, 0.45, 0.50, 0.55])
+    meta_label_prune_quantiles: list[float] | None = Field(default=None)
     meta_label_scale_full_prob: float = Field(default=0.65, gt=0.0, le=1.0)
     meta_label_min_edge_cost_mult: float = Field(default=1.0, ge=0.0)
 
@@ -471,6 +473,15 @@ class ExecutionConfig(_Strict):
     def _validate_meta_label_threshold_grid(cls, v: list[float]) -> list[float]:
         if not v or any(not math.isfinite(x) or x < 0.0 or x >= 1.0 for x in v):
             raise ValueError("meta_label_threshold_grid values must be finite and in [0, 1)")
+        return v
+
+    @field_validator("meta_label_prune_quantiles")
+    @classmethod
+    def _validate_meta_label_prune_quantiles(cls, v: list[float] | None) -> list[float] | None:
+        if v is None:
+            return None
+        if not v or any(not math.isfinite(x) or x < 0.0 or x >= 1.0 for x in v):
+            raise ValueError("meta_label_prune_quantiles values must be finite and in [0, 1)")
         return v
 
 

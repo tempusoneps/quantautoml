@@ -279,6 +279,31 @@ class MetaLabelGateStage(BaseExecutionStage):
         self.bias: float = float(bias)
         self.n_train_samples: int = 0
         self.train_pos_rate: float = 0.0
+        self.train_p_wins_: NDArray[np.float64] = np.empty(0, dtype=np.float64)
+
+    def resolve_prune_thresholds(self, quantiles: Sequence[float]) -> list[float]:
+        """Map Cal prune quantiles in ``[0, 1)`` to concrete ``p_win`` thresholds (zero leakage)."""
+        out: list[float] = []
+        seen: set[float] = set()
+        finite_p = (
+            self.train_p_wins_[np.isfinite(self.train_p_wins_)]
+            if self.train_p_wins_.size > 0
+            else np.empty(0, dtype=np.float64)
+        )
+        for raw_q in quantiles:
+            q = float(raw_q)
+            if q <= 0.0:
+                thr = 0.0
+            elif finite_p.size == 0:
+                continue
+            else:
+                thr = round(float(np.clip(np.quantile(finite_p, q), 1e-6, 1.0 - 1e-6)), 6)
+            if thr not in seen:
+                seen.add(thr)
+                out.append(thr)
+        if 0.0 in out and out[0] != 0.0:
+            out = [0.0] + [t for t in out if t != 0.0]
+        return out or [0.0]
 
     def clone_with_threshold(
         self,
@@ -304,6 +329,7 @@ class MetaLabelGateStage(BaseExecutionStage):
         )
         cloned.n_train_samples = self.n_train_samples
         cloned.train_pos_rate = self.train_pos_rate
+        cloned.train_p_wins_ = self.train_p_wins_.copy()
         return cloned
 
     def fit_from_segments(
@@ -361,6 +387,7 @@ class MetaLabelGateStage(BaseExecutionStage):
             self.bias = 0.0
             self.n_train_samples = 0
             self.train_pos_rate = 0.0
+            self.train_p_wins_ = np.empty(0, dtype=np.float64)
             return self
 
         X_mat = np.vstack(X_rows)
@@ -377,6 +404,7 @@ class MetaLabelGateStage(BaseExecutionStage):
         self.bias = float(b)
         self.n_train_samples = int(len(y_vec))
         self.train_pos_rate = float(np.mean(y_vec))
+        self.train_p_wins_ = _sigmoid_array(Z @ w + b).astype(np.float64)
         return self
 
     def fit_from_trade_events(
@@ -447,6 +475,7 @@ class MetaLabelGateStage(BaseExecutionStage):
         self.bias = float(b)
         self.n_train_samples = int(len(y_vec))
         self.train_pos_rate = float(np.mean(y_vec))
+        self.train_p_wins_ = _sigmoid_array(Z @ w + b).astype(np.float64)
         return self
 
     def fit(

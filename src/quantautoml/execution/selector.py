@@ -49,6 +49,7 @@ class PolicyCandidateResult(BaseModel):
     policy_params: dict[str, float | int | str | bool | None]
     rebalance_delta: float
     edge_bias_bps: float = 0.0
+    edge_center_window: int = 0
     meta_label_threshold: float = 0.0
     cal_score: float
     cal_net_sharpe: float
@@ -69,15 +70,23 @@ class PolicySelectionResult:
     hurdle_applied: bool
 
 
+def _debias_kind(cand: PolicyCandidateResult) -> str:
+    if cand.edge_center_window >= 2:
+        return "rolling"
+    if abs(cand.edge_bias_bps) > 1e-9:
+        return "static"
+    return "raw"
+
+
 def _select_top_per_policy(
     by_cal: Sequence[PolicyCandidateResult], per_policy: int = 2
 ) -> list[PolicyCandidateResult]:
     """Keep up to ``per_policy`` Cal-ranked candidates per (policy family, meta-gate, debias)
-    so neither grid-heavy families nor raw vs debiased branches crowd each other out before Val."""
-    counts: dict[tuple[str, bool, bool], int] = {}
+    so neither grid-heavy families nor raw/static/rolling debias branches crowd each other out."""
+    counts: dict[tuple[str, bool, str], int] = {}
     pool: list[PolicyCandidateResult] = []
     for cand in by_cal:
-        key = (cand.policy_name, cand.meta_label_threshold > 0.0, abs(cand.edge_bias_bps) > 1e-9)
+        key = (cand.policy_name, cand.meta_label_threshold > 0.0, _debias_kind(cand))
         seen = counts.get(key, 0)
         if seen < per_policy:
             pool.append(cand)
@@ -85,9 +94,29 @@ def _select_top_per_policy(
     return pool
 
 
+def _effective_min_trades(summary: ExecutionMetricsSummary, cfg: ExecutionConfig) -> int:
+    """Resolve minimum trade floor for a segment, scaling by ``min_trades_per_day`` when set."""
+    floor = cfg.min_trades_per_segment
+    if cfg.min_trades_per_day is not None and summary.n_days >= _MIN_DAILY_OBS:
+        floor = max(floor, int(round(cfg.min_trades_per_day * summary.n_days)))
+    return floor
+
+
+def _trade_floor_penalty(summary: ExecutionMetricsSummary, cfg: ExecutionConfig) -> float:
+    """Hard -2.0 penalty below ``min_trades_per_segment``; smooth proportional penalty below
+    the ``min_trades_per_day`` density target so low-drag candidates near the target are not cliff-dropped."""
+    n_trades = summary.n_trades
+    if n_trades < cfg.min_trades_per_segment:
+        return 2.0
+    floor = _effective_min_trades(summary, cfg)
+    if floor <= 0 or n_trades >= floor:
+        return 0.0
+    return 2.0 * (float(floor) - float(n_trades)) / float(floor)
+
+
 def _is_eligible_baseline(cand: PolicyCandidateResult, cfg: ExecutionConfig) -> bool:
     """Return True only if a candidate satisfies Val trade-count and side-balance floors."""
-    if cand.val_n_trades < cfg.min_trades_per_segment:
+    if cand.val_n_trades < _effective_min_trades(cand.val_metrics, cfg):
         return False
     if (
         cfg.min_side_trade_ratio > 0.0
@@ -133,7 +162,7 @@ def _val_selection_score(cand: PolicyCandidateResult, cfg: ExecutionConfig) -> f
     seg_scores = [_selection_sharpe(m, cfg) for m in cand.cal_metrics.values()] + [val_score]
     worst_score = min(seg_scores)
     mdd_pen = cfg.mdd_penalty_weight * max(0.0, cand.val_mdd - cfg.max_mdd_penalty_threshold)
-    trade_pen = 2.0 if cand.val_n_trades < cfg.min_trades_per_segment else 0.0
+    trade_pen = _trade_floor_penalty(cand.val_metrics, cfg)
     side_pen = (
         1.5
         if cfg.min_side_trade_ratio > 0.0
@@ -261,50 +290,71 @@ class PolicySelector:
         cal_mean_bias = float(np.mean(finite_raw_edges)) if finite_raw_edges.size > 0 else 0.0
 
         if self.cfg.auto_debias:
-            bias_options = [0.0] if abs(cal_mean_bias) < 1e-6 else [0.0, cal_mean_bias]
+            debias_options: list[tuple[float, int]] = [(0.0, 0)]
+            if abs(cal_mean_bias) >= 1e-6:
+                debias_options.append((cal_mean_bias, 0))
+            if self.cfg.edge_center_window >= 2:
+                debias_options.append((0.0, self.cfg.edge_center_window))
         elif self.cfg.edge_cal_center:
-            bias_options = [cal_mean_bias]
+            debias_options = [(cal_mean_bias, self.cfg.edge_center_window)]
         else:
-            bias_options = [0.0]
+            debias_options = [(0.0, self.cfg.edge_center_window)]
 
         periods = _periods_per_year(val_ctx.timestamps)
+        use_prune_quantiles = (
+            self.cfg.meta_label_enabled and self.cfg.meta_label_prune_quantiles is not None
+        )
         raw_meta_thresholds = (
             list(dict.fromkeys(float(t) for t in self.cfg.meta_label_threshold_grid))
-            if self.cfg.meta_label_enabled
+            if self.cfg.meta_label_enabled and not use_prune_quantiles
             else [0.0]
         )
         # Ensure primary policy (0.0) runs first so event-based meta-labeling reuses its Cal plans
         if 0.0 in raw_meta_thresholds:
-            meta_thresholds = [0.0] + [t for t in raw_meta_thresholds if t > 0.0]
+            static_meta_thresholds = [0.0] + [t for t in raw_meta_thresholds if t > 0.0]
         else:
-            meta_thresholds = raw_meta_thresholds
+            static_meta_thresholds = raw_meta_thresholds
+        has_meta_candidates = self.cfg.meta_label_enabled and (
+            any(float(q) > 0.0 for q in (self.cfg.meta_label_prune_quantiles or ()))
+            if use_prune_quantiles
+            else any(t > 0.0 for t in static_meta_thresholds)
+        )
 
         results: list[PolicyCandidateResult] = []
         engines_by_id: dict[int, ComposedOrderEngine] = {}
 
-        for edge_bias_bps in bias_options:
-            cal_abs_edges = (
-                np.abs(finite_raw_edges - edge_bias_bps)
-                if finite_raw_edges.size > 0
-                else np.empty(0, dtype=np.float64)
+        for edge_bias_bps, center_window in debias_options:
+            cal_upstream = (
+                self._collect_cal_upstream(
+                    edge_est=edge_est,
+                    edge_bias_bps=edge_bias_bps,
+                    edge_center_window=center_window,
+                    periods=periods,
+                    cal_contexts=cal_contexts,
+                )
+                if (self.cfg.meta_label_enabled or (self.cfg.auto_scale_grid and center_window >= 2))
+                else None
             )
+            if self.cfg.auto_scale_grid:
+                if center_window >= 2 and cal_upstream is not None:
+                    centered_all = np.concatenate([edges for _, edges, _, _, _ in cal_upstream])
+                    cal_abs_edges: NDArray[np.float64] | None = np.abs(
+                        centered_all[np.isfinite(centered_all)]
+                    )
+                elif finite_raw_edges.size > 0:
+                    cal_abs_edges = np.abs(finite_raw_edges - edge_bias_bps)
+                else:
+                    cal_abs_edges = np.empty(0, dtype=np.float64)
+            else:
+                cal_abs_edges = None
+
             candidate_specs = self._build_candidates(
-                cal_abs_edges=cal_abs_edges if self.cfg.auto_scale_grid else None,
+                cal_abs_edges=cal_abs_edges,
                 cost_bps=float(val_ctx.cost_bps),
             )
             if not candidate_specs:
                 raise ExecutionError("No execution policy candidates generated from config")
 
-            cal_upstream = (
-                self._collect_cal_upstream(
-                    edge_est=edge_est,
-                    edge_bias_bps=edge_bias_bps,
-                    periods=periods,
-                    cal_contexts=cal_contexts,
-                )
-                if self.cfg.meta_label_enabled
-                else None
-            )
             bar_meta_stage = (
                 self._make_meta_stage(periods=periods).fit_from_segments(cal_upstream)
                 if (
@@ -322,7 +372,7 @@ class PolicySelector:
                     self.cfg.meta_label_enabled
                     and self.cfg.meta_label_target == "trade_event"
                     and cal_upstream is not None
-                    and any(t > 0.0 for t in meta_thresholds)
+                    and has_meta_candidates
                 ):
                     primary_engine = self._compose(
                         edge_est,
@@ -330,6 +380,7 @@ class PolicySelector:
                         delta,
                         periods,
                         edge_bias_bps=edge_bias_bps,
+                        edge_center_window=center_window,
                         meta_label_stage=None,
                     )
                     primary_cal_weights = [
@@ -346,12 +397,19 @@ class PolicySelector:
                         event_inputs
                     )
 
-                for meta_thr in meta_thresholds:
-                    active_base_meta = (
-                        event_meta_stage
-                        if self.cfg.meta_label_target == "trade_event"
-                        else bar_meta_stage
+                active_base_meta = (
+                    event_meta_stage
+                    if self.cfg.meta_label_target == "trade_event"
+                    else bar_meta_stage
+                )
+                if use_prune_quantiles and active_base_meta is not None:
+                    meta_thresholds = active_base_meta.resolve_prune_thresholds(
+                        self.cfg.meta_label_prune_quantiles or (0.0,)
                     )
+                else:
+                    meta_thresholds = static_meta_thresholds
+
+                for meta_thr in meta_thresholds:
                     meta_stage = (
                         active_base_meta.clone_with_threshold(meta_thr)
                         if active_base_meta is not None and meta_thr > 0.0
@@ -363,13 +421,14 @@ class PolicySelector:
                         delta,
                         periods,
                         edge_bias_bps=edge_bias_bps,
+                        edge_center_window=center_window,
                         meta_label_stage=meta_stage,
                     )
                     cal_metrics: dict[str, ExecutionMetricsSummary] = {}
                     cal_sharpes: list[float] = []
                     cal_mdds: list[float] = []
                     cal_drags: list[float] = []
-                    min_cal_trades = 10**9
+                    cal_trade_pen = 0.0
                     min_cal_side_ratio = 1.0
                     for seg_i, (seg_name, seg_ctx, _) in enumerate(cal_contexts):
                         if meta_thr == 0.0 and primary_cal_weights is not None:
@@ -386,16 +445,18 @@ class PolicySelector:
                         cal_sharpes.append(_selection_sharpe(summary, self.cfg))
                         cal_mdds.append(summary.max_drawdown)
                         cal_drags.append(_selection_drag(summary, self.cfg))
-                        min_cal_trades = min(min_cal_trades, summary.n_trades)
+                        cal_trade_pen = max(cal_trade_pen, _trade_floor_penalty(summary, self.cfg))
                         min_cal_side_ratio = min(min_cal_side_ratio, summary.side_balance_ratio)
 
                     mean_cal_sharpe = float(np.mean(cal_sharpes))
+                    worst_cal_sharpe = float(np.min(cal_sharpes))
+                    cal_base = 0.5 * mean_cal_sharpe + 0.5 * worst_cal_sharpe
                     worst_cal_mdd = float(np.max(cal_mdds))
                     mean_cal_drag = float(np.mean(cal_drags))
                     mdd_pen = self.cfg.mdd_penalty_weight * max(
                         0.0, worst_cal_mdd - self.cfg.max_mdd_penalty_threshold
                     )
-                    trade_pen = 2.0 if min_cal_trades < self.cfg.min_trades_per_segment else 0.0
+                    trade_pen = cal_trade_pen
                     cal_side_pen = (
                         1.5
                         if self.cfg.min_side_trade_ratio > 0.0
@@ -409,7 +470,7 @@ class PolicySelector:
                     )
                     cand_complexity = policy.complexity + (0.25 if meta_thr > 0.0 else 0.0)
                     cal_score = (
-                        mean_cal_sharpe
+                        cal_base
                         - mdd_pen
                         - trade_pen
                         - cal_side_pen
@@ -429,6 +490,7 @@ class PolicySelector:
                         policy_params=policy.params_dict(),
                         rebalance_delta=delta,
                         edge_bias_bps=edge_bias_bps,
+                        edge_center_window=center_window,
                         meta_label_threshold=meta_thr,
                         cal_score=cal_score,
                         cal_net_sharpe=mean_cal_sharpe,
@@ -444,7 +506,7 @@ class PolicySelector:
 
         # Rank top candidates per policy family on Cal, then pick best stability-adjusted on Cal+Val
         by_cal = sorted(results, key=lambda r: r.cal_score, reverse=True)
-        top_k = _select_top_per_policy(by_cal, per_policy=2)
+        top_k = _select_top_per_policy(by_cal, per_policy=3)
         best_val = max(top_k, key=lambda r: _val_selection_score(r, self.cfg))
 
         # Earn Its Place: simplest eligible baseline (lowest complexity) vs best_val
@@ -486,7 +548,7 @@ class PolicySelector:
             session_flat_time=self.session_flat_time,
             session_bar_minutes=self.cfg.session_bar_minutes,
             session_scaling=self.cfg.session_scaling,
-            edge_center_window=self.cfg.edge_center_window,
+            edge_center_window=chosen.edge_center_window,
             edge_bias_bps=chosen.edge_bias_bps,
             pipeline_preset=self.cfg.pipeline_preset,
             stages=[s.model_dump() for s in chosen_engine.pipeline.stage_specs()],
@@ -513,11 +575,16 @@ class PolicySelector:
         if use_auto:
             c_unit = max(float(cost_bps), 0.5)
             c_rt = 2.0 * c_unit
-            q50, q70, q85, q90 = np.quantile(cal_abs_edges, [0.50, 0.70, 0.85, 0.90])
+            q70, q85, q90, q95 = np.quantile(cal_abs_edges, [0.70, 0.85, 0.90, 0.95])
             deadzone_mults = sorted(
                 {
-                    round(max(2.0, float(q) / c_unit), 2)
-                    for q in (max(c_rt, float(q50)), max(1.25 * c_rt, float(q70)), max(1.5 * c_rt, float(q85)))
+                    round(max(2.5, float(q) / c_unit), 2)
+                    for q in (
+                        max(1.25 * c_rt, float(q70)),
+                        max(1.5 * c_rt, float(q85)),
+                        max(1.75 * c_rt, float(q90)),
+                        max(2.0 * c_rt, float(q95)),
+                    )
                 }
             )
             exit_mults = sorted({*(float(x) for x in cfg.exit_multiplier_grid), -0.5, 0.0})
@@ -594,6 +661,7 @@ class PolicySelector:
         *,
         edge_est: ExpectedReturnEdge,
         edge_bias_bps: float,
+        edge_center_window: int,
         periods: float,
         cal_contexts: Sequence[tuple[str, ExecutionContext, NDArray[np.int64]]],
     ) -> list[
@@ -616,7 +684,7 @@ class PolicySelector:
             stds = np.empty(n, dtype=np.float64)
             confs = entropy_confidence(seg_ctx.proba).astype(np.float64)
             vols = np.zeros(n, dtype=np.float64)
-            if self.cfg.edge_center_window < 2 and not use_vol:
+            if edge_center_window < 2 and not use_vol:
                 edges[:] = edge_est.transform(seg_ctx.proba) - edge_bias_bps
                 stds[:] = edge_est.transform_std(seg_ctx.proba)
             else:
@@ -626,9 +694,9 @@ class PolicySelector:
                     EdgeCenterStage(
                         edge_bias_bps=edge_bias_bps,
                         cal_center=False,
-                        window=self.cfg.edge_center_window,
+                        window=edge_center_window,
                     )
-                    if (self.cfg.edge_center_window >= 2 or edge_bias_bps != 0.0)
+                    if (edge_center_window >= 2 or edge_bias_bps != 0.0)
                     else None
                 )
                 vol_ov = (
@@ -675,6 +743,7 @@ class PolicySelector:
         periods: float,
         *,
         edge_bias_bps: float = 0.0,
+        edge_center_window: int | None = None,
         meta_label_stage: MetaLabelGateStage | None = None,
     ) -> ComposedOrderEngine:
         overlays: list[BaseRiskOverlay] = []
@@ -696,7 +765,9 @@ class PolicySelector:
             session_flat_time=self.session_flat_time,
             session_bar_minutes=self.cfg.session_bar_minutes,
             session_scaling=self.cfg.session_scaling,
-            edge_center_window=self.cfg.edge_center_window,
+            edge_center_window=(
+                self.cfg.edge_center_window if edge_center_window is None else edge_center_window
+            ),
             edge_bias_bps=edge_bias_bps,
             pipeline_preset=self.cfg.pipeline_preset,
             meta_label_stage=meta_label_stage,

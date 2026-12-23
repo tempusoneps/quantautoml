@@ -55,6 +55,24 @@ def test_execution_config_rejects_nonpositive_grids() -> None:
         ExecutionConfig(cost_multiplier_grid=[0.0, 2.0])
     with pytest.raises(ValidationError):
         ExecutionConfig(rebalance_delta_grid=[-0.1])
+    with pytest.raises(ValidationError):
+        ExecutionConfig(min_trades_per_day=0.0)
+    with pytest.raises(ValidationError):
+        ExecutionConfig(meta_label_prune_quantiles=[])
+    with pytest.raises(ValidationError):
+        ExecutionConfig(meta_label_prune_quantiles=[0.0, 1.0])
+
+
+def test_execution_config_accepts_automl_trade_floor_and_prune_quantiles() -> None:
+    cfg = ExecutionConfig(
+        min_trades_per_day=0.6,
+        meta_label_prune_quantiles=[0.0, 0.2, 0.35, 0.5],
+        auto_debias=True,
+        edge_center_window=500,
+    )
+    assert cfg.min_trades_per_day == pytest.approx(0.6)
+    assert cfg.meta_label_prune_quantiles == [0.0, 0.2, 0.35, 0.5]
+    assert cfg.edge_center_window == 500
 
 
 def test_pipeline_config_accepts_optional_execution_section(tmp_path: Path) -> None:
