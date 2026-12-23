@@ -56,6 +56,7 @@ class AdaptiveTimeSeriesSplitter:
     def __init__(
         self, static_ratios: tuple[int, int, int, int, int] = DEFAULT_STATIC_RATIOS
     ) -> None:
+        self._static_ratios = static_ratios
         self._static_plan = _build_static_plan(static_ratios)
 
     def split(self, dataset: Dataset, horizon_h: int) -> SplitResult:
@@ -97,6 +98,63 @@ class AdaptiveTimeSeriesSplitter:
             cal_b=segments.get("cal_b"),
             oof_folds=oof_folds,
             report=_build_report(dataset, mode, n, horizon_h, segments, oof_folds),
+        )
+        verify_split(result, horizon_h)
+        return result
+
+    def split_prefix(
+        self, prefix_ds: Dataset, oos: Segment, horizon_h: int
+    ) -> SplitResult:
+        """Split 100% of ``prefix_ds`` into Train/(Cal-A/Cal-B)/Val and attach an external
+        blind ``oos`` segment (used by Walk-Forward OOS so zero fresh pre-OOS rows are wasted)."""
+        if horizon_h < 1:
+            raise InvalidDataError(f"horizon_h must be >= 1, got {horizon_h}")
+        n = prefix_ds.timestamps.shape[0]
+        if n < MIN_ROWS:
+            raise InvalidDataError(f"{n} rows < minimum of {MIN_ROWS} required to split")
+
+        mode = SplitMode.STATIC_5WAY if n >= STATIC_MIN_ROWS else SplitMode.OOF_ASSISTED
+        if mode is SplitMode.STATIC_5WAY:
+            names = ("train", "cal_a", "cal_b", "val")
+            weights = self._static_ratios[:4]
+        else:
+            names = ("train", "val")
+            weights = (80, 10)
+        total_w = sum(weights)
+
+        segments: dict[str, Segment] = {}
+        bounds: dict[str, tuple[int, int]] = {}
+        prev_cut = 0
+        cum_w = 0
+        for i, (name, w) in enumerate(zip(names, weights, strict=True)):
+            cum_w += w
+            cut = n if i == len(names) - 1 else (n * cum_w + total_w // 2) // total_w
+            start = prev_cut if i == 0 else prev_cut + horizon_h
+            if cut - start <= 0:
+                raise InvalidDataError(
+                    f"horizon_h={horizon_h} leaves segment {name!r} empty for N={n}"
+                )
+            idx = np.arange(start, cut, dtype=np.int64)
+            segments[name] = _take(prefix_ds, idx)
+            bounds[name] = (start, cut)
+            prev_cut = cut
+
+        segments["oos"] = oos
+        oof_folds = (
+            _oof_folds(bounds["train"][1], horizon_h)
+            if mode is SplitMode.OOF_ASSISTED
+            else None
+        )
+        total_n = n + horizon_h + int(oos.index.size)
+        result = SplitResult(
+            mode=mode,
+            train=segments["train"],
+            val=segments["val"],
+            oos=oos,
+            cal_a=segments.get("cal_a"),
+            cal_b=segments.get("cal_b"),
+            oof_folds=oof_folds,
+            report=_build_report(prefix_ds, mode, total_n, horizon_h, segments, oof_folds),
         )
         verify_split(result, horizon_h)
         return result
