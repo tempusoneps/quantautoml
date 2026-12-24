@@ -9,7 +9,7 @@ Output layout under ``out_dir``::
     04_ensemble/   (01_ensemble_report.json, 02_calibration_report.json)
     05_packaging/  (bundle/)
     06_execution/  (01_policy_tournament.json, 02_policy_artifact.json, 03_oos_order_plan.npz, 04_oos_execution_report.json, order_engine.py)
-    07_backtest/   (01_backtest_report.json, 02_realworld_report.json, backtest_report.html, trades.csv, returns_curve.png)
+    07_backtest/   (01_backtest_report.json, 02_realworld_report.json, 04_monte_carlo_report.json, backtest_report.html, trades.csv, returns_curve.png)
 
 Skipped phase directories are not created. Segment ``.npz`` files keep the unfiltered X.
 """
@@ -26,7 +26,7 @@ from quantautoml.artifacts import (
     save_config_snapshot as _save_config_snapshot,
     save_segment as _save_segment,
 )
-from quantautoml.backtest import OOSMetrics, RealWorldMetrics
+from quantautoml.backtest import MonteCarloReport, OOSMetrics, RealWorldMetrics
 from quantautoml.backtest.walkforward import (
     WalkForwardOOSReport,
     WalkForwardOOSRunner,
@@ -78,6 +78,7 @@ class PipelineResult:
     bundle_manifest: BundleManifest | None = None
     backtest_metrics: OOSMetrics | None = None
     realworld_metrics: RealWorldMetrics | None = None
+    monte_carlo_report: MonteCarloReport | None = None
 
 
 def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> PipelineResult:
@@ -125,6 +126,7 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
         bundle_manifest=packaging.bundle_manifest,
         backtest_metrics=backtest.metrics,
         realworld_metrics=backtest.realworld,
+        monte_carlo_report=backtest.monte_carlo,
     )
 
 

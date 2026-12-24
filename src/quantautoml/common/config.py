@@ -282,6 +282,13 @@ class BacktestConfig(_Strict):
     max_mdd: float = Field(default=0.18, gt=0.0)
     downside_quantile: float = Field(default=0.20, gt=0.0, lt=0.5)
     min_downside_ic: float = 0.0
+    mc_enabled: bool = True
+    mc_n_simulations: int = Field(default=2000, ge=50, le=50000)
+    mc_block_size: int | None = Field(default=None, ge=1)
+    mc_slippage_jitter_cv: float = Field(default=0.5, ge=0.0, le=5.0)
+    mc_drop_trade_prob: float = Field(default=0.05, ge=0.0, lt=0.5)
+    mc_delay_bar_prob: float = Field(default=0.05, ge=0.0, lt=0.5)
+    mc_random_state: int = 42
 
     @field_validator("eod_flat_time")
     @classmethod

@@ -128,6 +128,7 @@ quantautoml/
 │           ├── strategy.py           # Chiến lược khớp lệnh thực tế Open[t+1] tích hợp tempusonebt
 │           ├── realworld_runner.py   # Tier 2 Real-World Backtest Runner (HTML, returns_curve.png, trades.csv)
 │           ├── diagnostics.py        # Chẩn đoán read-only đa segment/regime (close vs next_open)
+│           ├── monte_carlo.py        # Kiểm định Monte Carlo OOS (Block Bootstrap, Execution Perturbation, Permutation Null Test)
 │           └── walkforward.py        # Nghiệm thu đa cửa sổ Walk-Forward OOS có Purging & Embargo
 ├── tests/                            # Bộ kiểm thử tự động (Pytest)
 │   ├── conftest.py                   # Pytest fixtures tạo dữ liệu tài chính giả lập

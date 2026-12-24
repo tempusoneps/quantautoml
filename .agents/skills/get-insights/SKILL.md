@@ -46,7 +46,7 @@ From the repository root:
 
 The script automatically:
 - Assigns a standardized `<mmm><dd>_<NN>` report ID (e.g., `dec15_01`, `dec15_02`) and YearMonth directory `<YYYYMmm>` (e.g., `2026Dec`) from the run's completion date (`00_run_manifest.json` mtime), picking the next free sequence number across `insights/` (recursively) and `insights/registry.jsonl`. Re-running on the same `run_dir` is idempotent (reuses its assigned ID instead of creating duplicates). For `--compare`, the comparison report is saved under the latest run's `<YYYYMmm>` subfolder.
-- Parses Phases `01_data` through `07_backtest` (including Phase `06_execution` `next_open` metrics when present, and gracefully skipping missing optional artifacts).
+- Parses Phases `01_data` through `07_backtest` (including Phase `06_execution` `next_open` metrics and Phase `07_backtest` `04_monte_carlo_report.json` when present, gracefully skipping missing optional artifacts).
 - Auto-upserts a structured record into `insights/registry.jsonl` with `config_hash`, `parent_run_id`, exact `config_diff`, deterministic `failure_modes`, key metrics (Tier 1, Execution `next_open`, Tier 2, OOS classification), and tracks the count of runs sharing the same OOS window (multiple-testing guard).
 - Renders OOS label-prediction metrics (Accuracy, Balanced Accuracy, Macro/Weighted F1, Log Loss, ROC-AUC, OOS ECE, per-class Precision/Recall/F1, and Confusion Matrix) when `classification_metrics` is present in `01_backtest_report.json`.
 - Aggregates `01_tournament_report.json` (which can exceed 100k lines) into a compact best-per-family table.

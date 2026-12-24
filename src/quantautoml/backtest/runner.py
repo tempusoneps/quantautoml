@@ -18,6 +18,7 @@ from numpy.typing import NDArray
 from quantautoml.backtest.buffer import HysteresisBuffer
 from quantautoml.backtest.evaluator import OOSMetrics, evaluate_oos_performance
 from quantautoml.backtest.friction import FrictionCostModel
+from quantautoml.backtest.monte_carlo import MonteCarloReport, run_oos_monte_carlo
 from quantautoml.backtest.realworld_runner import RealWorldBacktestRunner, RealWorldMetrics
 from quantautoml.common.config import BacktestConfig, RealWorldConfig
 from quantautoml.common.exceptions import BacktestError, DataLeakageError
@@ -33,6 +34,7 @@ _GAP_FACTOR = 3.0  # a timestamp step > 3x the median step counts as a session g
 class OOSBacktestRunner:
     def __init__(self, cfg: BacktestConfig) -> None:
         self.cfg = cfg
+        self.last_monte_carlo: MonteCarloReport | None = None
 
     def run(
         self,
@@ -42,6 +44,7 @@ class OOSBacktestRunner:
         feature_names: Sequence[str],
         other_segments: Sequence[Segment],
         out_path: Path | None = None,
+        mc_out_path: Path | None = None,
         latency_repeats: int = 200,
         latency_budget_ms: float = 5.0,
         ohlcv_df: pd.DataFrame | None = None,
@@ -110,6 +113,33 @@ class OOSBacktestRunner:
                 "config": cfg.model_dump(),
             }
             Path(out_path).write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+        self.last_monte_carlo = None
+        if cfg.mc_enabled:
+            pos_al, mkt_al, _, _, ts_al = _align_execution_series(
+                scores=scores,
+                positions=positions,
+                y=oos.y,
+                timestamps=oos.timestamps,
+                close_px=close,
+                open_px=open_px,
+                execution_price=cfg.execution_price,
+            )
+            friction = FrictionCostModel(cfg.fee_bps, cfg.slippage_bps)
+            net_al = friction.net_returns(pos_al * mkt_al, pos_al)
+            mc_report = run_oos_monte_carlo(
+                positions=pos_al,
+                market_returns=mkt_al,
+                net_returns=net_al,
+                periods_per_year=periods_per_year,
+                cfg=cfg,
+                timestamps=ts_al,
+            )
+            self.last_monte_carlo = mc_report
+            if mc_out_path is not None:
+                Path(mc_out_path).write_text(
+                    json.dumps(mc_report.model_dump(), indent=2), encoding="utf-8"
+                )
         # Tier 2 (realistic execution) only validates strategies Tier 1 already accepted.
         # Respects realworld_cfg.enabled when realworld_cfg is explicitly provided;
         # defaults to enabled when a caller passes ohlcv_df without realworld_cfg.
@@ -133,6 +163,31 @@ class OOSBacktestRunner:
         return px
 
 
+def _align_execution_series(
+    *,
+    scores: NDArray[np.float32],
+    positions: NDArray[np.float64],
+    y: NDArray[np.int32],
+    timestamps: NDArray[np.datetime64],
+    close_px: NDArray[np.float64],
+    open_px: NDArray[np.float64] | None,
+    execution_price: Literal["close", "next_open"],
+) -> tuple[
+    NDArray[np.float64],
+    NDArray[np.float64],
+    NDArray[np.float32],
+    NDArray[np.int32],
+    NDArray[np.datetime64],
+]:
+    if execution_price == "next_open":
+        if open_px is None:
+            raise BacktestError("open price series required for execution_price='next_open'")
+        market = open_px[2:] / open_px[1:-1] - 1.0
+        return positions[:-2], market, scores[:-2], y[:-2], timestamps[:-2]
+    market = close_px[1:] / close_px[:-1] - 1.0
+    return positions[:-1], market, scores[:-1], y[:-1], timestamps[:-1]
+
+
 def evaluate_segment_execution(
     *,
     scores: NDArray[np.float32],
@@ -147,16 +202,15 @@ def evaluate_segment_execution(
     latency_budget_ms: float = 5.0,
 ) -> tuple[OOSMetrics, float, int]:
     """Shared execution return-alignment and metric evaluation for Tier 1 and diagnostics."""
-    if execution_price == "next_open":
-        if open_px is None:
-            raise BacktestError(f"open price series required for execution_price='next_open'")
-        market = open_px[2:] / open_px[1:-1] - 1.0
-        pos = positions[:-2]
-        eval_scores, eval_y, eval_ts = scores[:-2], y[:-2], timestamps[:-2]
-    else:
-        market = close_px[1:] / close_px[:-1] - 1.0
-        pos = positions[:-1]
-        eval_scores, eval_y, eval_ts = scores[:-1], y[:-1], timestamps[:-1]
+    pos, market, eval_scores, eval_y, eval_ts = _align_execution_series(
+        scores=scores,
+        positions=positions,
+        y=y,
+        timestamps=timestamps,
+        close_px=close_px,
+        open_px=open_px,
+        execution_price=execution_price,
+    )
     periods_per_year = _periods_per_year(timestamps)
     n_gaps = _count_gaps(timestamps)
     friction = FrictionCostModel(cfg.fee_bps, cfg.slippage_bps)
