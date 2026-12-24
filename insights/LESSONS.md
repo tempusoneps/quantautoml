@@ -84,6 +84,10 @@
   - *Bằng chứng:* Cùng config `[features]`/`[models]` như `dec23_01`, CatBoost CUDA không tất định chọn L2 cao (`l2=16.49, lr=0.031`), vẫn lập đỉnh lịch sử **`OOS Rank IC = 0.1343`**, **`OOS ECE = 0.0227`**, **`ROC-AUC = 0.7010`** (5/6 gates PASS), nhưng nén `|edge_bps|` xuống `q85 = 7.49 bps` (`= 3.0×` chi phí một chiều). Do `auto_scale_grid` chỉ lấy tối đa `q85` (`cost_mult <= 3.0`) và `min_trades_per_day = 0.6` phạt cứng `-2.0` với ứng viên hơi thấp dưới `117` lệnh, `PolicySelector` buộc chọn `cost_mult=3.0, ml=0.0` (`210` lệnh OOS, `cost_drag = 9.11%`, `Gross 1.65 → Net 0.50`, FAIL gate `net_sharpe`).
   - *Bài học AutoML:* `auto_scale_grid` phải phủ tới `q90`/`q95` (không dừng ở `q85`), phạt thiếu lệnh phải mượt theo tỷ lệ thay vì vách đứng `-2.0`, và `meta_label_mode = "scale"` không phù hợp broker lot nguyên (`tempusonebt` làm tròn trọng số nhỏ về `0` hợp đồng).
 
+- **[D-12] `EdgeCenterStage(window=500)` cold-start + lệch nội phiên × `auto_scale_grid` chặn `q95` × `min_trades_per_day = 0.6` đánh sụp OOS thị trường giảm (`dec24_01`):**
+  - *Bằng chứng (`2025-12-19 → 2026-10-15`, `B&H = -3.77%`, `Val = +40.63%`):* Dù `lightgbm` đạt 5/6 gates (`OOS Rank IC = 0.0921`, `ICIR = 0.690`, `OOS ECE = 0.0182` #1 lịch sử, `LogLoss = 1.2943` #1), `PolicySelector` chọn `roll500 (cm=3.56, ex=-0.5)` có `cal_score = -0.24` (âm) và sụp `Val +3.19 → OOS -0.37` (Tier 2 bị chặn; replay lỗ `-1.33%`, `Sharpe = -0.17`, `PF = 0.957`, Long `110` lệnh lỗ `-479.17` vs Short `58` lệnh lãi `+345.85`). Nguyên nhân định lượng: (1) `roll500` cold-start đầu OOS đốt `-3.29%` (`-0.52` Sharpe) ngay tháng `2025-12`; (2) trừ rolling mean chung trên `raw_edge` lệch âm & lệch sáng/chiều (`time_int = 23.1%` Reg splits) ép `100%` lệnh chiều (`H=13–14`) sang Long và nhân đôi Long vào đuôi `D9` đảo chiều (`-7.8 bp`); (3) `auto_scale_grid` dừng ở `q95` + `min_trades_per_day = 0.6` phạt `-1.30` Sharpe lên vùng chọn lọc `q97` (`raw cm=5.0, ex=0.0`) dù trên chính model đóng băng này `cm=5.0` đạt **Tier 1 Net Sharpe `+1.24` (6/6 PASS) và Tier 2 `+6.12%`, `Sharpe = +1.58`, `PF = 1.69`, `MDD = 1.91%`** (cả Long & Short đều lãi).
+  - *Bài học AutoML:* Cần causal warm-up `Val → OOS` cho stateful stages, mở rộng `auto_scale_grid` tới `q97–q98`, gỡ áp đặt mật độ cố định ở phân đoạn vol thấp (`Cal-B`), chấm cân bằng Long/Short ở `PolicySelector`, và cân bằng prior `direction_head` + kiểm định đơn điệu đuôi ở Phase 03.
+
 ---
 
 ## 3. Giả Thuyết Đang Mở (Open Hypotheses Backlog)
@@ -106,8 +110,8 @@ Xếp theo thứ tự ưu tiên (mỗi lần chạy chỉ thay đổi **1 nhóm 
 
 ## 4. Nhắc Nhở Kiểm Soát Đa Kiểm Định (OOS Snooping Guard)
 
-- Tổng số runs đã ghi nhận trong `insights/registry.jsonl`: **`33`** (`dec23_03` vừa bổ sung), phân bổ theo cửa sổ OOS:
-  - `2025-12-19 -> 2026-10-15`: **`12` runs** (`nov29_02` → `dec15_02`, `dec17_01`) — đã tiệm cận ngưỡng cảnh báo `15–20` runs!
+- Tổng số runs đã ghi nhận trong `insights/registry.jsonl`: **`34`** (`dec24_01` vừa bổ sung), phân bổ theo cửa sổ OOS:
+  - `2025-12-19 -> 2026-10-15`: **`13` runs** (`nov29_02` → `dec15_02`, `dec17_01`, `dec24_01`) — đã tiệm cận ngưỡng cảnh báo `15–20` runs!
   - `2025-09-15 -> 2026-06-26`: **`10` runs** (`dec14_01`, `dec15_01`, `dec16_01`, `dec16_02`, `dec17_02`, `dec17_03`, `dec17_04`, `dec23_01`, `dec23_02`, `dec23_03`).
   - `2025-12-18 -> 2026-10-15`: **`4` runs** (`nov24_05` → `nov27_02`).
   - `2026-02-06/09 -> 2026-10-15`: **`4` runs** (`nov24_01`, `nov27_03`, `nov27_04`, `nov29_01`).
