@@ -93,6 +93,13 @@ Các cấu hình được định nghĩa trong `src/quantautoml/common/config.py
 | `max_mdd` | `float` | `0.18` | `> 0.0` | Ngưỡng cổng nghiệm thu `max_drawdown < max_mdd`. |
 | `downside_quantile` | `float` | `0.20` | `0.0 < downside_quantile < 0.5` | Tỷ lệ phân vị thấp nhất của lợi nhuận thị trường trượt để xác định các nến stress. |
 | `min_downside_ic` | `float` | `0.0` | — | Ngưỡng cổng nghiệm thu `downside_ic >= min_downside_ic` (kèm `downside_defined == True`). |
+| `mc_enabled` | `bool` | `True` | — | Bật/tắt bộ kiểm định độ bền Monte Carlo sau OOS (`04_monte_carlo_report.json`). |
+| `mc_n_simulations` | `int` | `2000` | `50 <= n <= 50000` | Số vòng mô phỏng cho Circular Block Bootstrap (Execution Perturbation giới hạn tối đa `500`, Permutation giới hạn tối đa `1000`). |
+| `mc_block_size` | `int \| None` | `None` | `>= 1` hoặc `None` | Độ dài khối block bootstrap; `None` tự động chọn theo quy tắc Politis–White $N^{1/3}$. |
+| `mc_slippage_jitter_cv` | `float` | `0.5` | `0.0 <= cv <= 5.0` | Hệ số biến thiên (CV) của nhiễu trượt giá LogNormal (mean = 1) nhân theo biến động tương đối $\|r_{\text{mkt}}\|/\text{median}(\|r_{\text{mkt}}\|)$. |
+| `mc_drop_trade_prob` | `float` | `0.05` | `0.0 <= p < 0.5` | Xác suất bỏ lỡ ngẫu nhiên mỗi chuỗi giao dịch liên tục (episode) trong Execution Perturbation. |
+| `mc_delay_bar_prob` | `float` | `0.05` | `0.0 <= p < 0.5` | Xác suất trễ khớp lệnh 1 nến cho mỗi chuỗi giao dịch trong Execution Perturbation. |
+| `mc_random_state` | `int` | `42` | — | Hạt giống ngẫu nhiên đảm bảo kết quả Monte Carlo tái lập 100%. |
 
 ### 3.2. Bảng cấu hình `[realworld]` (`RealWorldConfig`)
 
@@ -211,6 +218,19 @@ Hiện thực hóa `RULE-3` (đồng bộ 1-1 với phí một chiều `realworl
   - Kiểm tra timestamp toàn dataset tăng nghiêm ngặt (`np.diff(ts) > 0`) và `ts[train_end - 1] < ts[oos_start]` trên từng cửa sổ; vi phạm ném `DataLeakageError`.
   - Cắt `prefix_ds` (`[:train_end]`) và `oos_seg` (`[oos_start:oos_end]`), gọi callback `window_evaluator(spec, prefix_ds, oos_seg)` (trong `run_walkforward_pipeline()`, sử dụng `AdaptiveTimeSeriesSplitter.split_prefix(prefix_ds, oos_seg, horizon_h)` để phân bổ đủ `100%` `prefix_ds` cho `Train/(Cal-A/Cal-B)/Val` mà không lãng phí lát cắt `oos` thừa, bảo đảm khoảng cách `Val → OOS` chính xác bằng `horizon_h` nến), và tổng hợp thành `WalkForwardOOSReport` (`acceptance_rate`, `mean_rank_ic`, `std_rank_ic`, `mean_icir`, `mean_net_sharpe`, `min_net_sharpe`, `worst_mdd`, `positive_sharpe_ratio`).
 
+### 4.7. Post-OOS Monte Carlo Robustness Suite (`src/quantautoml/backtest/monte_carlo.py`)
+
+Chạy tự động (chỉ đọc trên chuỗi OOS đã căn chỉnh, thuần NumPy vector hóa, không chạm `predictor.py`/`order_engine.py`) khi `backtest.mc_enabled = True`, gồm 3 bài kiểm định bổ trợ:
+
+1. **Circular Block Bootstrap (`run_block_bootstrap`)**:
+   - Tái lấy mẫu theo khối vòng trên chuỗi lợi nhuận ngày OOS (hoặc chuỗi nến nếu $< 10$ ngày) để giữ nguyên tự tương quan và cụm biến động. Kích thước khối tự động `round(N^(1/3))` khi `mc_block_size = None`.
+   - Xuất phân phối `sharpe_p05/p50/p95`, `mdd_p50/p95/p99`, `return_p05/p50/p95`, `prob_loss`, `prob_positive_sharpe`, và `prob_mdd_exceeds_gate`.
+2. **Volatility-Adaptive Execution Perturbation (`run_execution_perturbation`)**:
+   - Mô phỏng nhiễu khớp lệnh bất biến thang đo (`RULE-8`): trượt giá ngẫu nhiên LogNormal tỷ lệ theo biến động tức thời $\text{clip}(|r_t|/\text{median}(|r|), 0.25, 4.0)$, xác suất bỏ lỡ chuỗi lệnh (`mc_drop_trade_prob`) và trễ khớp 1 nến (`mc_delay_bar_prob`).
+   - Xuất `net_sharpe_p05/p50/p95`, `mdd_p50/p95`, `survival_rate_sharpe_gate` (`%` vượt `min_net_sharpe`) và `survival_rate_positive`.
+3. **Circular Block-Shift Permutation Null Test (`run_permutation_test`)**:
+   - Dịch vòng ngẫu nhiên vị thế so với lợi nhuận thị trường (với vùng đệm `guard = max(20, 5% * N)`) bảo toàn nguyên phân bố nắm giữ và vòng quay, tính `p_value` thực nghiệm Phipson–Smyth và `z_score` so với phân phối null.
+
 ---
 
 ## 5. Data Contracts & Artifacts
@@ -224,6 +244,7 @@ Hiện thực hóa `RULE-3` (đồng bộ 1-1 với phí một chiều `realworl
 | `RealWorldMetrics` | `backtest/realworld_runner.py` | `n_trades`, `win_rate`, `profit_factor`, `avg_holding_bars`, `max_trade_loss_pct`, `equity_final`, `equity_peak`, `return_pct`, `buy_hold_return_pct`, `sharpe_ratio_bt`, `sortino_ratio`, `calmar_ratio`, `max_drawdown_pct`. |
 | `ExecutionDiagnostic` / `SegmentDiagnostic` | `backtest/diagnostics.py` | Trạng thái (`ok`/`skipped`), toàn bộ chỉ số hiệu năng, `periods_per_year`, `n_overnight_gaps`, `quant_gates`, `quant_accepted` cho cả `close` và `next_open`. |
 | `WalkForwardWindowSpec` / `WalkForwardWindowResult` / `WalkForwardOOSReport` | `backtest/walkforward.py` | Ranh giới cửa sổ (`window_id`, `train_end`, `oos_start`, `oos_end`), kết quả từng cửa sổ và thống kê tổng hợp. |
+| `MonteCarloReport` / `BlockBootstrapResult` / `ExecutionPerturbationResult` / `PermutationTestResult` | `backtest/monte_carlo.py` | Phân phối Sharpe/MDD block bootstrap, tỷ lệ sống sót dưới nhiễu khớp lệnh thích nghi biến động, và `p_value`/`z_score` kiểm định hoán vị dịch vòng. |
 
 ### 5.2. Artifacts dưới `runs/<run>/` (ghi bởi `pipeline.py` & các runner)
 
@@ -235,6 +256,7 @@ Hiện thực hóa `RULE-3` (đồng bộ 1-1 với phí một chiều `realworl
 | `07_backtest/trades.csv` | `RealWorldBacktestRunner` | Bảng chi tiết từng lệnh từ `stats["_trades"]`. |
 | `07_backtest/returns_curve.png` | `RealWorldBacktestRunner` | Biểu đồ PnL tích lũy theo lệnh (PNG 300 DPI). |
 | `07_backtest/03_regime_diagnostics.json` | `diagnose_run_dir()` (độc lập) | Chẩn đoán đa phân đoạn (`cal_a`, `cal_b`, `val`, `oos`) ở 2 chế độ `close` & `next_open`. |
+| `07_backtest/04_monte_carlo_report.json` | `OOSBacktestRunner` / `stages/backtest.py` | Báo cáo Monte Carlo OOS (Block Bootstrap, Execution Perturbation, Permutation Null Test) khi `backtest.mc_enabled = True`. |
 | `<out_path>.json` | `WalkForwardOOSRunner.run()` | JSON hóa `WalkForwardOOSReport` khi truyền `out_path`. |
 
 ---
@@ -277,6 +299,7 @@ Hiện thực hóa `RULE-3` (đồng bộ 1-1 với phí một chiều `realworl
 | `src/quantautoml/backtest/evaluator.py` | `OOSMetrics`, `evaluate_oos_performance()` (6 Acceptance Gates, Daily Sharpe, DSR, MDD, Downside IC). |
 | `src/quantautoml/backtest/runner.py` | `OOSBacktestRunner`, `evaluate_segment_execution()`, đo độ trễ, kích hoạt Tier 2. |
 | `src/quantautoml/backtest/diagnostics.py` | `ExecutionDiagnostic`, `SegmentDiagnostic`, `evaluate_bundle_segments()`, `diagnose_run_dir()`. |
+| `src/quantautoml/backtest/monte_carlo.py` | `MonteCarloReport`, `run_block_bootstrap()`, `run_execution_perturbation()`, `run_permutation_test()`, `run_oos_monte_carlo()`. |
 | `src/quantautoml/backtest/strategy.py` | `BacktestingPyStrategy` (adapter `tempusonebt` replay vị thế). |
 | `src/quantautoml/backtest/realworld_runner.py` | `RealWorldMetrics`, `RealWorldBacktestRunner` (Tier 2 execution & HTML/CSV/PNG exports). |
 | `src/quantautoml/backtest/walkforward.py` | `WalkForwardWindowSpec`, `WalkForwardWindowResult`, `WalkForwardOOSReport`, `generate_walkforward_windows()`, `WalkForwardOOSRunner`. |
@@ -297,6 +320,7 @@ Hiện thực hóa `RULE-3` (đồng bộ 1-1 với phí một chiều `realworl
 | Unit | `tests/unit/test_realworld_runner.py` | `RealWorldBacktestRunner`, chuẩn hóa OHLCV, `RealWorldMetrics`, xuất HTML/CSV/PNG. |
 | Unit | `tests/unit/test_runner_tier2_integration.py` | Điều kiện kích hoạt Tier 2 từ `OOSBacktestRunner`. |
 | Unit | `tests/unit/test_walkforward_oos.py` | `generate_walkforward_windows()`, `WalkForwardOOSRunner`, purging `horizon_h`. |
+| Unit | `tests/unit/test_monte_carlo.py` | Schema `BacktestConfig.mc_*`, hợp đồng `MonteCarloReport`, tính tất định và edge cases. |
 | Integration | `tests/integration/test_friction_backtest.py` | Tích hợp end-to-end Tier 1 Friction-Aware Backtest trên bundle thực. |
 | Integration | `tests/integration/test_realworld_backtest.py` | Tích hợp end-to-end Tier 2 RealWorld Backtest qua `tempusonebt`. |
 

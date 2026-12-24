@@ -500,6 +500,7 @@ def load_run_data(run_dir: Path) -> dict[str, Any]:
         "backtest": _load_json(bt_dir / "01_backtest_report.json"),
         "realworld": _load_json(bt_dir / "02_realworld_report.json"),
         "diagnostics": _load_json(bt_dir / "03_regime_diagnostics.json"),
+        "monte_carlo": _load_json(bt_dir / "04_monte_carlo_report.json"),
         "trades": _parse_trades_csv(bt_dir / "trades.csv"),
         "returns_curve": (bt_dir / "returns_curve.png")
         if (bt_dir / "returns_curve.png").is_file()
@@ -522,6 +523,10 @@ def _extract_kpis(d: dict[str, Any]) -> dict[str, Any]:
     ex_rep = d.get("execution_report") or {}
     ex_oos = ex_rep.get("oos_metrics") or {}
     ex_val = ex_rep.get("val_metrics") or {}
+    mc = d.get("monte_carlo") or {}
+    mc_boot = mc.get("block_bootstrap") or {}
+    mc_pert = mc.get("execution_perturbation") or {}
+    mc_perm = mc.get("permutation_test") or {}
 
     gross = bt.get("gross_sharpe")
     net = bt.get("net_sharpe")
@@ -599,6 +604,16 @@ def _extract_kpis(d: dict[str, Any]) -> dict[str, Any]:
         "feat_n_drifted": (d.get("feature_diagnostics") or {}).get("n_drifted"),
         "feat_n_flipped": (d.get("feature_diagnostics") or {}).get("n_flipped"),
         "feat_median_oos_abs_ic": (d.get("feature_diagnostics") or {}).get("median_oos_abs_ic"),
+        "mc_sharpe_p05": mc_boot.get("sharpe_p05"),
+        "mc_sharpe_p50": mc_boot.get("sharpe_p50"),
+        "mc_sharpe_p95": mc_boot.get("sharpe_p95"),
+        "mc_mdd_p95": mc_boot.get("mdd_p95"),
+        "mc_mdd_p99": mc_boot.get("mdd_p99"),
+        "mc_prob_loss": mc_boot.get("prob_loss"),
+        "mc_pert_sharpe_p05": mc_pert.get("net_sharpe_p05"),
+        "mc_pert_survival_gate": mc_pert.get("survival_rate_sharpe_gate"),
+        "mc_perm_p_value": mc_perm.get("p_value"),
+        "mc_perm_z_score": mc_perm.get("z_score"),
     }
 
 
@@ -656,6 +671,13 @@ def render_single_report(d: dict[str, Any], out_file: Path) -> str:
             f"| **Dự đoán nhãn OOS (Acc / Macro-F1 / AUC)** | "
             f"{_pct(k['cls_accuracy'], 2)} / {_fmt(k['cls_macro_f1'], '.4f')} / {_fmt(k['cls_roc_auc'], '.4f')} | "
             f"Balanced Acc: {_pct(k['cls_balanced_accuracy'], 2)}, LogLoss: {_fmt(k['cls_log_loss'], '.4f')} |"
+        )
+    if k["mc_mdd_p95"] is not None:
+        lines.append(
+            f"| **Monte Carlo OOS (MDD P95 / Surv / p-val)** | "
+            f"{_pct(k['mc_mdd_p95'])} / {_pct(k['mc_pert_survival_gate'], 1)} / {_fmt(k['mc_perm_p_value'], '.4f')} | "
+            f"Boot Sharpe P05–P95: [{_fmt(k['mc_sharpe_p05'], '.2f')}, {_fmt(k['mc_sharpe_p95'], '.2f')}], "
+            f"P(Loss): {_pct(k['mc_prob_loss'], 1)} |"
         )
     lines.append("")
 
@@ -968,6 +990,31 @@ def render_single_report(d: dict[str, Any], out_file: Path) -> str:
                 )
         lines.append("")
 
+    mc = d.get("monte_carlo")
+    if isinstance(mc, dict) and mc.get("block_bootstrap"):
+        mb = mc.get("block_bootstrap") or {}
+        mp = mc.get("execution_perturbation") or {}
+        mpm = mc.get("permutation_test") or {}
+        lines += [
+            "### Kiểm Định Độ Bền Monte Carlo OOS (`04_monte_carlo_report.json`)",
+            "",
+            "| Bài kiểm định | Tham số mô phỏng | Chỉ số chính |",
+            "| :--- | :--- | :--- |",
+            f"| **Block Bootstrap** | `freq={mb.get('frequency', '—')}`, `obs={mb.get('n_observations', '—')}`, "
+            f"`block={mb.get('block_size', '—')}`, `N={mb.get('n_simulations', '—')}` | "
+            f"Sharpe P05/P50/P95: `{_fmt(mb.get('sharpe_p05'), '.2f')}` / `{_fmt(mb.get('sharpe_p50'), '.2f')}` / `{_fmt(mb.get('sharpe_p95'), '.2f')}` \\| "
+            f"MDD P50/P95/P99: `{_pct(mb.get('mdd_p50'))}` / `{_pct(mb.get('mdd_p95'))}` / `{_pct(mb.get('mdd_p99'))}` \\| "
+            f"P(Loss): `{_pct(mb.get('prob_loss'), 1)}`, P(MDD>=Gate): `{_pct(mb.get('prob_mdd_exceeds_gate'), 1)}` |",
+            f"| **Execution Perturbation** | `N={mp.get('n_simulations', '—')}`, `episodes={mp.get('n_trade_episodes', '—')}`, "
+            f"`slip_cv={_fmt(mp.get('slippage_jitter_cv'), '.2f')}`, `drop={_pct(mp.get('drop_trade_prob'), 0)}`, `delay={_pct(mp.get('delay_bar_prob'), 0)}` | "
+            f"Net Sharpe P05/P50/P95: `{_fmt(mp.get('net_sharpe_p05'), '.2f')}` / `{_fmt(mp.get('net_sharpe_p50'), '.2f')}` / `{_fmt(mp.get('net_sharpe_p95'), '.2f')}` \\| "
+            f"MDD P95: `{_pct(mp.get('mdd_p95'))}` \\| Survival(>Gate / >0): `{_pct(mp.get('survival_rate_sharpe_gate'), 1)}` / `{_pct(mp.get('survival_rate_positive'), 1)}` |",
+            f"| **Permutation Null Test** | `N={mpm.get('n_permutations', '—')}`, `guard={mpm.get('guard_bars', '—')} bars` | "
+            f"Obs Sharpe: `{_fmt(mpm.get('observed_net_sharpe'), '.2f')}` vs Null Mean/P95: `{_fmt(mpm.get('null_sharpe_mean'), '.2f')}` / `{_fmt(mpm.get('null_sharpe_p95'), '.2f')}` \\| "
+            f"**p-value: `{_fmt(mpm.get('p_value'), '.4f')}`** (`z={_fmt(mpm.get('z_score'), '.2f')}`) |",
+            "",
+        ]
+
     # 8. Placeholder for Agent Qualitative Synthesis
     lines += [
         "## 8. Phân Tích Định Lượng & Hành Động Tiếp Theo",
@@ -1030,6 +1077,12 @@ def render_comparison_report(runs: list[dict[str, Any]]) -> str:
             ("OOS Macro-F1", lambda k: _fmt(k["cls_macro_f1"])),
             ("OOS Log Loss", lambda k: _fmt(k["cls_log_loss"])),
             ("OOS ROC-AUC", lambda k: _fmt(k["cls_roc_auc"])),
+        ]
+    if any(k["mc_mdd_p95"] is not None for k in kpis):
+        rows_spec += [
+            ("MC Block-Boot MDD P95", lambda k: _pct(k["mc_mdd_p95"])),
+            ("MC Perturbation Survival (>Gate)", lambda k: _pct(k["mc_pert_survival_gate"], 1)),
+            ("MC Permutation p-value", lambda k: _fmt(k["mc_perm_p_value"], ".4f")),
         ]
 
     lines = [
@@ -1156,6 +1209,11 @@ def _detect_failure_modes(d: dict[str, Any], k: dict[str, Any]) -> list[str]:
     n_drift = k.get("feat_n_drifted")
     if n_sel > 0 and n_drift is not None and (n_drift / n_sel) >= 0.30:
         modes.append("high_feature_drift")
+    if k.get("mc_perm_p_value") is not None and k["mc_perm_p_value"] > 0.05:
+        modes.append("mc_not_significant")
+    bt_max_mdd = ((d.get("backtest") or {}).get("config") or {}).get("max_mdd", 0.18)
+    if k.get("mc_mdd_p95") is not None and k["mc_mdd_p95"] >= bt_max_mdd:
+        modes.append("mc_tail_mdd_risk")
     return modes
 
 
@@ -1346,6 +1404,11 @@ def build_registry_entry(
             "oos_roc_auc": _round_opt(k["cls_roc_auc"], 4),
             "cal_b_ece": _round_opt(k["calibrated_ece"], 4),
             "oos_ece": _round_opt(k["cls_ece"], 4),
+            "mc_sharpe_p05": _round_opt(k["mc_sharpe_p05"], 3),
+            "mc_mdd_p95": _round_opt(k["mc_mdd_p95"], 4),
+            "mc_prob_loss": _round_opt(k["mc_prob_loss"], 4),
+            "mc_pert_survival_gate": _round_opt(k["mc_pert_survival_gate"], 4),
+            "mc_perm_p_value": _round_opt(k["mc_perm_p_value"], 4),
         },
         "config_flat": flat_cfg,
     }

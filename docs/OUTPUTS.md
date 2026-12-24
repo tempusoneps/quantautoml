@@ -49,6 +49,7 @@ runs/default/
     ├── 01_backtest_report.json              # Báo cáo nghiệm thu mù OOS (Rank IC, ICIR, Gross/Net/Daily Sharpe, DSR, MDD, Gates, Classification)
     ├── 02_realworld_report.json             # (Tùy chọn Tier 2) Báo cáo mô phỏng khớp lệnh Open[t+1] qua tempusonebt
     ├── 03_regime_diagnostics.json           # (Sinh bởi `quantautoml diagnose`) Chẩn đoán read-only đa segment (close vs next_open)
+    ├── 04_monte_carlo_report.json           # (Tùy chọn `mc_enabled`) Kiểm định Monte Carlo OOS (Block Bootstrap, Perturbation, Permutation)
     ├── backtest_report.html                 # (Tùy chọn Tier 2) Biểu đồ nến HTML tương tác
     ├── returns_curve.png                    # (Tùy chọn Tier 2) Biểu đồ đường cong PnL lũy kế theo từng lệnh
     └── trades.csv                           # (Tùy chọn Tier 2) Nhật ký giao dịch chi tiết

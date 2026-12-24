@@ -9,7 +9,7 @@ import time
 import numpy as np
 
 from quantautoml.artifacts import dump_json, phase_record, rel, skipped_phase
-from quantautoml.backtest import OOSBacktestRunner, OOSMetrics, RealWorldMetrics
+from quantautoml.backtest import MonteCarloReport, OOSBacktestRunner, OOSMetrics, RealWorldMetrics
 from quantautoml.common.types import Dataset, Segment, SplitResult
 from quantautoml.packaging import BundleManifest
 from quantautoml.stages.context import RunContext, log_step
@@ -20,6 +20,7 @@ class BacktestOutcome:
     metrics: OOSMetrics | None
     realworld: RealWorldMetrics | None
     phase: dict[str, object]
+    monte_carlo: MonteCarloReport | None = None
 
 
 def extract_ohlcv_df(
@@ -60,6 +61,7 @@ def run_backtest_stage(
     backtest_dir = out / "07_backtest"
     backtest_dir.mkdir(parents=True, exist_ok=True)
     backtest_path = backtest_dir / "01_backtest_report.json"
+    mc_path = backtest_dir / "04_monte_carlo_report.json"
     others = [split.train, split.val] + [s for s in (split.cal_a, split.cal_b) if s is not None]
     ohlcv_df = None
     rw_cfg = cfg.realworld
@@ -75,18 +77,21 @@ def run_backtest_stage(
                 }
             )
     t0 = time.perf_counter()
-    metrics, realworld = OOSBacktestRunner(cfg.backtest).run(
+    runner = OOSBacktestRunner(cfg.backtest)
+    metrics, realworld = runner.run(
         bundle_dir=bundle_dir,
         oos=split.oos,
         feature_names=dataset.feature_names,
         other_segments=others,
         out_path=backtest_path,
+        mc_out_path=mc_path if cfg.backtest.mc_enabled else None,
         latency_repeats=cfg.packaging.latency_repeats,
         latency_budget_ms=cfg.packaging.latency_budget_ms,
         ohlcv_df=ohlcv_df,
         realworld_cfg=rw_cfg,
         positions_override=execution_positions,
     )
+    monte_carlo = runner.last_monte_carlo
     log_step(
         "07_backtest",
         "oos_backtest",
@@ -102,4 +107,6 @@ def run_backtest_stage(
             curve_path = Path(rw_cfg.out_returns_curve)
             if curve_path.is_file() and curve_path.is_relative_to(out):
                 artifacts["returns_curve"] = rel(curve_path, out)
-    return BacktestOutcome(metrics, realworld, phase_record("07_backtest", artifacts))
+    if monte_carlo is not None and mc_path.is_file():
+        artifacts["monte_carlo_report"] = rel(mc_path, out)
+    return BacktestOutcome(metrics, realworld, phase_record("07_backtest", artifacts), monte_carlo)

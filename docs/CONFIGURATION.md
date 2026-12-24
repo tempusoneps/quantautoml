@@ -294,8 +294,15 @@ min_rank_ic       = 0.035
 min_icir          = 0.40
 min_net_sharpe    = 1.20
 max_mdd           = 0.18
-downside_quantile = 0.20
-min_downside_ic   = 0.0
+downside_quantile     = 0.20
+min_downside_ic       = 0.0
+mc_enabled            = true
+mc_n_simulations      = 2000
+# mc_block_size       = 6                # tùy chọn (None = tự động theo quy tắc N^(1/3))
+mc_slippage_jitter_cv = 0.5
+mc_drop_trade_prob    = 0.05
+mc_delay_bar_prob     = 0.05
+mc_random_state       = 42
 ```
 
 ### 1. Tham số Đóng gói ONNX (`[packaging]`)
@@ -329,6 +336,13 @@ min_downside_ic   = 0.0
 | `backtest.max_mdd` | `0.18` | `> 0.0` | **Hard Gate 4:** Mức sụt giảm vốn tối đa (Max Drawdown) cho phép trên đường cong vốn ròng (`max_drawdown < 0.18` tức $< 18\%$). |
 | `backtest.downside_quantile` | `0.20` | `(0.0, 0.5)` | Phân vị xác định các cây nến thị trường sụt giảm mạnh (20% các kỳ có lợi suất trượt `ic_window` thấp nhất). |
 | `backtest.min_downside_ic` | `0.0` | float | **Hard Gate 5:** Rank IC tối thiểu trong các kỳ thị trường sụt giảm (`downside_ic >= 0.0`), đảm bảo mô hình không gãy khi thị trường stress. |
+| `backtest.mc_enabled` | `true` | `bool` | Bật/tắt kiểm định độ bền Monte Carlo sau OOS (`07_backtest/04_monte_carlo_report.json`). |
+| `backtest.mc_n_simulations` | `2000` | `[50, 50000]` | Số vòng mô phỏng Block Bootstrap (Execution Perturbation giới hạn tối đa `500`, Permutation tối đa `1000`). |
+| `backtest.mc_block_size` | `None` | `>= 1` \| `None` | Độ dài khối cho Circular Block Bootstrap (`None` = tự động thích nghi theo $N^{1/3}$). |
+| `backtest.mc_slippage_jitter_cv` | `0.5` | `[0.0, 5.0]` | Hệ số biến thiên (CV) nhiễu trượt giá LogNormal tỷ lệ theo biến động tức thời của tài sản. |
+| `backtest.mc_drop_trade_prob` | `0.05` | `[0.0, 0.5)` | Xác suất bỏ lỡ ngẫu nhiên mỗi chuỗi giao dịch trong Execution Perturbation Monte Carlo. |
+| `backtest.mc_delay_bar_prob` | `0.05` | `[0.0, 0.5)` | Xác suất trễ khớp 1 nến cho mỗi chuỗi giao dịch trong Execution Perturbation Monte Carlo. |
+| `backtest.mc_random_state` | `42` | `int` | Hạt giống ngẫu nhiên cho bộ sinh số Monte Carlo (tái lập 100%). |
 
 ### 3. Tham số Mô phỏng Khớp lệnh Thực chiến Tier 2 (`[realworld]` — `backtesting.py`)
 
