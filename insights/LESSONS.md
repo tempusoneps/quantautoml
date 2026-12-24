@@ -44,6 +44,11 @@
   - *Thay đổi:* Bổ sung `min_trades_per_day = 0.6` (phạt mượt tỷ lệ dưới sàn mật độ), `edge_center_window = 500` đấu loại tự động trong `auto_debias`, `meta_label_prune_quantiles = [0.0, 0.20, 0.35, 0.50]`, mở rộng `auto_scale_grid` lên `[q70, q85, q90, q95]` với sàn `>= 1.25×` phí khứ hồi, và ổn định hóa `cal_score = 0.5*mean + 0.5*min`.
   - *Kết quả (`dec23_03`, `catboost`, 6/6 Hard Gates chuẩn `next_open`, 5 bps khứ hồi):* Lập kỷ lục toàn lịch sử **`OOS Rank IC = 0.1439`**, **`OOS ICIR = 1.1527`**, **`Downside IC = 0.0989`**, **`OOS ROC-AUC = 0.7060`**, `Exec/Tier 1 Net Sharpe = 1.69` (vượt `Val = 1.62`, `DSR = 0.9388`), và **đỉnh lịch sử Tier 2 full-pipeline** ở đúng mật độ mục tiêu: **`217` lệnh (`1.11` lệnh/ngày)**, **`+15.32%`** (gấp ~2× B&H `+8.15%`), **`Sharpe = 1.70`**, **`Sortino = 4.81`**, **`Calmar = 4.46`**, `PF = 1.44`, `MDD = 4.54%`, `AvgWin/AvgLoss = 2.33×`, lệnh cuối phiên `>=14h` chỉ còn **`4.1%`** (giảm từ `54.5%`). Trên kiểm chứng chéo bundle `dec23_01` & `dec23_02`, cùng bộ selector đều đạt 6/6 cổng (`T2 Sharpe 2.16` & `1.54`, `+16.14%` & `+12.36%`).
 
+- **[L-10] P0 Execution AutoML + P1 Prior-Balanced Direction Head xóa `long_short_asymmetry`, lập kỷ lục `Downside IC` & giảm nửa turnover/MDD nhưng lộ điểm mù `D9` theo `next_open` (`dec23_03 → dec24_02`):**
+  - *Thay đổi:* Kích hoạt bộ nâng cấp P0 (`causal_warmup`, `edge_center_method="median"`, `vol_lock_on_entry`, `vol_adaptive_trade_floor`, `side_parity_penalty=0.25`, `auto_scale_grid` tới `q98`, `exhaustion meta-features`) + P1 (`balance_direction_prior=true`, `tail_inversion_penalty=0.25`) trên cùng cửa sổ OOS `2025-09-15 → 2026-06-26`.
+  - *Kết quả (`dec24_02`, `catboost`, ✅ 6/6 Hard Gates):* Xóa hoàn toàn lệch chiều (`Tier 1 Long/Short Sharpe = 0.91 / 0.93`, Tier 2 Long `+395.91` & Short `+254.34` vs `dec23_03` `+53.59 / +1,478.39`), lập kỷ lục toàn lịch sử **`Downside IC = 0.1335`** (`+35%`), cải thiện `OOS ECE (0.0365 → 0.0260)` & `Accuracy (42.77% → 43.11%)`, giảm nửa vòng quay (`1.98% → 0.89%`, `118` lệnh) và hạ `Tier 1/2 MDD (5.93%/4.54% → 4.10%/3.68%)`.
+  - *Đánh đổi & phát hiện gốc rễ:* Do Direction head bị prune về `depth=3` (`Cal-A IC Sharpe 0.818 → 0.522`), `Exec Net Sharpe` (`1.69 → 1.37`) và `Tier 2` (`+15.32%/1.70 → +6.50%/1.24`) thấp hơn `dec23_03`. Quan trọng hơn, đo phân vị OOS chứng minh `tail_inversion_penalty` trên `tb5_label` vẫn bỏ lọt **đảo chiều đuôi `D9` trên lợi nhuận khớp `next_open` `r21_oo`** (`D7: +10.11`, `D8: +9.53`, **`D9: -3.45 bps`** dù `tb5_label` đơn điệu `2.186`), và `median(500)` gộp cả ngày chưa khử hết lệch sáng/chiều (`+2.1 bps` làm `17/17` lệnh `13–14h` là Long).
+
 ---
 
 ## 2. Ngõ Cụt & Vết Xe Đổ (Dead Ends — Không Lặp Lại Nếu Không Có Giả Thuyết Mới)
@@ -110,9 +115,9 @@ Xếp theo thứ tự ưu tiên (mỗi lần chạy chỉ thay đổi **1 nhóm 
 
 ## 4. Nhắc Nhở Kiểm Soát Đa Kiểm Định (OOS Snooping Guard)
 
-- Tổng số runs đã ghi nhận trong `insights/registry.jsonl`: **`34`** (`dec24_01` vừa bổ sung), phân bổ theo cửa sổ OOS:
+- Tổng số runs đã ghi nhận trong `insights/registry.jsonl`: **`35`** (`dec24_02` vừa bổ sung), phân bổ theo cửa sổ OOS:
   - `2025-12-19 -> 2026-10-15`: **`13` runs** (`nov29_02` → `dec15_02`, `dec17_01`, `dec24_01`) — đã tiệm cận ngưỡng cảnh báo `15–20` runs!
-  - `2025-09-15 -> 2026-06-26`: **`10` runs** (`dec14_01`, `dec15_01`, `dec16_01`, `dec16_02`, `dec17_02`, `dec17_03`, `dec17_04`, `dec23_01`, `dec23_02`, `dec23_03`).
+  - `2025-09-15 -> 2026-06-26`: **`11` runs** (`dec14_01`, `dec15_01`, `dec16_01`, `dec16_02`, `dec17_02`, `dec17_03`, `dec17_04`, `dec23_01`, `dec23_02`, `dec23_03`, `dec24_02`).
   - `2025-12-18 -> 2026-10-15`: **`4` runs** (`nov24_05` → `nov27_02`).
   - `2026-02-06/09 -> 2026-10-15`: **`4` runs** (`nov24_01`, `nov27_03`, `nov27_04`, `nov29_01`).
   - `2025-08-14 -> 2026-10-15`: **`3` runs** (`nov24_02` → `nov24_04`).
