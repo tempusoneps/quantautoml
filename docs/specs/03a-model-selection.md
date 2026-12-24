@@ -71,6 +71,8 @@ Các tham số điều khiển Phase 03a nằm trong khối `[models]` của fil
 | `enabled_models` | `list[str]` | `["lightgbm", "xgboost", "catboost"]` | Không rỗng; mỗi phần tử thuộc `{"lightgbm", "xgboost", "catboost"}` | Danh sách các họ mô hình GBDT tham gia giải đấu. |
 | `tuning_objective` | `Literal["ic_sharpe", "dual_head"]` | `"ic_sharpe"` | Thuộc tập literal | Hàm mục tiêu cho Tournament & Tuning: `"ic_sharpe"` (mặc định) hoặc `"dual_head"` (kết hợp phạt LogLoss trong Tournament và tách 2 study Optuna ở Phase 03b). |
 | `tournament_logloss_weight` | `float` | `0.25` | `>= 0.0` | Trọng số phạt vượt chuẩn LogLoss đa lớp trong Tournament khi `tuning_objective = "dual_head"` trên bài toán đa lớp: $\text{obj} = \text{ic\_sharpe} - w_{\text{ll}} \cdot (\text{mean\_logloss} - \ln C)$. |
+| `balance_direction_prior` | `bool` | `True` | Boolean | Cân bằng trọng số 50/50 giữa chiều dương và chiều âm trong từng tầng độ lớn $z \ge 1$ của Direction Head (`compute_direction_sample_weights`) nhằm triệt tiêu thiên kiến xu hướng bull/bear lịch sử của tập Train mà vẫn giữ nguyên tỷ lệ trọng số tầng $z^{\gamma}$. |
+| `tail_inversion_penalty` | `float` | `0.0` | `>= 0.0` | Trọng số phạt đảo chiều đuôi cực đoan (`calc_tail_inversion_penalty`: phạt khi phân vị D9 thấp hơn D7–D8 hoặc D0 cao hơn D1–D2, bất biến thang đo theo $\sigma_y$) trong `ModelTournament` và `DeepOptunaTuner`. |
 | *(từ `[split]`)* `horizon_h` | `int` | *(bắt buộc)* | `>= 1` | Truyền vào `embargo_bars` của `ExpandingWalkForwardSplitter` để chặn rò rỉ nhãn tương lai giữa train fold và test fold. |
 
 ---
@@ -270,4 +272,7 @@ Khi `cfg.models is not None`, `run_pipeline()` ghi hai tệp báo cáo cho Phase
 - **Định tuyến cột & mục tiêu lai trong `ModelTournament.run()`:**
   - Nhận thêm `regime_feature_idx` và `direction_feature_idx` từ `FeatureFunnel` và truyền vào `create_candidate(...)`.
   - Khi `cfg.tuning_objective == "dual_head"` và bài toán đa lớp: tính thêm `mean_logloss` (multiclass cross-entropy của `predict_proba(X[test_idx])` so với `y_enc[test_idx]`), chấm điểm trial bằng $\text{ic\_sharpe} - \text{tournament\_logloss\_weight} \cdot (\text{mean\_logloss} - \ln C)$ và xếp hạng trial theo `(objective_val, mean_ic)` (ghi nhận `TrialScore.mean_logloss`). Khi `tuning_objective == "ic_sharpe"`, hành vi giữ nguyên 100%.
-- **Kiểm thử hợp đồng:** `tests/unit/test_dual_head_contracts.py`.
+- **Kiểm thử hợp đồng:** `tests/unit/test_dual_head_contracts.py`, `tests/unit/test_p0_p1_contracts.py`.
+- **Cân bằng tiên nghiệm Direction & Phạt đảo chiều đuôi (v1.5):**
+  - `compute_direction_sample_weights(z_dir, y_dir, tier_power, balance_prior=True)` trong `src/quantautoml/models/factorized.py` cân bằng đúng 50/50 tổng trọng số dương/âm trong từng tầng độ lớn $z \ge 1$ khi `balance_direction_prior = True`, bảo toàn tỷ lệ tầng $z^{\text{direction\_tier\_power}}$ và chuyển tiếp xuyên suốt qua `create_candidate`, `ModelTournament`, `DeepOptunaTuner`, và `fit_oof_candidates` (Phase 04/05).
+  - `calc_tail_inversion_penalty(pred, y)` trong `src/quantautoml/models/tournament.py` đo độ đảo chiều phi đơn điệu giữa cực trị dự báo và vùng cận cực trị ($\max(0, (\bar{y}_{D7-D8} - \bar{y}_{D9})/\sigma_y) + \max(0, (\bar{y}_{D0} - \bar{y}_{D1-D2})/\sigma_y)$, giới hạn $\le 4.0$, trả `0.0` nếu $N < 50$ hoặc hằng số); trừ `tail_inversion_penalty * mean_tail_inv` vào mục tiêu Tournament khi `tail_inversion_penalty > 0`.

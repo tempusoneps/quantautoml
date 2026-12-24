@@ -270,6 +270,18 @@ class DualHeadGBDTFilter(BaseFeatureFilter):
         y_dir_sub = y_dir_all[dir_mask]
         z_dir = z_raw[dir_mask].astype(np.float64)
         dir_w_raw = np.power(z_dir, self.cfg.dual_direction_tier_power)
+        if self.cfg.dual_direction_balance_prior:
+            z_int = z_raw[dir_mask]
+            for tier in np.unique(z_int):
+                t_mask = z_int == tier
+                pos_mask = t_mask & (y_dir_sub == 1)
+                neg_mask = t_mask & (y_dir_sub == 0)
+                n_pos = int(np.sum(pos_mask))
+                n_neg = int(np.sum(neg_mask))
+                if n_pos > 0 and n_neg > 0:
+                    n_tot = float(n_pos + n_neg)
+                    dir_w_raw[pos_mask] *= 0.5 * n_tot / float(n_pos)
+                    dir_w_raw[neg_mask] *= 0.5 * n_tot / float(n_neg)
         dir_sw = (dir_w_raw / max(float(np.mean(dir_w_raw)), 1e-12)).astype(np.float32)
 
         dir_local_kept, _ = _gbdt_mix_rank_and_dcor(

@@ -94,29 +94,66 @@ def _select_top_per_policy(
     return pool
 
 
-def _effective_min_trades(summary: ExecutionMetricsSummary, cfg: ExecutionConfig) -> int:
-    """Resolve minimum trade floor for a segment, scaling by ``min_trades_per_day`` when set."""
+def _seg_vol_ratio(seg_ann_vol: float, ref_ann_vol: float | None) -> float:
+    if ref_ann_vol is None or not np.isfinite(ref_ann_vol) or ref_ann_vol <= 1e-9:
+        return 1.0
+    if not np.isfinite(seg_ann_vol) or seg_ann_vol <= 1e-9:
+        return 1.0
+    return float(seg_ann_vol / ref_ann_vol)
+
+
+def _effective_min_trades(
+    summary: ExecutionMetricsSummary,
+    cfg: ExecutionConfig,
+    *,
+    vol_ratio: float = 1.0,
+) -> int:
+    """Resolve minimum trade floor for a segment, scaling by ``min_trades_per_day`` (and vol) when set."""
     floor = cfg.min_trades_per_segment
     if cfg.min_trades_per_day is not None and summary.n_days >= _MIN_DAILY_OBS:
-        floor = max(floor, int(round(cfg.min_trades_per_day * summary.n_days)))
+        eff_rate = cfg.min_trades_per_day
+        if cfg.vol_adaptive_trade_floor and np.isfinite(vol_ratio) and vol_ratio > 0.0:
+            eff_rate = eff_rate * float(np.clip(vol_ratio, 0.5, 1.5))
+        floor = max(floor, int(round(eff_rate * summary.n_days)))
     return floor
 
 
-def _trade_floor_penalty(summary: ExecutionMetricsSummary, cfg: ExecutionConfig) -> float:
+def _trade_floor_penalty(
+    summary: ExecutionMetricsSummary,
+    cfg: ExecutionConfig,
+    *,
+    vol_ratio: float = 1.0,
+) -> float:
     """Hard -2.0 penalty below ``min_trades_per_segment``; smooth proportional penalty below
     the ``min_trades_per_day`` density target so low-drag candidates near the target are not cliff-dropped."""
     n_trades = summary.n_trades
     if n_trades < cfg.min_trades_per_segment:
         return 2.0
-    floor = _effective_min_trades(summary, cfg)
+    floor = _effective_min_trades(summary, cfg, vol_ratio=vol_ratio)
     if floor <= 0 or n_trades >= floor:
         return 0.0
-    return 2.0 * (float(floor) - float(n_trades)) / float(floor)
+    return cfg.trade_density_penalty_weight * (float(floor) - float(n_trades)) / float(floor)
 
 
-def _is_eligible_baseline(cand: PolicyCandidateResult, cfg: ExecutionConfig) -> bool:
+def _side_parity_penalty(summary: ExecutionMetricsSummary, cfg: ExecutionConfig) -> float:
+    """Penalize strategies whose weaker directional book (Long or Short) loses money net of costs."""
+    if cfg.side_parity_penalty <= 0.0:
+        return 0.0
+    worst_side = min(summary.long_net_sharpe, summary.short_net_sharpe)
+    if worst_side >= 0.0:
+        return 0.0
+    return float(cfg.side_parity_penalty * min(2.0, -worst_side))
+
+
+def _is_eligible_baseline(
+    cand: PolicyCandidateResult,
+    cfg: ExecutionConfig,
+    *,
+    ref_ann_vol: float | None = None,
+) -> bool:
     """Return True only if a candidate satisfies Val trade-count and side-balance floors."""
-    if cand.val_n_trades < _effective_min_trades(cand.val_metrics, cfg):
+    vr = _seg_vol_ratio(cand.val_metrics.ann_vol, ref_ann_vol)
+    if cand.val_n_trades < _effective_min_trades(cand.val_metrics, cfg, vol_ratio=vr):
         return False
     if (
         cfg.min_side_trade_ratio > 0.0
@@ -160,27 +197,34 @@ def _drag_penalty(drag: float, max_drag: float | None) -> float:
     return excess + 2.0 * severe_excess
 
 
-def _val_selection_score(cand: PolicyCandidateResult, cfg: ExecutionConfig) -> float:
+def _val_selection_score(
+    cand: PolicyCandidateResult,
+    cfg: ExecutionConfig,
+    *,
+    ref_ann_vol: float | None = None,
+) -> float:
     """Stability-aware selection score across Cal segments and Val.
 
     Combines Val score with worst-case score across all Cal+Val slices (using
     ``cfg.selection_metric``, defaulting to Daily Compounded Net Sharpe LCB) and
     penalizes excessive Val drawdown, insufficient trade counts, side imbalance,
-    and friction drag.
+    per-side PnL parity failure, and friction drag.
     """
     val_score = _selection_sharpe(cand.val_metrics, cfg)
     seg_scores = [_selection_sharpe(m, cfg) for m in cand.cal_metrics.values()] + [val_score]
     worst_score = min(seg_scores)
     mdd_pen = cfg.mdd_penalty_weight * max(0.0, cand.val_mdd - cfg.max_mdd_penalty_threshold)
-    trade_pen = _trade_floor_penalty(cand.val_metrics, cfg)
+    vr = _seg_vol_ratio(cand.val_metrics.ann_vol, ref_ann_vol)
+    trade_pen = _trade_floor_penalty(cand.val_metrics, cfg, vol_ratio=vr)
     side_pen = (
         1.5
         if cfg.min_side_trade_ratio > 0.0
         and cand.val_metrics.side_balance_ratio < cfg.min_side_trade_ratio
         else 0.0
     )
+    parity_pen = _side_parity_penalty(cand.val_metrics, cfg)
     drag_pen = _drag_penalty(_selection_drag(cand.val_metrics, cfg), cfg.max_sharpe_drag)
-    return 0.5 * val_score + 0.5 * worst_score - mdd_pen - trade_pen - side_pen - drag_pen
+    return 0.5 * val_score + 0.5 * worst_score - mdd_pen - trade_pen - side_pen - parity_pen - drag_pen
 
 
 def evaluate_weights_summary(
@@ -207,6 +251,17 @@ def evaluate_weights_summary(
     gross = pos * market
     net = gross - 2.0 * turnover * one_way_cost
 
+    # Exact directional PnL decomposition (net_long + net_short == net on every bar)
+    pos_long = np.maximum(pos, 0.0)
+    prev_long = np.maximum(prev, 0.0)
+    to_long = 0.5 * np.abs(pos_long - prev_long)
+    net_long = pos_long * market - 2.0 * to_long * one_way_cost
+
+    pos_short = np.maximum(-pos, 0.0)
+    prev_short = np.maximum(-prev, 0.0)
+    to_short = 0.5 * np.abs(pos_short - prev_short)
+    net_short = (-pos_short) * market - 2.0 * to_short * one_way_cost
+
     gross_sharpe = _annualized_sharpe(gross, periods)
     net_sharpe = _annualized_sharpe(net, periods)
     mdd = _max_drawdown(net)
@@ -221,6 +276,14 @@ def evaluate_weights_summary(
     avg_hold = float(active.sum()) / max(entries, 1)
     gross_ret_pct = float(np.sum(gross) * 100.0)
     net_ret_pct = float(np.sum(net) * 100.0)
+    long_net_ret_pct = float(np.sum(net_long) * 100.0)
+    short_net_ret_pct = float(np.sum(net_short) * 100.0)
+
+    if len(market) >= 2:
+        mkt_sd = float(np.std(market, ddof=1))
+        ann_vol = float(mkt_sd * np.sqrt(periods)) if np.isfinite(mkt_sd) else 0.0
+    else:
+        ann_vol = 0.0
 
     daily_gross = _daily_compounded_returns(gross, eval_ts)
     daily_net = _daily_compounded_returns(net, eval_ts)
@@ -230,11 +293,19 @@ def evaluate_weights_summary(
         daily_net_sharpe, sharpe_lcb, dsr = _sharpe_uncertainty_stats(
             daily_net, _TRADING_DAYS_PER_YEAR, n_trades=entries, lcb_z=lcb_z
         )
+        long_net_sharpe = _annualized_sharpe(
+            _daily_compounded_returns(net_long, eval_ts), _TRADING_DAYS_PER_YEAR
+        )
+        short_net_sharpe = _annualized_sharpe(
+            _daily_compounded_returns(net_short, eval_ts), _TRADING_DAYS_PER_YEAR
+        )
     else:
         daily_gross_sharpe = gross_sharpe
         daily_net_sharpe, sharpe_lcb, dsr = _sharpe_uncertainty_stats(
             net, periods, n_trades=entries, lcb_z=lcb_z
         )
+        long_net_sharpe = _annualized_sharpe(net_long, periods)
+        short_net_sharpe = _annualized_sharpe(net_short, periods)
 
     return ExecutionMetricsSummary(
         gross_sharpe=gross_sharpe,
@@ -255,6 +326,11 @@ def evaluate_weights_summary(
         long_trades=long_entries,
         short_trades=short_entries,
         side_balance_ratio=side_balance_ratio,
+        long_net_return_pct=long_net_ret_pct,
+        short_net_return_pct=short_net_ret_pct,
+        long_net_sharpe=long_net_sharpe,
+        short_net_sharpe=short_net_sharpe,
+        ann_vol=ann_vol,
     )
 
 
@@ -293,16 +369,46 @@ class PolicySelector:
         )
         cal_raw_edges = np.concatenate([edge_est.transform(c.proba) for _, c, _ in cal_contexts])
         finite_raw_edges = cal_raw_edges[np.isfinite(cal_raw_edges)]
-        cal_mean_bias = float(np.mean(finite_raw_edges)) if finite_raw_edges.size > 0 else 0.0
+        if finite_raw_edges.size > 0:
+            cal_static_bias = (
+                float(np.median(finite_raw_edges))
+                if self.cfg.edge_center_method == "median"
+                else float(np.mean(finite_raw_edges))
+            )
+        else:
+            cal_static_bias = 0.0
+
+        # Reference realized volatility from calibration segments only (zero Val/OOS leakage)
+        cal_vols: list[float] = []
+        for _, c, _ in cal_contexts:
+            mkt = (
+                c.open_px[2:] / c.open_px[1:-1] - 1.0
+                if self.cfg.execution_price == "next_open"
+                else c.close_px[1:] / c.close_px[:-1] - 1.0
+            )
+            if len(mkt) >= 2:
+                sd = float(np.std(mkt, ddof=1))
+                if np.isfinite(sd) and sd > 1e-12:
+                    cal_vols.append(float(sd * np.sqrt(_periods_per_year(c.timestamps))))
+        ref_ann_vol: float | None = float(np.mean(cal_vols)) if cal_vols else None
+
+        cal_warmups: list[ExecutionContext | None] = (
+            [None, *(cal_contexts[i - 1][1] for i in range(1, len(cal_contexts)))]
+            if self.cfg.causal_warmup
+            else [None] * len(cal_contexts)
+        )
+        val_warmup: ExecutionContext | None = (
+            cal_contexts[-1][1] if self.cfg.causal_warmup else None
+        )
 
         if self.cfg.auto_debias:
             debias_options: list[tuple[float, int]] = [(0.0, 0)]
-            if abs(cal_mean_bias) >= 1e-6:
-                debias_options.append((cal_mean_bias, 0))
+            if abs(cal_static_bias) >= 1e-6:
+                debias_options.append((cal_static_bias, 0))
             if self.cfg.edge_center_window >= 2:
                 debias_options.append((0.0, self.cfg.edge_center_window))
         elif self.cfg.edge_cal_center:
-            debias_options = [(cal_mean_bias, self.cfg.edge_center_window)]
+            debias_options = [(cal_static_bias, self.cfg.edge_center_window)]
         else:
             debias_options = [(0.0, self.cfg.edge_center_window)]
 
@@ -337,13 +443,14 @@ class PolicySelector:
                     edge_center_window=center_window,
                     periods=periods,
                     cal_contexts=cal_contexts,
+                    cal_warmups=cal_warmups,
                 )
                 if (self.cfg.meta_label_enabled or (self.cfg.auto_scale_grid and center_window >= 2))
                 else None
             )
             if self.cfg.auto_scale_grid:
                 if center_window >= 2 and cal_upstream is not None:
-                    centered_all = np.concatenate([edges for _, edges, _, _, _ in cal_upstream])
+                    centered_all = np.concatenate([edges for _, edges, _, _, _, _ in cal_upstream])
                     cal_abs_edges: NDArray[np.float64] | None = np.abs(
                         centered_all[np.isfinite(centered_all)]
                     )
@@ -361,18 +468,44 @@ class PolicySelector:
             if not candidate_specs:
                 raise ExecutionError("No execution policy candidates generated from config")
 
-            bar_meta_stage = (
-                self._make_meta_stage(periods=periods).fit_from_segments(cal_upstream)
-                if (
-                    self.cfg.meta_label_enabled
-                    and self.cfg.meta_label_target == "bar_horizon"
-                    and cal_upstream is not None
+            bar_meta_stage: MetaLabelGateStage | None = None
+            bar_meta_per_cal: list[MetaLabelGateStage] | None = None
+            bar_meta_allowed = True
+            if (
+                self.cfg.meta_label_enabled
+                and self.cfg.meta_label_target == "bar_horizon"
+                and cal_upstream is not None
+            ):
+                bar_meta_stage = self._make_meta_stage(periods=periods).fit_from_segments(
+                    cal_upstream
                 )
-                else None
-            )
+                if len(cal_upstream) >= 2:
+                    meta_causal = self._make_meta_stage(periods=periods).fit_from_segments(
+                        cal_upstream[:1]
+                    )
+                    oos_auc = meta_causal.evaluate_segments_auc(cal_upstream[1:])
+                    if (
+                        self.cfg.meta_label_min_oos_auc > 0.0
+                        and oos_auc < self.cfg.meta_label_min_oos_auc
+                    ):
+                        bar_meta_allowed = False
+                    else:
+                        bar_meta_per_cal = []
+                        for seg_i in range(len(cal_upstream)):
+                            if seg_i == 0:
+                                m_oof = self._make_meta_stage(periods=periods).fit_from_segments(
+                                    cal_upstream[1:]
+                                )
+                            else:
+                                m_oof = self._make_meta_stage(periods=periods).fit_from_segments(
+                                    cal_upstream[:seg_i]
+                                )
+                            bar_meta_per_cal.append(m_oof)
 
             for policy, delta in candidate_specs:
                 event_meta_stage: MetaLabelGateStage | None = None
+                event_meta_per_cal: list[MetaLabelGateStage] | None = None
+                event_meta_allowed = True
                 primary_cal_weights: list[NDArray[np.float64]] | None = None
                 if (
                     self.cfg.meta_label_enabled
@@ -390,32 +523,73 @@ class PolicySelector:
                         meta_label_stage=None,
                     )
                     primary_cal_weights = [
-                        primary_engine.generate_batch(seg_ctx).target_weights
-                        for _, seg_ctx, _ in cal_contexts
+                        primary_engine.generate_batch(
+                            seg_ctx, warmup_ctx=cal_warmups[seg_i]
+                        ).target_weights
+                        for seg_i, (_, seg_ctx, _) in enumerate(cal_contexts)
                     ]
                     event_inputs = [
-                        (seg_ctx, w, edges, stds, confs, vols)
-                        for (seg_ctx, edges, stds, confs, vols), w in zip(
+                        (seg_ctx, w, edges, stds, confs, vols, past_rets)
+                        for (seg_ctx, edges, stds, confs, vols, past_rets), w in zip(
                             cal_upstream, primary_cal_weights, strict=True
                         )
                     ]
-                    event_meta_stage = self._make_meta_stage(periods=periods).fit_from_trade_events(
-                        event_inputs
-                    )
+                    event_meta_stage = self._make_meta_stage(
+                        periods=periods
+                    ).fit_from_trade_events(event_inputs)
+                    if len(event_inputs) >= 2:
+                        meta_causal = self._make_meta_stage(
+                            periods=periods
+                        ).fit_from_trade_events(event_inputs[:1])
+                        oos_auc = meta_causal.evaluate_trade_events_auc(event_inputs[1:])
+                        if (
+                            self.cfg.meta_label_min_oos_auc > 0.0
+                            and oos_auc < self.cfg.meta_label_min_oos_auc
+                        ):
+                            event_meta_allowed = False
+                        else:
+                            event_meta_per_cal = []
+                            for seg_i in range(len(event_inputs)):
+                                if seg_i == 0:
+                                    m_oof = self._make_meta_stage(
+                                        periods=periods
+                                    ).fit_from_trade_events(event_inputs[1:])
+                                else:
+                                    m_oof = self._make_meta_stage(
+                                        periods=periods
+                                    ).fit_from_trade_events(event_inputs[:seg_i])
+                                event_meta_per_cal.append(m_oof)
 
                 active_base_meta = (
                     event_meta_stage
                     if self.cfg.meta_label_target == "trade_event"
                     else bar_meta_stage
                 )
-                if use_prune_quantiles and active_base_meta is not None:
-                    meta_thresholds = active_base_meta.resolve_prune_thresholds(
-                        self.cfg.meta_label_prune_quantiles or (0.0,)
-                    )
+                active_per_cal_meta = (
+                    event_meta_per_cal
+                    if self.cfg.meta_label_target == "trade_event"
+                    else bar_meta_per_cal
+                )
+                meta_allowed = (
+                    event_meta_allowed
+                    if self.cfg.meta_label_target == "trade_event"
+                    else bar_meta_allowed
+                )
+                if not meta_allowed:
+                    meta_entries: list[tuple[float, float | None]] = [(0.0, None)]
+                elif use_prune_quantiles and active_base_meta is not None:
+                    prune_qs = list(self.cfg.meta_label_prune_quantiles or (0.0,))
+                    resolved = active_base_meta.resolve_prune_thresholds(prune_qs)
+                    # Track matching quantile per resolved threshold for consistent OOF Cal scoring
+                    q_by_thr: dict[float, float | None] = {0.0: 0.0}
+                    for rq in prune_qs:
+                        rt = active_base_meta.resolve_prune_thresholds([rq])[-1]
+                        q_by_thr.setdefault(rt, float(rq))
+                    meta_entries = [(thr, q_by_thr.get(thr)) for thr in resolved]
                 else:
-                    meta_thresholds = static_meta_thresholds
+                    meta_entries = [(thr, None) for thr in static_meta_thresholds]
 
-                for meta_thr in meta_thresholds:
+                for meta_thr, meta_q in meta_entries:
                     meta_stage = (
                         active_base_meta.clone_with_threshold(meta_thr)
                         if active_base_meta is not None and meta_thr > 0.0
@@ -434,13 +608,39 @@ class PolicySelector:
                     cal_sharpes: list[float] = []
                     cal_mdds: list[float] = []
                     cal_drags: list[float] = []
-                    cal_trade_pen = 0.0
+                    cal_hard_trade_pens: list[float] = []
+                    cal_soft_trade_pens: list[float] = []
+                    cal_parity_pens: list[float] = []
                     min_cal_side_ratio = 1.0
                     for seg_i, (seg_name, seg_ctx, _) in enumerate(cal_contexts):
                         if meta_thr == 0.0 and primary_cal_weights is not None:
                             seg_weights = primary_cal_weights[seg_i]
+                        elif meta_thr > 0.0 and active_per_cal_meta is not None:
+                            oof_base = active_per_cal_meta[seg_i]
+                            oof_thr = (
+                                oof_base.resolve_prune_thresholds([meta_q])[-1]
+                                if (use_prune_quantiles and meta_q is not None and meta_q > 0.0)
+                                else meta_thr
+                            )
+                            oof_stage = (
+                                oof_base.clone_with_threshold(oof_thr) if oof_thr > 0.0 else None
+                            )
+                            cal_engine = self._compose(
+                                edge_est,
+                                policy,
+                                delta,
+                                periods,
+                                edge_bias_bps=edge_bias_bps,
+                                edge_center_window=center_window,
+                                meta_label_stage=oof_stage,
+                            )
+                            seg_weights = cal_engine.generate_batch(
+                                seg_ctx, warmup_ctx=cal_warmups[seg_i]
+                            ).target_weights
                         else:
-                            seg_weights = engine.generate_batch(seg_ctx).target_weights
+                            seg_weights = engine.generate_batch(
+                                seg_ctx, warmup_ctx=cal_warmups[seg_i]
+                            ).target_weights
                         summary = evaluate_weights_summary(
                             weights=seg_weights,
                             ctx=seg_ctx,
@@ -451,7 +651,14 @@ class PolicySelector:
                         cal_sharpes.append(_selection_sharpe(summary, self.cfg))
                         cal_mdds.append(summary.max_drawdown)
                         cal_drags.append(_selection_drag(summary, self.cfg))
-                        cal_trade_pen = max(cal_trade_pen, _trade_floor_penalty(summary, self.cfg))
+                        seg_vr = _seg_vol_ratio(summary.ann_vol, ref_ann_vol)
+                        t_pen = _trade_floor_penalty(summary, self.cfg, vol_ratio=seg_vr)
+                        if summary.n_trades < self.cfg.min_trades_per_segment:
+                            cal_hard_trade_pens.append(t_pen)
+                        else:
+                            cal_hard_trade_pens.append(0.0)
+                            cal_soft_trade_pens.append(t_pen)
+                        cal_parity_pens.append(_side_parity_penalty(summary, self.cfg))
                         min_cal_side_ratio = min(min_cal_side_ratio, summary.side_balance_ratio)
 
                     mean_cal_sharpe = float(np.mean(cal_sharpes))
@@ -462,25 +669,44 @@ class PolicySelector:
                     mdd_pen = self.cfg.mdd_penalty_weight * max(
                         0.0, worst_cal_mdd - self.cfg.max_mdd_penalty_threshold
                     )
-                    trade_pen = cal_trade_pen
+                    max_hard_pen = float(np.max(cal_hard_trade_pens))
+                    if max_hard_pen > 0.0:
+                        trade_pen = max_hard_pen
+                    elif cal_soft_trade_pens:
+                        trade_pen = (
+                            float(np.mean(cal_soft_trade_pens))
+                            if self.cfg.vol_adaptive_trade_floor
+                            else float(np.max(cal_soft_trade_pens))
+                        )
+                    else:
+                        trade_pen = 0.0
                     cal_side_pen = (
                         1.5
                         if self.cfg.min_side_trade_ratio > 0.0
                         and min_cal_side_ratio < self.cfg.min_side_trade_ratio
                         else 0.0
                     )
+                    cal_parity_pen = float(np.max(cal_parity_pens)) if cal_parity_pens else 0.0
                     cal_drag_pen = _drag_penalty(worst_cal_drag, self.cfg.max_sharpe_drag)
-                    cand_complexity = policy.complexity + (0.25 if meta_thr > 0.0 else 0.0)
+                    debias_comp = (
+                        0.15
+                        if center_window >= 2
+                        else (0.05 if abs(edge_bias_bps) > 1e-9 else 0.0)
+                    )
+                    cand_complexity = (
+                        policy.complexity + debias_comp + (0.25 if meta_thr > 0.0 else 0.0)
+                    )
                     cal_score = (
                         cal_base
                         - mdd_pen
                         - trade_pen
                         - cal_side_pen
+                        - cal_parity_pen
                         - cal_drag_pen
                         - self.cfg.complexity_penalty * cand_complexity
                     )
 
-                    val_plan = engine.generate_batch(val_ctx)
+                    val_plan = engine.generate_batch(val_ctx, warmup_ctx=val_warmup)
                     val_summary = evaluate_weights_summary(
                         weights=val_plan.target_weights,
                         ctx=val_ctx,
@@ -509,21 +735,23 @@ class PolicySelector:
         # Rank top candidates per policy family on Cal, then pick best stability-adjusted on Cal+Val
         by_cal = sorted(results, key=lambda r: r.cal_score, reverse=True)
         top_k = _select_top_per_policy(by_cal, per_policy=3)
-        best_val = max(top_k, key=lambda r: _val_selection_score(r, self.cfg))
+        best_val = max(
+            top_k, key=lambda r: _val_selection_score(r, self.cfg, ref_ann_vol=ref_ann_vol)
+        )
 
         # Earn Its Place: simplest eligible baseline (lowest complexity) vs best_val
         baseline = min(
             results,
             key=lambda r: (
                 self._candidate_complexity(r),
-                not _is_eligible_baseline(r, self.cfg),
+                not _is_eligible_baseline(r, self.cfg, ref_ann_vol=ref_ann_vol),
                 -r.cal_score,
             ),
         )
         hurdle_applied = False
         chosen = best_val
         if (
-            _is_eligible_baseline(baseline, self.cfg)
+            _is_eligible_baseline(baseline, self.cfg, ref_ann_vol=ref_ann_vol)
             and self._candidate_complexity(best_val) > self._candidate_complexity(baseline)
         ):
             base_metric = _selection_sharpe(baseline.val_metrics, self.cfg)
@@ -544,6 +772,7 @@ class PolicySelector:
             rebalance_delta=chosen.rebalance_delta,
             vol_target_annual=self.cfg.vol_target_annual,
             vol_lookback=self.cfg.vol_lookback,
+            vol_lock_on_entry=self.cfg.vol_lock_on_entry,
             periods_per_year=periods,
             min_confidence=self.cfg.min_confidence,
             execution_price=self.cfg.execution_price,
@@ -551,6 +780,8 @@ class PolicySelector:
             session_bar_minutes=self.cfg.session_bar_minutes,
             session_scaling=self.cfg.session_scaling,
             edge_center_window=chosen.edge_center_window,
+            edge_center_method=self.cfg.edge_center_method,
+            edge_center_min_warmup=self.cfg.edge_center_min_warmup,
             edge_bias_bps=chosen.edge_bias_bps,
             pipeline_preset=self.cfg.pipeline_preset,
             stages=[s.model_dump() for s in chosen_engine.pipeline.stage_specs()],
@@ -577,7 +808,9 @@ class PolicySelector:
         if use_auto:
             c_unit = max(float(cost_bps), 0.5)
             c_rt = 2.0 * c_unit
-            q70, q85, q90, q95 = np.quantile(cal_abs_edges, [0.70, 0.85, 0.90, 0.95])
+            q70, q85, q90, q95, q97, q98 = np.quantile(
+                cal_abs_edges, [0.70, 0.85, 0.90, 0.95, 0.97, 0.98]
+            )
             deadzone_mults = sorted(
                 {
                     round(max(2.5, float(q) / c_unit), 2)
@@ -586,6 +819,8 @@ class PolicySelector:
                         max(1.5 * c_rt, float(q85)),
                         max(1.75 * c_rt, float(q90)),
                         max(2.0 * c_rt, float(q95)),
+                        max(2.25 * c_rt, float(q97)),
+                        max(2.5 * c_rt, float(q98)),
                     )
                 }
             )
@@ -594,6 +829,7 @@ class PolicySelector:
                 {
                     round(max(c_rt, float(q70)), 2),
                     round(max(1.5 * c_rt, float(q90)), 2),
+                    round(max(2.0 * c_rt, float(q97)), 2),
                 }
             )
             deadzone_bps = sorted({round(c_rt, 2), round(1.5 * c_rt, 2)})
@@ -656,6 +892,7 @@ class PolicySelector:
             execution_price=self.cfg.execution_price,
             min_edge_cost_mult=self.cfg.meta_label_min_edge_cost_mult,
             use_realized_vol=use_vol,
+            use_exhaustion_features=self.cfg.meta_label_use_exhaustion_features,
         )
 
     def _collect_cal_upstream(
@@ -666,6 +903,7 @@ class PolicySelector:
         edge_center_window: int,
         periods: float,
         cal_contexts: Sequence[tuple[str, ExecutionContext, NDArray[np.int64]]],
+        cal_warmups: Sequence[ExecutionContext | None] | None = None,
     ) -> list[
         tuple[
             ExecutionContext,
@@ -673,19 +911,22 @@ class PolicySelector:
             NDArray[np.float64],
             NDArray[np.float64],
             NDArray[np.float64],
+            NDArray[np.float64],
         ]
     ]:
-        """Collect causal upstream signals per Cal segment (strictly no cross-embargo mixing)."""
+        """Collect causal upstream signals per Cal segment (strictly no cross-embargo return jumps)."""
         use_vol = (
             self.cfg.pipeline_preset != "pure_proba" and self.cfg.vol_target_annual is not None
         )
         cal_upstream = []
-        for _, seg_ctx, _ in cal_contexts:
+        for seg_i, (_, seg_ctx, _) in enumerate(cal_contexts):
             n = len(seg_ctx.close_px)
             edges = np.empty(n, dtype=np.float64)
             stds = np.empty(n, dtype=np.float64)
             confs = entropy_confidence(seg_ctx.proba).astype(np.float64)
             vols = np.zeros(n, dtype=np.float64)
+            past_rets = np.zeros(n, dtype=np.float64)
+            wu_ctx = cal_warmups[seg_i] if cal_warmups is not None else None
             if edge_center_window < 2 and not use_vol:
                 edges[:] = edge_est.transform(seg_ctx.proba) - edge_bias_bps
                 stds[:] = edge_est.transform_std(seg_ctx.proba)
@@ -697,6 +938,8 @@ class PolicySelector:
                         edge_bias_bps=edge_bias_bps,
                         cal_center=False,
                         window=edge_center_window,
+                        center_method=self.cfg.edge_center_method,
+                        min_warmup=self.cfg.edge_center_min_warmup,
                     )
                     if (edge_center_window >= 2 or edge_bias_bps != 0.0)
                     else None
@@ -706,10 +949,51 @@ class PolicySelector:
                         vol_target_annual=self.cfg.vol_target_annual,
                         lookback=self.cfg.vol_lookback,
                         periods_per_year=periods,
+                        lock_on_entry=self.cfg.vol_lock_on_entry,
                     )
                     if use_vol
                     else None
                 )
+                if wu_ctx is not None and len(wu_ctx.close_px) > 0:
+                    if n > 0 and not np.isnat(seg_ctx.timestamps[0]):
+                        wu_ts = np.asarray(wu_ctx.timestamps)
+                        valid_wu = wu_ts[~np.isnat(wu_ts)]
+                        if valid_wu.size > 0 and valid_wu[-1] >= seg_ctx.timestamps[0]:
+                            raise DataLeakageError(
+                                "warmup_ctx must strictly precede target context chronologically (RULE-1)"
+                            )
+                    max_k = max(
+                        edge_center_window if edge_center_window >= 2 else 0,
+                        (self.cfg.vol_lookback + 1) if use_vol else 0,
+                    )
+                    if max_k > 0:
+                        start = max(0, len(wu_ctx.close_px) - max_k)
+                        wu_raw_e = edge_est.transform(wu_ctx.proba[start:])
+                        for wt in range(len(wu_raw_e)):
+                            if center is not None:
+                                st_w = ExecutionState(
+                                    bar=BarInput(
+                                        proba=wu_ctx.proba[start + wt],
+                                        score=float(wu_ctx.scores[start + wt]),
+                                        close=float(wu_ctx.close_px[start + wt]),
+                                        cost_bps=wu_ctx.cost_bps,
+                                        timestamp=wu_ctx.timestamps[start + wt],
+                                    ),
+                                    signals={
+                                        "edge_bps": float(wu_raw_e[wt]),
+                                        "raw_edge_bps": float(wu_raw_e[wt]),
+                                    },
+                                )
+                                center.step(st_w)
+                            if vol_ov is not None:
+                                vol_ov.step(
+                                    weight=0.0,
+                                    prev_weight=0.0,
+                                    close_t=float(wu_ctx.close_px[start + wt]),
+                                    confidence_t=1.0,
+                                )
+                        if vol_ov is not None:
+                            vol_ov.reset_position_state()
                 for t in range(n):
                     e_t = float(raw_e[t])
                     if center is not None:
@@ -734,7 +1018,8 @@ class PolicySelector:
                             confidence_t=float(confs[t]),
                         )
                         vols[t] = vol_ov.last_ann_vol
-            cal_upstream.append((seg_ctx, edges, stds, confs, vols))
+                        past_rets[t] = vol_ov.last_past_ret_z
+            cal_upstream.append((seg_ctx, edges, stds, confs, vols, past_rets))
         return cal_upstream
 
     def _compose(
@@ -755,6 +1040,7 @@ class PolicySelector:
                     vol_target_annual=self.cfg.vol_target_annual,
                     lookback=self.cfg.vol_lookback,
                     periods_per_year=periods,
+                    lock_on_entry=self.cfg.vol_lock_on_entry,
                 )
             )
         if self.cfg.min_confidence > 0.0:
@@ -770,6 +1056,8 @@ class PolicySelector:
             edge_center_window=(
                 self.cfg.edge_center_window if edge_center_window is None else edge_center_window
             ),
+            edge_center_method=self.cfg.edge_center_method,
+            edge_center_min_warmup=self.cfg.edge_center_min_warmup,
             edge_bias_bps=edge_bias_bps,
             pipeline_preset=self.cfg.pipeline_preset,
             meta_label_stage=meta_label_stage,
@@ -777,8 +1065,15 @@ class PolicySelector:
 
     @classmethod
     def _candidate_complexity(cls, cand: PolicyCandidateResult) -> float:
-        return cls._policy_complexity(cand.policy_name) + (
-            0.25 if cand.meta_label_threshold > 0.0 else 0.0
+        debias_comp = (
+            0.15
+            if cand.edge_center_window >= 2
+            else (0.05 if abs(cand.edge_bias_bps) > 1e-9 else 0.0)
+        )
+        return (
+            cls._policy_complexity(cand.policy_name)
+            + debias_comp
+            + (0.25 if cand.meta_label_threshold > 0.0 else 0.0)
         )
 
     @staticmethod

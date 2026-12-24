@@ -57,6 +57,7 @@ dual_direction_use_f3 = true
 dual_direction_max_temporal_eta2 = 0.12
 dual_regime_balance_power = 0.5
 dual_direction_tier_power = 1.0
+dual_direction_balance_prior = true
 
 [models]
 tournament_trials = 30
@@ -74,6 +75,7 @@ enabled_models = ["lightgbm", "xgboost", "catboost"]
 multiclass_mode = "factorized"
 regime_balance_power = 0.5
 direction_tier_power = 1.0
+balance_direction_prior = true
 tuning_objective = "dual_head"
 regime_tuning_trials = 40
 regime_complexity_penalty = 0.02
@@ -81,6 +83,7 @@ direction_logloss_weight = 0.25
 tournament_logloss_weight = 0.25
 turnover_penalty = 0.20
 symmetry_penalty = 0.25
+tail_inversion_penalty = 0.25
 
 [ensemble]
 min_weight = 0.05
@@ -118,10 +121,14 @@ exit_pct_grid = [0.45, 0.50, 0.55]
 rank_window = 2000
 vol_target_annual = 0.15
 vol_lookback = 42
+vol_lock_on_entry = true
 min_confidence = 0.05
 min_trades_per_segment = 20
-min_trades_per_day = 0.6
+min_trades_per_day = 0.35
+vol_adaptive_trade_floor = true
+trade_density_penalty_weight = 0.75
 min_side_trade_ratio = 0.15
+side_parity_penalty = 0.25
 max_sharpe_drag = 0.80
 hurdle_ratio = 0.05
 selection_metric = "daily_lcb"
@@ -129,11 +136,16 @@ selection_lcb_z = 0.5
 auto_scale_grid = true
 auto_debias = true
 edge_center_window = 500
+edge_center_method = "median"
+edge_center_min_warmup = 100
+causal_warmup = true
 meta_label_enabled = true
 meta_label_target = "trade_event"
 meta_label_mode = "entry_gate"
 meta_label_l2_alpha = 1.0
 meta_label_prune_quantiles = [0.0, 0.20, 0.35, 0.50]
+meta_label_use_exhaustion_features = true
+meta_label_min_oos_auc = 0.52
 
 [backtest]
 price_col = "Close"

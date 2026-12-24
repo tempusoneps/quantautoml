@@ -21,6 +21,7 @@ from quantautoml.execution.stages.builtin import (
 )
 from quantautoml.execution.stages.meta_label import (
     MetaLabelGateStage,
+    calc_binary_roc_auc,
     extract_meta_features,
     extract_trade_events,
 )
@@ -47,6 +48,7 @@ __all__ = [
     "StageSpec",
     "VolatilityTargetStage",
     "build_stage_from_spec",
+    "calc_binary_roc_auc",
     "extract_meta_features",
     "extract_trade_events",
     "minute_of_day_from_ts",

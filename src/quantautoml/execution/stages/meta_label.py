@@ -26,7 +26,43 @@ META_BASE_FEATURE_NAMES: tuple[str, ...] = (
     "confidence",
 )
 META_VOL_FEATURE_NAME: str = "realized_vol"
+META_EXHAUSTION_FEATURE_NAMES: tuple[str, ...] = (
+    "ev_zscore_sq",
+    "aligned_past_ret",
+)
 MetaGateMode = Literal["entry_gate", "scale"]
+
+
+def calc_binary_roc_auc(
+    y_true: NDArray[np.float64] | Sequence[float],
+    y_score: NDArray[np.float64] | Sequence[float],
+) -> float:
+    """Tie-aware binary ROC-AUC via Mann-Whitney U (pure NumPy; returns 0.5 if degenerate)."""
+    yt = np.asarray(y_true, dtype=np.float64)
+    ys = np.asarray(y_score, dtype=np.float64)
+    ok = np.isfinite(yt) & np.isfinite(ys)
+    yt, ys = yt[ok], ys[ok]
+    n = int(yt.size)
+    if n < 2:
+        return 0.5
+    pos = yt > 0.5
+    n_pos = int(np.sum(pos))
+    n_neg = n - n_pos
+    if n_pos == 0 or n_neg == 0:
+        return 0.5
+    order = np.argsort(ys, kind="mergesort")
+    ys_sorted = ys[order]
+    ranks = np.empty(n, dtype=np.float64)
+    i = 0
+    while i < n:
+        j = i + 1
+        while j < n and ys_sorted[j] == ys_sorted[i]:
+            j += 1
+        avg_rank = 0.5 * (float(i + 1) + float(j))
+        ranks[order[i:j]] = avg_rank
+        i = j
+    rank_sum_pos = float(np.sum(ranks[pos]))
+    return float((rank_sum_pos - 0.5 * float(n_pos) * float(n_pos + 1)) / float(n_pos * n_neg))
 
 
 def _sigmoid_scalar(z: float) -> float:
@@ -49,13 +85,19 @@ def extract_meta_features(
     side_sign: float,
     realized_vol: float = 0.0,
     use_realized_vol: bool = True,
+    past_ret_z: float = 0.0,
+    use_exhaustion_features: bool = False,
 ) -> NDArray[np.float64]:
     """Build a side-symmetric feature vector from predicted class probabilities & execution signals."""
     p = np.clip(np.asarray(proba, dtype=np.float64), 0.0, 1.0)
     total = float(np.sum(p))
     k = p.shape[0]
     if k == 0:
-        n_feat = len(META_BASE_FEATURE_NAMES) + (1 if use_realized_vol else 0)
+        n_feat = (
+            len(META_BASE_FEATURE_NAMES)
+            + (1 if use_realized_vol else 0)
+            + (len(META_EXHAUSTION_FEATURE_NAMES) if use_exhaustion_features else 0)
+        )
         return np.zeros(n_feat, dtype=np.float64)
     p = p / total if total > 0.0 else np.full(k, 1.0 / float(k), dtype=np.float64)
 
@@ -68,14 +110,19 @@ def extract_meta_features(
     conf_val = float(np.clip(confidence, 0.0, 1.0)) if np.isfinite(confidence) else 0.0
     _ = cost_bps  # retained in signature for interface stability
 
+    ev_z = abs_edge / safe_std
     vals = [
-        abs_edge / safe_std,
+        ev_z,
         p_aligned_tail,
         p_move,
         conf_val,
     ]
     if use_realized_vol:
         vals.append(float(realized_vol) if np.isfinite(realized_vol) else 0.0)
+    if use_exhaustion_features:
+        vals.append(min(ev_z * ev_z, 25.0))
+        signed_side = 1.0 if side_sign >= 0.0 else -1.0
+        vals.append(signed_side * (float(past_ret_z) if np.isfinite(past_ret_z) else 0.0))
     return np.asarray(vals, dtype=np.float64)
 
 
@@ -234,6 +281,7 @@ class MetaLabelGateStage(BaseExecutionStage):
         execution_price: Literal["close", "next_open"] = "next_open",
         min_edge_cost_mult: float = 1.0,
         use_realized_vol: bool = True,
+        use_exhaustion_features: bool = False,
         feature_mean: Sequence[float] | None = None,
         feature_std: Sequence[float] | None = None,
         weights: Sequence[float] | None = None,
@@ -255,12 +303,14 @@ class MetaLabelGateStage(BaseExecutionStage):
         self.execution_price: Literal["close", "next_open"] = execution_price
         self.min_edge_cost_mult = max(float(min_edge_cost_mult), 0.0)
         self.use_realized_vol = bool(use_realized_vol)
-        n_feat = len(META_BASE_FEATURE_NAMES) + (1 if self.use_realized_vol else 0)
-        self.feature_names: tuple[str, ...] = (
-            (*META_BASE_FEATURE_NAMES, META_VOL_FEATURE_NAME)
-            if self.use_realized_vol
-            else META_BASE_FEATURE_NAMES
-        )
+        self.use_exhaustion_features = bool(use_exhaustion_features)
+        names_list = list(META_BASE_FEATURE_NAMES)
+        if self.use_realized_vol:
+            names_list.append(META_VOL_FEATURE_NAME)
+        if self.use_exhaustion_features:
+            names_list.extend(META_EXHAUSTION_FEATURE_NAMES)
+        self.feature_names: tuple[str, ...] = tuple(names_list)
+        n_feat = len(self.feature_names)
         self.feature_mean: NDArray[np.float64] = (
             np.asarray(feature_mean, dtype=np.float64)
             if feature_mean is not None
@@ -322,6 +372,7 @@ class MetaLabelGateStage(BaseExecutionStage):
             execution_price=self.execution_price,
             min_edge_cost_mult=self.min_edge_cost_mult,
             use_realized_vol=self.use_realized_vol,
+            use_exhaustion_features=self.use_exhaustion_features,
             feature_mean=self.feature_mean.copy(),
             feature_std=self.feature_std.copy(),
             weights=self.weights.copy(),
@@ -332,22 +383,46 @@ class MetaLabelGateStage(BaseExecutionStage):
         cloned.train_p_wins_ = self.train_p_wins_.copy()
         return cloned
 
+    @staticmethod
+    def _unpack_segment_tuple(
+        item: tuple[object, ...],
+    ) -> tuple[
+        ExecutionContext,
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64] | None,
+    ]:
+        if len(item) == 6:
+            return item[0], item[1], item[2], item[3], item[4], item[5]  # type: ignore[return-value]
+        return item[0], item[1], item[2], item[3], item[4], None  # type: ignore[return-value]
+
+    @staticmethod
+    def _unpack_event_tuple(
+        item: tuple[object, ...],
+    ) -> tuple[
+        ExecutionContext,
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64],
+        NDArray[np.float64] | None,
+    ]:
+        if len(item) == 7:
+            return item[0], item[1], item[2], item[3], item[4], item[5], item[6]  # type: ignore[return-value]
+        return item[0], item[1], item[2], item[3], item[4], item[5], None  # type: ignore[return-value]
+
     def fit_from_segments(
         self,
-        segment_inputs: Sequence[
-            tuple[
-                ExecutionContext,
-                NDArray[np.float64],
-                NDArray[np.float64],
-                NDArray[np.float64],
-                NDArray[np.float64],
-            ]
-        ],
+        segment_inputs: Sequence[tuple[object, ...]],
     ) -> Self:
         """Fit L2-Logistic weights strictly within each calibration segment (no cross-embargo)."""
         X_rows: list[NDArray[np.float64]] = []
         y_rows: list[float] = []
-        for seg_ctx, edges, stds, confs, vols in segment_inputs:
+        for item in segment_inputs:
+            seg_ctx, edges, stds, confs, vols, past_rets = self._unpack_segment_tuple(item)
             fwd_bps = _segment_forward_return_bps(
                 seg_ctx,
                 horizon=self.horizon,
@@ -366,6 +441,7 @@ class MetaLabelGateStage(BaseExecutionStage):
                 if abs(e_t) < min_edge or e_t == 0.0:
                     continue
                 side = 1.0 if e_t > 0.0 else -1.0
+                pr_t = float(past_rets[t]) if (past_rets is not None and t < len(past_rets)) else 0.0
                 feat = extract_meta_features(
                     proba=proba64[t],
                     edge_bps=e_t,
@@ -375,6 +451,8 @@ class MetaLabelGateStage(BaseExecutionStage):
                     side_sign=side,
                     realized_vol=float(vols[t]) if t < len(vols) else 0.0,
                     use_realized_vol=self.use_realized_vol,
+                    past_ret_z=pr_t,
+                    use_exhaustion_features=self.use_exhaustion_features,
                 )
                 X_rows.append(feat)
                 y_rows.append(1.0 if (side * f_t) > rt_cost else 0.0)
@@ -409,27 +487,25 @@ class MetaLabelGateStage(BaseExecutionStage):
 
     def fit_from_trade_events(
         self,
-        segment_event_inputs: Sequence[
-            tuple[
-                ExecutionContext,
-                NDArray[np.float64],
-                NDArray[np.float64],
-                NDArray[np.float64],
-                NDArray[np.float64],
-                NDArray[np.float64],
-            ]
-        ],
+        segment_event_inputs: Sequence[tuple[object, ...]],
         *,
         min_events: int = 10,
     ) -> Self:
         """Fit L2-Logistic strictly on actual primary-policy entry events & realized net trade PnL.
 
-        Each tuple is ``(seg_ctx, primary_weights, edges, stds, confs, vols)``. Falls back to
-        ``fit_from_segments`` when fewer than ``min_events`` closed trades occur on calibration.
+        Each tuple is ``(seg_ctx, primary_weights, edges, stds, confs, vols[, past_rets])``. Falls
+        back to ``fit_from_segments`` when fewer than ``min_events`` closed trades occur on calibration.
         """
         X_rows: list[NDArray[np.float64]] = []
         y_rows: list[float] = []
-        for seg_ctx, weights, edges, stds, confs, vols in segment_event_inputs:
+        fallback_items: list[tuple[object, ...]] = []
+        for item in segment_event_inputs:
+            seg_ctx, weights, edges, stds, confs, vols, past_rets = self._unpack_event_tuple(item)
+            fallback_items.append(
+                (seg_ctx, edges, stds, confs, vols, past_rets)
+                if past_rets is not None
+                else (seg_ctx, edges, stds, confs, vols)
+            )
             events = extract_trade_events(
                 seg_ctx, weights, execution_price=self.execution_price
             )
@@ -440,6 +516,11 @@ class MetaLabelGateStage(BaseExecutionStage):
                 e_t = float(edges[t_entry])
                 if not np.isfinite(e_t):
                     continue
+                pr_t = (
+                    float(past_rets[t_entry])
+                    if (past_rets is not None and t_entry < len(past_rets))
+                    else 0.0
+                )
                 feat = extract_meta_features(
                     proba=proba64[t_entry],
                     edge_bps=e_t,
@@ -449,17 +530,14 @@ class MetaLabelGateStage(BaseExecutionStage):
                     side_sign=side,
                     realized_vol=float(vols[t_entry]) if t_entry < len(vols) else 0.0,
                     use_realized_vol=self.use_realized_vol,
+                    past_ret_z=pr_t,
+                    use_exhaustion_features=self.use_exhaustion_features,
                 )
                 X_rows.append(feat)
                 y_rows.append(1.0 if gross_bps > rt_cost else 0.0)
 
         if len(X_rows) < min_events:
-            return self.fit_from_segments(
-                [
-                    (seg_ctx, edges, stds, confs, vols)
-                    for seg_ctx, _, edges, stds, confs, vols in segment_event_inputs
-                ]
-            )
+            return self.fit_from_segments(fallback_items)
 
         X_mat = np.vstack(X_rows)
         y_vec = np.asarray(y_rows, dtype=np.float64)
@@ -478,20 +556,98 @@ class MetaLabelGateStage(BaseExecutionStage):
         self.train_p_wins_ = _sigmoid_array(Z @ w + b).astype(np.float64)
         return self
 
+    def evaluate_segments_auc(
+        self,
+        segment_inputs: Sequence[tuple[object, ...]],
+        *,
+        min_samples: int = 10,
+    ) -> float:
+        """Compute out-of-sample ROC-AUC on held-out bar-horizon segment labels."""
+        y_true: list[float] = []
+        y_score: list[float] = []
+        for item in segment_inputs:
+            seg_ctx, edges, stds, confs, vols, past_rets = self._unpack_segment_tuple(item)
+            fwd_bps = _segment_forward_return_bps(
+                seg_ctx,
+                horizon=self.horizon,
+                execution_price=self.execution_price,
+            )
+            proba64 = np.asarray(seg_ctx.proba, dtype=np.float64)
+            cost_bps = float(seg_ctx.cost_bps)
+            min_edge = self.min_edge_cost_mult * cost_bps
+            rt_cost = 2.0 * cost_bps
+            for t in range(len(seg_ctx.close_px)):
+                e_t = float(edges[t])
+                f_t = float(fwd_bps[t])
+                if not (np.isfinite(e_t) and np.isfinite(f_t)) or abs(e_t) < min_edge or e_t == 0.0:
+                    continue
+                side = 1.0 if e_t > 0.0 else -1.0
+                pr_t = float(past_rets[t]) if (past_rets is not None and t < len(past_rets)) else 0.0
+                y_score.append(
+                    self.predict_p_win(
+                        proba=proba64[t],
+                        edge_bps=e_t,
+                        std_bps=float(stds[t]),
+                        confidence=float(confs[t]),
+                        cost_bps=cost_bps,
+                        side_sign=side,
+                        realized_vol=float(vols[t]) if t < len(vols) else 0.0,
+                        past_ret_z=pr_t,
+                    )
+                )
+                y_true.append(1.0 if (side * f_t) > rt_cost else 0.0)
+        if len(y_true) < min_samples:
+            return 0.5
+        return calc_binary_roc_auc(y_true, y_score)
+
+    def evaluate_trade_events_auc(
+        self,
+        segment_event_inputs: Sequence[tuple[object, ...]],
+        *,
+        min_events: int = 4,
+    ) -> float:
+        """Compute out-of-sample ROC-AUC on held-out primary-policy closed trade events."""
+        y_true: list[float] = []
+        y_score: list[float] = []
+        for item in segment_event_inputs:
+            seg_ctx, weights, edges, stds, confs, vols, past_rets = self._unpack_event_tuple(item)
+            events = extract_trade_events(
+                seg_ctx, weights, execution_price=self.execution_price
+            )
+            proba64 = np.asarray(seg_ctx.proba, dtype=np.float64)
+            cost_bps = float(seg_ctx.cost_bps)
+            rt_cost = 2.0 * cost_bps
+            for t_entry, side, gross_bps in events:
+                e_t = float(edges[t_entry])
+                if not np.isfinite(e_t):
+                    continue
+                pr_t = (
+                    float(past_rets[t_entry])
+                    if (past_rets is not None and t_entry < len(past_rets))
+                    else 0.0
+                )
+                y_score.append(
+                    self.predict_p_win(
+                        proba=proba64[t_entry],
+                        edge_bps=e_t,
+                        std_bps=float(stds[t_entry]),
+                        confidence=float(confs[t_entry]),
+                        cost_bps=cost_bps,
+                        side_sign=side,
+                        realized_vol=float(vols[t_entry]) if t_entry < len(vols) else 0.0,
+                        past_ret_z=pr_t,
+                    )
+                )
+                y_true.append(1.0 if gross_bps > rt_cost else 0.0)
+        if len(y_true) < min_events:
+            return 0.5
+        return calc_binary_roc_auc(y_true, y_score)
+
     def fit(
         self,
         ctx: StageFitContext,
         *,
-        cal_upstream: Sequence[
-            tuple[
-                ExecutionContext,
-                NDArray[np.float64],
-                NDArray[np.float64],
-                NDArray[np.float64],
-                NDArray[np.float64],
-            ]
-        ]
-        | None = None,
+        cal_upstream: Sequence[tuple[object, ...]] | None = None,
     ) -> Self:
         if cal_upstream is not None:
             return self.fit_from_segments(cal_upstream)
@@ -521,6 +677,7 @@ class MetaLabelGateStage(BaseExecutionStage):
         cost_bps: float,
         side_sign: float,
         realized_vol: float = 0.0,
+        past_ret_z: float = 0.0,
     ) -> float:
         x = extract_meta_features(
             proba=proba,
@@ -531,6 +688,8 @@ class MetaLabelGateStage(BaseExecutionStage):
             side_sign=side_sign,
             realized_vol=realized_vol,
             use_realized_vol=self.use_realized_vol,
+            past_ret_z=past_ret_z,
+            use_exhaustion_features=self.use_exhaustion_features,
         )
         z = np.clip((x - self.feature_mean) / self.feature_std, -5.0, 5.0)
         logit = float(np.dot(self.weights, z) + self.bias)
@@ -567,6 +726,7 @@ class MetaLabelGateStage(BaseExecutionStage):
             cost_bps=state.bar.cost_bps,
             side_sign=side,
             realized_vol=state.signals.get("realized_vol", 0.0),
+            past_ret_z=state.signals.get("past_ret_z", 0.0),
         )
         state.signals["meta_p_win"] = p_win
         state.weight = self.apply_gate(
@@ -588,6 +748,7 @@ class MetaLabelGateStage(BaseExecutionStage):
                 "execution_price": self.execution_price,
                 "min_edge_cost_mult": self.min_edge_cost_mult,
                 "use_realized_vol": self.use_realized_vol,
+                "use_exhaustion_features": self.use_exhaustion_features,
                 "feature_names": list(self.feature_names),
                 "feature_mean": [float(v) for v in self.feature_mean],
                 "feature_std": [float(v) for v in self.feature_std],
@@ -608,6 +769,7 @@ class MetaLabelGateStage(BaseExecutionStage):
             execution_price=str(p.get("execution_price", "next_open")),  # type: ignore[arg-type]
             min_edge_cost_mult=float(p.get("min_edge_cost_mult", 1.0)),
             use_realized_vol=bool(p.get("use_realized_vol", True)),
+            use_exhaustion_features=bool(p.get("use_exhaustion_features", False)),
             feature_mean=p.get("feature_mean"),
             feature_std=p.get("feature_std"),
             weights=p.get("weights"),

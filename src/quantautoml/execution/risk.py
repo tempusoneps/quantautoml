@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections import deque
+import math
 
 import numpy as np
 
@@ -35,6 +36,8 @@ class VolatilityTargetOverlay(BaseRiskOverlay):
         vol_target_annual: float | None = 0.15,
         lookback: int = 42,
         periods_per_year: float = 12000.0,
+        *,
+        lock_on_entry: bool = False,
     ) -> None:
         if vol_target_annual is not None and vol_target_annual <= 0.0:
             raise ValueError("vol_target_annual must be > 0 or None")
@@ -43,17 +46,26 @@ class VolatilityTargetOverlay(BaseRiskOverlay):
         self.vol_target_annual = vol_target_annual
         self.lookback = int(lookback)
         self.periods_per_year = float(periods_per_year)
+        self.lock_on_entry = bool(lock_on_entry)
         self._sqrt_ppy = float(np.sqrt(self.periods_per_year))
         self._prev_close: float | None = None
         self._rets: deque[float] = deque()
         self._sum: float = 0.0
         self._sum_sq: float = 0.0
         self._last_ann_vol: float = 0.0
+        self._last_past_ret_z: float = 0.0
+        self._locked_scale: float | None = None
+        self._locked_dir: int = 0
 
     @property
     def last_ann_vol(self) -> float:
         """Latest causal annualized realized volatility (``0.0`` during warmup)."""
         return self._last_ann_vol
+
+    @property
+    def last_past_ret_z(self) -> float:
+        """Latest causal standardized cumulative return over ``lookback`` (``0.0`` during warmup)."""
+        return self._last_past_ret_z
 
     def reset(self) -> None:
         self._prev_close = None
@@ -61,6 +73,15 @@ class VolatilityTargetOverlay(BaseRiskOverlay):
         self._sum = 0.0
         self._sum_sq = 0.0
         self._last_ann_vol = 0.0
+        self._last_past_ret_z = 0.0
+        self._locked_scale = None
+        self._locked_dir = 0
+
+    def reset_position_state(self) -> None:
+        """Reset entry-lock and cross-boundary price anchor while preserving warm-up returns."""
+        self._prev_close = None
+        self._locked_scale = None
+        self._locked_dir = 0
 
     def step(
         self,
@@ -70,7 +91,8 @@ class VolatilityTargetOverlay(BaseRiskOverlay):
         close_t: float,
         confidence_t: float,
     ) -> float:
-        if self._prev_close is not None and self._prev_close > 0.0 and np.isfinite(close_t):
+        _ = confidence_t
+        if self._prev_close is not None and self._prev_close > 0.0 and math.isfinite(close_t):
             r = close_t / self._prev_close - 1.0
             if len(self._rets) == self.lookback:
                 old = self._rets.popleft()
@@ -83,15 +105,49 @@ class VolatilityTargetOverlay(BaseRiskOverlay):
 
         if len(self._rets) < self.lookback:
             self._last_ann_vol = 0.0
-            return float(np.clip(weight, -1.0, 1.0))
-        n = float(len(self._rets))
-        var = max(0.0, (self._sum_sq - (self._sum * self._sum) / n) / (n - 1.0))
-        ann_vol = float(np.sqrt(var)) * self._sqrt_ppy
-        self._last_ann_vol = ann_vol if np.isfinite(ann_vol) else 0.0
-        if self.vol_target_annual is None or not np.isfinite(ann_vol) or ann_vol <= 1e-12:
-            return float(np.clip(weight, -1.0, 1.0))
-        scale = min(1.0, self.vol_target_annual / ann_vol)
-        return float(np.clip(weight * scale, -1.0, 1.0))
+            self._last_past_ret_z = 0.0
+            cur_scale = 1.0
+        else:
+            n = float(len(self._rets))
+            var = (self._sum_sq - (self._sum * self._sum) / n) / (n - 1.0)
+            if var < 0.0:
+                var = 0.0
+            sd = math.sqrt(var)
+            ann_vol = sd * self._sqrt_ppy
+            self._last_ann_vol = ann_vol if math.isfinite(ann_vol) else 0.0
+            if math.isfinite(sd) and sd > 1e-12:
+                ret_z = self._sum / (sd * math.sqrt(n))
+                if math.isfinite(ret_z):
+                    self._last_past_ret_z = -5.0 if ret_z < -5.0 else (5.0 if ret_z > 5.0 else ret_z)
+                else:
+                    self._last_past_ret_z = 0.0
+            else:
+                self._last_past_ret_z = 0.0
+            if self.vol_target_annual is None or not math.isfinite(ann_vol) or ann_vol <= 1e-12:
+                cur_scale = 1.0
+            else:
+                ratio = self.vol_target_annual / ann_vol
+                cur_scale = 1.0 if ratio > 1.0 else ratio
+
+        if not self.lock_on_entry:
+            w = weight * cur_scale
+            return -1.0 if w < -1.0 else (1.0 if w > 1.0 else float(w))
+
+        if abs(weight) <= 1e-12:
+            self._locked_scale = None
+            self._locked_dir = 0
+            return 0.0
+        cur_dir = 1 if weight > 0.0 else -1
+        if (
+            abs(prev_weight) <= 1e-12
+            or prev_weight * weight < 0.0
+            or self._locked_scale is None
+            or cur_dir != self._locked_dir
+        ):
+            self._locked_scale = cur_scale
+            self._locked_dir = cur_dir
+        w = weight * self._locked_scale
+        return -1.0 if w < -1.0 else (1.0 if w > 1.0 else float(w))
 
 
 class EntropyGateOverlay(BaseRiskOverlay):

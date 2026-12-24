@@ -12,7 +12,7 @@ from numpy.typing import NDArray
 from quantautoml.common.exceptions import DataLeakageError
 from quantautoml.execution.contracts import ExecutionContext, OrderPlan
 from quantautoml.execution.edge import ExpectedReturnEdge, entropy_confidence
-from quantautoml.execution.policies import BaseOrderPolicy
+from quantautoml.execution.policies import BaseOrderPolicy, NeutralCrossHysteresisPolicy
 from quantautoml.execution.risk import (
     BaseRiskOverlay,
     EntropyGateOverlay,
@@ -98,6 +98,100 @@ class StreamingExecutionPipeline:
             stage.reset()
         self._prev_weight = 0.0
 
+    def reset_position_state(self) -> None:
+        """Reset active position/turnover state after warm-up while keeping rolling buffers."""
+        for stage in self._stages:
+            if isinstance(stage, PolicyStage):
+                if hasattr(stage.policy, "_state"):
+                    stage.policy._state = 0.0  # type: ignore[attr-defined]
+            elif isinstance(stage, VolatilityTargetStage):
+                stage.overlay.reset_position_state()
+            elif isinstance(stage, NoTradeBandStage):
+                stage.reset()
+        self._prev_weight = 0.0
+
+    def max_warmup_bars(self) -> int:
+        """Maximum trailing bars needed to fully warm up causal rolling buffers."""
+        max_k = 0
+        for stage in self._stages:
+            if isinstance(stage, EdgeCenterStage) and stage.window >= 2:
+                max_k = max(max_k, stage.window)
+            elif isinstance(stage, PolicyStage) and isinstance(
+                stage.policy, NeutralCrossHysteresisPolicy
+            ):
+                max_k = max(max_k, stage.policy.rank_window)
+            elif isinstance(stage, VolatilityTargetStage):
+                max_k = max(max_k, stage.overlay.lookback + 1)
+        return max_k
+
+    def warmup(
+        self,
+        warmup_ctx: ExecutionContext,
+        *,
+        target_first_ts: np.datetime64 | None = None,
+    ) -> None:
+        """Warm up causal rolling buffers from a strictly preceding segment (RULE-1 enforced)."""
+        if target_first_ts is not None and not np.isnat(target_first_ts):
+            wu_ts = np.asarray(warmup_ctx.timestamps)
+            valid_wu = wu_ts[~np.isnat(wu_ts)]
+            if valid_wu.size > 0 and valid_wu[-1] >= target_first_ts:
+                raise DataLeakageError(
+                    "warmup_ctx must strictly precede target context chronologically (RULE-1)"
+                )
+        n_wu = len(warmup_ctx.close_px)
+        max_k = self.max_warmup_bars()
+        if n_wu == 0 or max_k == 0:
+            return
+        start = max(0, n_wu - max_k)
+        proba64 = np.asarray(warmup_ctx.proba[start:], dtype=np.float64)
+        scores_tail = warmup_ctx.scores[start:]
+        close_tail = warmup_ctx.close_px[start:]
+        ts_tail = warmup_ctx.timestamps[start:]
+        n_tail = len(close_tail)
+        if self._stages and type(self._stages[0]) is EdgeEVStage:
+            edge_stage = self._stages[0]
+            v_edge = edge_stage.edge_estimator.transform(proba64)
+            v_std = edge_stage.edge_estimator.transform_std(proba64)
+            v_conf = entropy_confidence(proba64)
+            mods = (
+                (ts_tail.astype("datetime64[m]").astype(np.int64) % 1440)
+                if edge_stage.has_session_flat
+                else None
+            )
+            for t in range(n_tail):
+                ts_t = ts_tail[t]
+                mod_t = None if mods is None or np.isnat(ts_t) else int(mods[t])
+                e_t = float(v_edge[t])
+                bar = BarInput(
+                    proba=proba64[t],
+                    score=float(scores_tail[t]),
+                    close=float(close_tail[t]),
+                    cost_bps=warmup_ctx.cost_bps,
+                    timestamp=ts_t,
+                )
+                self.step_from(
+                    bar,
+                    initial_signals={
+                        "edge_bps": e_t,
+                        "raw_edge_bps": e_t,
+                        "std_bps": float(v_std[t]),
+                        "confidence": float(v_conf[t]),
+                        "tau_rem": edge_stage.tau_rem(mod_t),
+                    },
+                    start_index=1,
+                )
+        else:
+            for t in range(n_tail):
+                bar = BarInput(
+                    proba=proba64[t],
+                    score=float(scores_tail[t]),
+                    close=float(close_tail[t]),
+                    cost_bps=warmup_ctx.cost_bps,
+                    timestamp=ts_tail[t],
+                )
+                self.step(bar)
+        self.reset_position_state()
+
     def step_from(
         self,
         bar: BarInput,
@@ -182,6 +276,7 @@ class ExecutionPipeline:
             NDArray[np.float64],
             NDArray[np.float64],
             NDArray[np.float64],
+            NDArray[np.float64],
         ]
     ]:
         if not ctx.cal_segments or not upstream_stages:
@@ -194,6 +289,7 @@ class ExecutionPipeline:
                 NDArray[np.float64],
                 NDArray[np.float64],
                 NDArray[np.float64],
+                NDArray[np.float64],
             ]
         ] = []
         for _, seg_ctx, _ in ctx.cal_segments:
@@ -202,6 +298,7 @@ class ExecutionPipeline:
             stds = np.empty(n, dtype=np.float64)
             confs = np.empty(n, dtype=np.float64)
             vols = np.empty(n, dtype=np.float64)
+            past_rets = np.empty(n, dtype=np.float64)
             stream = prefix.create_stream()
             proba64 = np.asarray(seg_ctx.proba, dtype=np.float64)
             for t in range(n):
@@ -218,7 +315,8 @@ class ExecutionPipeline:
                 stds[t] = st.signals.get("std_bps", 1.0)
                 confs[t] = st.signals.get("confidence", 1.0)
                 vols[t] = st.signals.get("realized_vol", 0.0)
-            out.append((seg_ctx, edges, stds, confs, vols))
+                past_rets[t] = st.signals.get("past_ret_z", 0.0)
+            out.append((seg_ctx, edges, stds, confs, vols, past_rets))
         return out
 
     @staticmethod
@@ -264,10 +362,18 @@ class ExecutionPipeline:
         cloned = [deepcopy(stage) for stage in self._stages]
         return StreamingExecutionPipeline(cloned)
 
-    def generate_batch(self, ctx: ExecutionContext) -> OrderPlan:
+    def generate_batch(
+        self,
+        ctx: ExecutionContext,
+        *,
+        warmup_ctx: ExecutionContext | None = None,
+    ) -> OrderPlan:
         """Run the pipeline over an ``ExecutionContext`` with exact streaming parity."""
         stream = self.create_stream()
         n = len(ctx.close_px)
+        if warmup_ctx is not None:
+            first_ts = ctx.timestamps[0] if n > 0 else None
+            stream.warmup(warmup_ctx, target_first_ts=first_ts)
         weights = np.empty(n, dtype=np.float64)
         edge_bps = np.empty(n, dtype=np.float64)
         confidence = np.empty(n, dtype=np.float64)
@@ -348,8 +454,11 @@ class ExecutionPipeline:
         edge_bias_bps: float = 0.0,
         edge_cal_center: bool = False,
         edge_center_window: int = 0,
+        edge_center_method: Literal["mean", "median"] = "mean",
+        edge_center_min_warmup: int = 0,
         vol_target_annual: float | None = None,
         vol_lookback: int = 42,
+        vol_lock_on_entry: bool = False,
         periods_per_year: float = 12000.0,
         min_confidence: float = 0.0,
         meta_label_stage: MetaLabelGateStage | None = None,
@@ -373,6 +482,8 @@ class ExecutionPipeline:
                     edge_bias_bps=edge_bias_bps,
                     cal_center=edge_cal_center,
                     window=edge_center_window,
+                    center_method=edge_center_method,
+                    min_warmup=edge_center_min_warmup,
                 )
             )
 
@@ -399,6 +510,7 @@ class ExecutionPipeline:
                     vol_target_annual=vol_target_annual,
                     lookback=vol_lookback,
                     periods_per_year=periods_per_year,
+                    lock_on_entry=vol_lock_on_entry,
                 )
             )
         stages.extend(vol_stages)

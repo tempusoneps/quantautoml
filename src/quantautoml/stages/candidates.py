@@ -31,6 +31,7 @@ def fit_oof_candidates(
     multiclass_mode: str = "flat",
     regime_balance_power: float = 0.5,
     direction_tier_power: float = 1.0,
+    balance_direction_prior: bool = True,
     regime_feature_idx: Sequence[int] | None = None,
     direction_feature_idx: Sequence[int] | None = None,
 ) -> list[TunedCandidate]:
@@ -50,6 +51,7 @@ def fit_oof_candidates(
             multiclass_mode=multiclass_mode,  # type: ignore[arg-type]
             regime_balance_power=regime_balance_power,
             direction_tier_power=direction_tier_power,
+            balance_direction_prior=balance_direction_prior,
             regime_params=reg_p,
             direction_params=dir_p,
             regime_feature_idx=regime_feature_idx,

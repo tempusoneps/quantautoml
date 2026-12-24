@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from numpy.typing import NDArray
 
@@ -19,11 +21,11 @@ class NoTradeBandController:
         self._prev = 0.0
 
     def step(self, target_weight: float) -> float:
-        if not np.isfinite(target_weight):
+        if not math.isfinite(target_weight):
             self._prev = 0.0
             return 0.0
         if self.delta == 0.0 or abs(target_weight - self._prev) >= self.delta:
-            self._prev = float(np.clip(target_weight, -1.0, 1.0))
+            self._prev = -1.0 if target_weight < -1.0 else (1.0 if target_weight > 1.0 else float(target_weight))
         return self._prev
 
     def apply(self, raw_weights: NDArray[np.float64]) -> NDArray[np.float64]:
