@@ -25,6 +25,40 @@ _MIN_SUBWINDOW = 20
 _MAX_SUBWINDOW = 500
 
 
+def calc_tail_inversion_penalty(
+    pred: NDArray[np.float32],
+    y: NDArray[np.float32 | np.int32],
+) -> float:
+    """Scale-invariant penalty for extreme-tail monotonicity inversion (D9 < D7-D8 or D0 > D1-D2).
+
+    Detects overfit leaf pockets at the extreme prediction deciles where the strongest predictions
+    underperform adjacent high-conviction deciles. Returns ``0.0`` when monotonic or sample size < 50.
+    """
+    p = np.asarray(pred, dtype=np.float64)
+    yv = np.asarray(y, dtype=np.float64)
+    ok = np.isfinite(p) & np.isfinite(yv)
+    p, yv = p[ok], yv[ok]
+    n = int(p.size)
+    if n < 50:
+        return 0.0
+    sd_p = float(np.std(p))
+    sd_y = float(np.std(yv))
+    if not (np.isfinite(sd_p) and np.isfinite(sd_y)) or sd_p <= 1e-12 or sd_y <= 1e-12:
+        return 0.0
+    order = np.argsort(p, kind="mergesort")
+    ranks = np.empty(n, dtype=np.float64)
+    ranks[order] = (np.arange(n, dtype=np.float64) + 0.5) / float(n)
+    top = yv[ranks >= 0.90]
+    upper = yv[(ranks >= 0.70) & (ranks < 0.90)]
+    lower = yv[(ranks >= 0.10) & (ranks < 0.30)]
+    bot = yv[ranks < 0.10]
+    if top.size < 3 or upper.size < 3 or lower.size < 3 or bot.size < 3:
+        return 0.0
+    inv_hi = max(0.0, (float(np.mean(upper)) - float(np.mean(top))) / sd_y)
+    inv_lo = max(0.0, (float(np.mean(bot)) - float(np.mean(lower))) / sd_y)
+    return float(min(inv_hi + inv_lo, 4.0))
+
+
 def fold_subwindow_ics(
     pred: NDArray[np.float32],
     y_fold: NDArray[np.float32 | np.int32],
@@ -202,6 +236,7 @@ class ModelTournament:
                 fold_ics: list[float] = []
                 sub_ics: list[float] = []
                 fold_loglosses: list[float] = []
+                fold_tail_invs: list[float] = []
                 oof_preds_list: list[float] = []
 
                 for train_idx, test_idx in folds:
@@ -214,6 +249,7 @@ class ModelTournament:
                         multiclass_mode=self.cfg.multiclass_mode,
                         regime_balance_power=self.cfg.regime_balance_power,
                         direction_tier_power=self.cfg.direction_tier_power,
+                        balance_direction_prior=self.cfg.balance_direction_prior,
                         regime_feature_idx=regime_feature_idx,
                         direction_feature_idx=direction_feature_idx,
                     )
@@ -242,6 +278,15 @@ class ModelTournament:
                     sub_ics.extend(
                         fold_subwindow_ics(pred, y[test_idx], ic_window=self.cfg.ic_window)
                     )
+                    if self.cfg.tail_inversion_penalty > 0.0:
+                        y_te_arr = np.asarray(y[test_idx])
+                        if np.issubdtype(y_te_arr.dtype, np.integer) and np.any(y_te_arr == -1):
+                            lbl_m = y_te_arr != -1
+                            fold_tail_invs.append(
+                                calc_tail_inversion_penalty(pred[lbl_m], y_te_arr[lbl_m])
+                            )
+                        else:
+                            fold_tail_invs.append(calc_tail_inversion_penalty(pred, y_te_arr))
 
                 mean_ic = float(np.mean(fold_ics))
                 sharpe = float(calc_ic_sharpe(np.array(sub_ics, dtype=np.float64)))
@@ -252,6 +297,8 @@ class ModelTournament:
                     obj_value = sharpe - self.cfg.tournament_logloss_weight * (
                         mean_logloss - log_n_classes
                     )
+                if self.cfg.tail_inversion_penalty > 0.0 and fold_tail_invs:
+                    obj_value -= self.cfg.tail_inversion_penalty * float(np.mean(fold_tail_invs))
 
                 score = TrialScore(
                     trial_id=global_trial_id,

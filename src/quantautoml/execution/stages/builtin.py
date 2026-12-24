@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left, insort
 from collections import deque
-from typing import Any, ClassVar, Self
+from typing import Any, ClassVar, Literal, Self
 
 import numpy as np
 from numpy.typing import NDArray
@@ -160,7 +161,7 @@ class EdgeEVStage(BaseExecutionStage):
 
 
 class EdgeCenterStage(BaseExecutionStage):
-    """Subtracts static Cal-prior ``edge_bias_bps`` and/or causal rolling mean over ``window``."""
+    """Subtracts static Cal-prior ``edge_bias_bps`` and/or causal rolling mean/median over ``window``."""
 
     name: ClassVar[str] = "edge_center"
     kind: ClassVar[StageKind] = "signal"
@@ -171,11 +172,18 @@ class EdgeCenterStage(BaseExecutionStage):
         edge_bias_bps: float = 0.0,
         cal_center: bool = False,
         window: int = 0,
+        center_method: Literal["mean", "median"] = "mean",
+        min_warmup: int = 0,
     ) -> None:
+        if center_method not in ("mean", "median"):
+            raise ValueError(f"Unsupported center_method: {center_method!r}")
         self.edge_bias_bps = float(edge_bias_bps)
         self.cal_center = bool(cal_center)
         self.window = max(int(window), 0)
+        self.center_method: Literal["mean", "median"] = center_method
+        self.min_warmup = max(int(min_warmup), 0)
         self._buf: deque[float] = deque()
+        self._sorted: list[float] = []
         self._sum: float = 0.0
 
     def fit(
@@ -190,11 +198,19 @@ class EdgeCenterStage(BaseExecutionStage):
         if cal_edges is not None:
             arr = np.asarray(cal_edges, dtype=np.float64)
             finite = arr[np.isfinite(arr)]
-            self.edge_bias_bps = float(np.mean(finite)) if finite.size > 0 else 0.0
+            if finite.size > 0:
+                self.edge_bias_bps = (
+                    float(np.median(finite))
+                    if self.center_method == "median"
+                    else float(np.mean(finite))
+                )
+            else:
+                self.edge_bias_bps = 0.0
         return self
 
     def reset(self) -> None:
         self._buf.clear()
+        self._sorted.clear()
         self._sum = 0.0
 
     def step(self, state: ExecutionState) -> None:
@@ -205,11 +221,32 @@ class EdgeCenterStage(BaseExecutionStage):
             return
         edge_t = float(raw_edge) - self.edge_bias_bps
         if self.window >= 2:
-            centered = edge_t - (self._sum / float(len(self._buf))) if self._buf else edge_t
+            req = max(1, self.min_warmup)
+            if len(self._buf) >= req:
+                if self.center_method == "median":
+                    m = len(self._sorted)
+                    mid = m // 2
+                    center = (
+                        self._sorted[mid]
+                        if (m % 2 == 1)
+                        else 0.5 * (self._sorted[mid - 1] + self._sorted[mid])
+                    )
+                else:
+                    center = self._sum / float(len(self._buf))
+                centered = edge_t - center
+            else:
+                centered = edge_t
             if len(self._buf) == self.window:
-                self._sum -= self._buf.popleft()
+                old = self._buf.popleft()
+                self._sum -= old
+                if self.center_method == "median":
+                    idx = bisect_left(self._sorted, old)
+                    if idx < len(self._sorted) and self._sorted[idx] == old:
+                        self._sorted.pop(idx)
             self._buf.append(edge_t)
             self._sum += edge_t
+            if self.center_method == "median":
+                insort(self._sorted, edge_t)
             edge_t = float(centered)
         state.signals["edge_bps"] = edge_t
 
@@ -221,6 +258,8 @@ class EdgeCenterStage(BaseExecutionStage):
                 "edge_bias_bps": self.edge_bias_bps,
                 "cal_center": self.cal_center,
                 "window": self.window,
+                "center_method": self.center_method,
+                "min_warmup": self.min_warmup,
             },
         )
 
@@ -231,6 +270,8 @@ class EdgeCenterStage(BaseExecutionStage):
             edge_bias_bps=float(p.get("edge_bias_bps", 0.0)),
             cal_center=bool(p.get("cal_center", False)),
             window=int(p.get("window", 0)),
+            center_method=str(p.get("center_method", "mean")),  # type: ignore[arg-type]
+            min_warmup=int(p.get("min_warmup", 0)),
         )
 
 
@@ -312,6 +353,7 @@ class VolatilityTargetStage(BaseExecutionStage):
         lookback: int = 42,
         periods_per_year: float = 12000.0,
         *,
+        lock_on_entry: bool = False,
         overlay: VolatilityTargetOverlay | None = None,
     ) -> None:
         self.overlay = (
@@ -321,6 +363,7 @@ class VolatilityTargetStage(BaseExecutionStage):
                 vol_target_annual=vol_target_annual,
                 lookback=lookback,
                 periods_per_year=periods_per_year,
+                lock_on_entry=lock_on_entry,
             )
         )
 
@@ -335,6 +378,7 @@ class VolatilityTargetStage(BaseExecutionStage):
             confidence_t=state.signals.get("confidence", 1.0),
         )
         state.signals["realized_vol"] = self.overlay.last_ann_vol
+        state.signals["past_ret_z"] = self.overlay.last_past_ret_z
 
     def to_spec(self) -> StageSpec:
         return StageSpec(
@@ -344,6 +388,7 @@ class VolatilityTargetStage(BaseExecutionStage):
                 "vol_target_annual": self.overlay.vol_target_annual,
                 "lookback": self.overlay.lookback,
                 "periods_per_year": self.overlay.periods_per_year,
+                "lock_on_entry": self.overlay.lock_on_entry,
             },
         )
 
@@ -355,6 +400,7 @@ class VolatilityTargetStage(BaseExecutionStage):
             vol_target_annual=None if vta is None else float(vta),
             lookback=int(p.get("lookback", 42)),
             periods_per_year=float(p.get("periods_per_year", 12000.0)),
+            lock_on_entry=bool(p.get("lock_on_entry", False)),
         )
 
 

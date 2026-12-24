@@ -145,6 +145,7 @@ class FeaturesConfig(_Strict):
     dual_direction_max_temporal_eta2: float | None = Field(default=None, gt=0.0, lt=1.0)
     dual_regime_balance_power: float = Field(default=0.5, ge=0.0, le=1.0)
     dual_direction_tier_power: float = Field(default=1.0, ge=0.0, le=2.0)
+    dual_direction_balance_prior: bool = True
 
     @field_validator("winsorize_quantiles")
     @classmethod
@@ -211,6 +212,7 @@ class ModelsConfig(_Strict):
     multiclass_mode: Literal["flat", "factorized"] = "factorized"
     regime_balance_power: float = Field(default=0.5, ge=0.0, le=1.0)
     direction_tier_power: float = Field(default=1.0, ge=0.0, le=2.0)
+    balance_direction_prior: bool = True
     tuning_objective: Literal["ic_sharpe", "dual_head"] = "ic_sharpe"
     regime_tuning_trials: int = Field(default=40, ge=1)
     regime_complexity_penalty: float = Field(default=0.02, ge=0.0)
@@ -218,6 +220,7 @@ class ModelsConfig(_Strict):
     tournament_logloss_weight: float = Field(default=0.25, ge=0.0)
     turnover_penalty: float = Field(default=0.0, ge=0.0)
     symmetry_penalty: float = Field(default=0.0, ge=0.0)
+    tail_inversion_penalty: float = Field(default=0.0, ge=0.0)
 
     @field_validator("enabled_models")
     @classmethod
@@ -381,12 +384,19 @@ class ExecutionConfig(_Strict):
     rank_window: int = Field(default=500, ge=20)
     vol_target_annual: float | None = Field(default=0.15, gt=0.0)
     vol_lookback: int = Field(default=42, ge=5)
+    vol_lock_on_entry: bool = False
     min_confidence: float = Field(default=0.0, ge=0.0, lt=1.0)
     min_trades_per_segment: int = Field(default=20, ge=1)
     min_trades_per_day: float | None = Field(default=None, gt=0.0)
+    vol_adaptive_trade_floor: bool = False
+    trade_density_penalty_weight: float = Field(default=2.0, ge=0.0)
     min_side_trade_ratio: float = Field(default=0.0, ge=0.0, le=0.5)
+    side_parity_penalty: float = Field(default=0.0, ge=0.0)
     max_sharpe_drag: float | None = Field(default=None, gt=0.0)
     edge_center_window: int = Field(default=0, ge=0)
+    edge_center_method: Literal["mean", "median"] = "mean"
+    edge_center_min_warmup: int = Field(default=0, ge=0)
+    causal_warmup: bool = False
     max_mdd_penalty_threshold: float = Field(default=0.18, gt=0.0)
     mdd_penalty_weight: float = Field(default=5.0, ge=0.0)
     complexity_penalty: float = Field(default=0.05, ge=0.0)
@@ -405,6 +415,8 @@ class ExecutionConfig(_Strict):
     meta_label_prune_quantiles: list[float] | None = Field(default=None)
     meta_label_scale_full_prob: float = Field(default=0.65, gt=0.0, le=1.0)
     meta_label_min_edge_cost_mult: float = Field(default=1.0, ge=0.0)
+    meta_label_use_exhaustion_features: bool = False
+    meta_label_min_oos_auc: float = Field(default=0.0, ge=0.0, le=1.0)
 
     @field_validator("candidates")
     @classmethod

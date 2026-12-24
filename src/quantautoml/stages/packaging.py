@@ -86,6 +86,7 @@ def run_packaging_stage(
             multiclass_mode=cfg.models.multiclass_mode,
             regime_balance_power=cfg.models.regime_balance_power,
             direction_tier_power=cfg.models.direction_tier_power,
+            balance_direction_prior=cfg.models.balance_direction_prior,
             regime_feature_idx=reg_idx,
             direction_feature_idx=dir_idx,
         )

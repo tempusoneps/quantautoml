@@ -78,6 +78,11 @@ class ExecutionMetricsSummary(BaseModel):
     long_trades: int = 0
     short_trades: int = 0
     side_balance_ratio: float = 0.5
+    long_net_return_pct: float = 0.0
+    short_net_return_pct: float = 0.0
+    long_net_sharpe: float = 0.0
+    short_net_sharpe: float = 0.0
+    ann_vol: float = 0.0
 
 
 class PolicyArtifact(BaseModel):
@@ -95,6 +100,7 @@ class PolicyArtifact(BaseModel):
     rebalance_delta: float
     vol_target_annual: float | None
     vol_lookback: int
+    vol_lock_on_entry: bool = False
     periods_per_year: float
     min_confidence: float
     execution_price: Literal["close", "next_open"]
@@ -102,6 +108,8 @@ class PolicyArtifact(BaseModel):
     session_bar_minutes: int = 5
     session_scaling: bool = True
     edge_center_window: int = 0
+    edge_center_method: Literal["mean", "median"] = "mean"
+    edge_center_min_warmup: int = 0
     edge_bias_bps: float = 0.0
     pipeline_preset: Literal["standard", "pure_proba"] = "standard"
     stages: list[dict[str, Any]] = Field(default_factory=list)

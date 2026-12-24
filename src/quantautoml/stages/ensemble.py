@@ -59,6 +59,7 @@ def prepare_calibration_inputs(
     mc_mode = cfg.models.multiclass_mode if cfg.models is not None else "flat"
     reg_pow = cfg.models.regime_balance_power if cfg.models is not None else 0.5
     dir_pow = cfg.models.direction_tier_power if cfg.models is not None else 1.0
+    bal_dir = cfg.models.balance_direction_prior if cfg.models is not None else True
     reg_idx = funnel.regime_feature_indices_ if funnel is not None else None
     dir_idx = funnel.direction_feature_indices_ if funnel is not None else None
 
@@ -89,6 +90,7 @@ def prepare_calibration_inputs(
                 multiclass_mode=mc_mode,
                 regime_balance_power=reg_pow,
                 direction_tier_power=dir_pow,
+                balance_direction_prior=bal_dir,
                 regime_feature_idx=reg_idx,
                 direction_feature_idx=dir_idx,
             )
@@ -116,6 +118,7 @@ def prepare_calibration_inputs(
             multiclass_mode=mc_mode,
             regime_balance_power=reg_pow,
             direction_tier_power=dir_pow,
+            balance_direction_prior=bal_dir,
             regime_feature_idx=reg_idx,
             direction_feature_idx=dir_idx,
         )
@@ -130,6 +133,7 @@ def prepare_calibration_inputs(
             multiclass_mode=mc_mode,
             regime_balance_power=reg_pow,
             direction_tier_power=dir_pow,
+            balance_direction_prior=bal_dir,
             regime_feature_idx=reg_idx,
             direction_feature_idx=dir_idx,
         )

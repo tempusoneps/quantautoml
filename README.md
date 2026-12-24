@@ -269,6 +269,7 @@ dual_direction_max_features = 25
 dual_direction_use_f3 = false
 dual_regime_balance_power = 0.5
 dual_direction_tier_power = 1.0
+dual_direction_balance_prior = true
 ```
 
 | Khóa | Mặc định | Ràng buộc | Tầng lọc | Ý nghĩa chi tiết |
@@ -315,6 +316,7 @@ dual_direction_tier_power = 1.0
 | `features.dual_direction_max_temporal_eta2` | `None` | `(0.0, 1.0)` hoặc `None` | **dual_gbdt (Direction)** | Tùy chọn: chặn biến time-proxy riêng cho nhánh Direction theo ANOVA $\eta^2$ (vd. `0.12`) trong khi vẫn giữ biến biến động chậm cho nhánh Regime. |
 | `features.dual_regime_balance_power` | `0.5` | `[0.0, 1.0]` | **dual_gbdt (Regime)** | Số mũ cân bằng tần suất lớp $w_z \propto \pi_z^{-\alpha}$ khi chấm gain importance GBDT cho nhánh Regime. |
 | `features.dual_direction_tier_power` | `1.0` | `[0.0, 2.0]` | **dual_gbdt (Direction)** | Số mũ trọng số theo độ lớn biên $w_{\text{dir}} \propto z^{\gamma}$ trên $\{z \ge 1\}$ khi chấm gain importance GBDT cho nhánh Direction. |
+| `features.dual_direction_balance_prior` | `true` | `bool` | **dual_gbdt (Direction)** | Cân bằng tổng trọng số 50/50 giữa chiều dương và chiều âm trong từng tầng $z \ge 1$ khi chọn feature nhánh Direction. |
 
 ---
 
@@ -337,11 +339,13 @@ enabled_models            = ["lightgbm", "xgboost", "catboost"]
 multiclass_mode           = "factorized"  # "factorized" (Regime x Direction) hoặc "flat"
 regime_balance_power      = 0.5
 direction_tier_power      = 1.0
+balance_direction_prior   = true
 tuning_objective          = "ic_sharpe"   # "ic_sharpe" (mặc định) | "dual_head" (2 Optuna study tách riêng Regime & Direction)
 regime_tuning_trials      = 40
 regime_complexity_penalty = 0.02
 direction_logloss_weight  = 0.25
 tournament_logloss_weight = 0.25
+tail_inversion_penalty    = 0.0
 ```
 
 | Khóa | Mặc định | Ràng buộc | Mô tả chi tiết |
@@ -361,6 +365,7 @@ tournament_logloss_weight = 0.25
 | `models.multiclass_mode` | `"factorized"` | `"factorized"` \| `"flat"` | Kiến trúc phân loại đa lớp: `"factorized"` tách 2 đầu Regime + Direction (`FactorizedGBDCandidate`), `"flat"` huấn luyện 1 mô hình đa lớp phẳng. |
 | `models.regime_balance_power` | `0.5` | `[0.0, 1.0]` | Số mũ cân bằng tần suất $w_z \propto \pi_z^{-\alpha}$ cho đầu Regime (khi suy luận tự động Bayes-invert về $q_{\text{obs}}$). |
 | `models.direction_tier_power` | `1.0` | `[0.0, 2.0]` | Số mũ trọng số cường độ $w_{\text{dir}} \propto z^{\gamma}$ trên $\{z \ge 1\}$ cho đầu Direction. |
+| `models.balance_direction_prior` | `true` | `bool` | Cân bằng trọng số 50/50 dương/âm trong từng tầng độ lớn $z \ge 1$ của Direction Head nhằm triệt tiêu thiên kiến xu hướng bull/bear lịch sử của tập Train. |
 | `models.tuning_objective` | `"ic_sharpe"` | `"ic_sharpe"` \| `"dual_head"` | Chế độ hàm mục tiêu Optuna: `"ic_sharpe"` (1 study chung) hoặc `"dual_head"` (tách 2 study độc lập: Study 1 Regime tối ưu $-\text{LogLoss}(q_{\text{obs}}, z)$, Study 2 Direction tối ưu $\text{IC Sharpe} - \alpha_{\text{dir}}(\text{LL}_{\text{dir}} - \ln 2)$). |
 | `models.regime_tuning_trials` | `40` | `>= 1` | Số lượng trial Optuna TPE dành cho **Study 1 (Regime Head)** khi `tuning_objective = "dual_head"`. |
 | `models.regime_complexity_penalty` | `0.02` | `>= 0.0` | Hệ số phạt độ phức tạp cho đầu Regime khi `tuning_objective = "dual_head"` (nhẹ hơn `complexity_penalty` để tránh underfit lớp biên). |
@@ -368,6 +373,7 @@ tournament_logloss_weight = 0.25
 | `models.tournament_logloss_weight` | `0.25` | `>= 0.0` | Trọng số phạt vượt chuẩn Multiclass LogLoss $(\text{mean\_logloss} - \ln C)$ trong `ModelTournament` khi `tuning_objective = "dual_head"`. |
 | `models.turnover_penalty` | `0.0` | `>= 0.0` | Hệ số phạt độ giật tín hiệu dự báo (`1 - lag1_autocorr`) trên fold Walk-Forward trong `DeepOptunaTuner` nhằm ưu tiên mô hình mượt, ít vòng quay sau phí. |
 | `models.symmetry_penalty` | `0.0` | `>= 0.0` | Hệ số phạt lệch hiệu năng giữa chiều tăng và chiều giảm (`|Recall_+ - Recall_-|`) trên fold Walk-Forward trong `DeepOptunaTuner`. |
+| `models.tail_inversion_penalty` | `0.0` | `>= 0.0` | Hệ số phạt đảo chiều đuôi cực đoan (`D9 < D7-D8` hoặc `D0 > D1-D2`, chuẩn hóa theo $\sigma_y$) trong `ModelTournament` và `DeepOptunaTuner`. |
 
 ---
 

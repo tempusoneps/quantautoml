@@ -92,7 +92,7 @@ class CostAwareDeadzonePolicy(BaseOrderPolicy):
         std_bps_t: float = 0.0,
         tau_rem: float = 1.0,
     ) -> float:
-        if not np.isfinite(edge_bps_t):
+        if not math.isfinite(edge_bps_t):
             self._state = 0.0
             return 0.0
         enter_thr = self.cost_multiplier * max(cost_bps, 0.5)
@@ -160,15 +160,15 @@ class NeutralCrossHysteresisPolicy(BaseOrderPolicy):
     ) -> float:
         if len(self._buf) == self.rank_window:
             old = self._buf.popleft()
-            if np.isfinite(old):
+            if math.isfinite(old):
                 idx = bisect_left(self._sorted, old)
                 if idx < len(self._sorted) and self._sorted[idx] == old:
                     self._sorted.pop(idx)
         self._buf.append(score_t)
-        if np.isfinite(score_t):
+        if math.isfinite(score_t):
             insort(self._sorted, score_t)
 
-        if not np.isfinite(score_t) or len(self._buf) < self.rank_window:
+        if not math.isfinite(score_t) or len(self._buf) < self.rank_window:
             self._state = 0.0
             return 0.0
         n_fin = len(self._sorted)
@@ -225,10 +225,10 @@ class ContinuousConvictionPolicy(BaseOrderPolicy):
         std_bps_t: float = 0.0,
         tau_rem: float = 1.0,
     ) -> float:
-        if not np.isfinite(edge_bps_t) or abs(edge_bps_t) <= self.deadzone_bps:
+        if not math.isfinite(edge_bps_t) or abs(edge_bps_t) <= self.deadzone_bps:
             return 0.0
         w = edge_bps_t / self.edge_scale_bps
-        return float(np.clip(w, -1.0, 1.0))
+        return -1.0 if w < -1.0 else (1.0 if w > 1.0 else float(w))
 
     def params_dict(self) -> dict[str, float | int | str | bool | None]:
         return {
@@ -270,16 +270,16 @@ class RiskAdjustedEVPolicy(BaseOrderPolicy):
         tau_rem: float = 1.0,
     ) -> float:
         if (
-            not np.isfinite(edge_bps_t)
-            or not np.isfinite(std_bps_t)
-            or not np.isfinite(tau_rem)
+            not math.isfinite(edge_bps_t)
+            or not math.isfinite(std_bps_t)
+            or not math.isfinite(tau_rem)
             or tau_rem <= 0.0
         ):
             self._state = 0.0
             return 0.0
         edge_rem = float(tau_rem) * float(edge_bps_t)
         std_rem = math.sqrt(float(tau_rem)) * float(std_bps_t)
-        if not np.isfinite(edge_rem) or not np.isfinite(std_rem) or std_rem <= 1e-6:
+        if not math.isfinite(edge_rem) or not math.isfinite(std_rem) or std_rem <= 1e-6:
             self._state = 0.0
             return 0.0
 

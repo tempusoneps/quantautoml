@@ -67,6 +67,8 @@ Các tham số điều khiển Phase 03b và cơ chế refit nằm trong `Models
 | `direction_logloss_weight` | `float` | `0.25` | `>= 0.0` | Trọng số phạt vượt chuẩn Binary LogLoss $\alpha_{\text{dir}}$ trong **Study 2 (Direction Head)** khi `tuning_objective = "dual_head"`. |
 | `turnover_penalty` | `float` | `0.0` | `>= 0.0` | Hệ số phạt độ giật dự báo $\lambda_{\text{turn}} \cdot \overline{\text{churn}}$ trên các fold Walk-Forward, với $\text{churn}(\hat{y}) = \text{clip}(1 - \text{corr}(z_{t-1}, z_t), 0, 2)$ (bất biến thang đo). |
 | `symmetry_penalty` | `float` | `0.0` | `>= 0.0` | Hệ số phạt lệch chiều $\lambda_{\text{sym}} \cdot \overline{\text{asym}}$ trên các fold Walk-Forward ($\left|\text{Recall}_+ - \text{Recall}_-\right|$ cho đầu nhị phân hoặc chênh lệch hit-rate quanh trung vị). |
+| `balance_direction_prior` | `bool` | `True` | Boolean | Cân bằng trọng số 50/50 dương/âm theo từng tầng $z \ge 1$ qua `compute_direction_sample_weights` trong Study 2 (Direction Head) và mọi bước refit. |
+| `tail_inversion_penalty` | `float` | `0.0` | `>= 0.0` | Hệ số phạt đảo chiều đuôi cực đoan $\lambda_{\text{tail}} \cdot \overline{\text{tail\_inv}}$ (`calc_tail_inversion_penalty`) trên các fold Walk-Forward cho cả single-study và Study 2 (Direction Head). |
 | *(từ `[split]`)* `horizon_h` | `int` | *(bắt buộc)* | `>= 1` | Truyền vào `embargo_bars` của `ExpandingWalkForwardSplitter`. |
 
 ---
@@ -124,8 +126,8 @@ trong đó $\text{clip01}(v) = \min(1.0, \max(0.01, v))$, và:
 
 Sau khi tích lũy danh sách `sub_ics` từ `fold_subwindow_ics()` qua các fold $0 \dots \text{step}$:
 $$\text{IC\_Sharpe}_{\le \text{step}} = \text{calc\_ic\_sharpe}(\text{sub\_ics})$$
-$$\text{objective\_val}_{\le \text{step}} = \text{IC\_Sharpe}_{\le \text{step}} - \lambda_{\text{complexity}} \cdot C(\theta) - \lambda_{\text{turn}} \cdot \overline{\text{churn}}_{\le \text{step}} - \lambda_{\text{sym}} \cdot \overline{\text{asym}}_{\le \text{step}}$$
-với $\lambda_{\text{complexity}} = \text{cfg.complexity\_penalty}$ (mặc định `0.25`), $\lambda_{\text{turn}} = \text{cfg.turnover\_penalty}$ (mặc định `0.0`), và $\lambda_{\text{sym}} = \text{cfg.symmetry\_penalty}$ (mặc định `0.0`). Ở chế độ `dual_head`, hai khoản phạt persistence & symmetry được áp vào **Study 2 (Direction Head)** cùng thành phần $-\alpha_{\text{dir}}(\text{LL}_{\text{dir}} - \ln 2)$.
+$$\text{objective\_val}_{\le \text{step}} = \text{IC\_Sharpe}_{\le \text{step}} - \lambda_{\text{complexity}} \cdot C(\theta) - \lambda_{\text{turn}} \cdot \overline{\text{churn}}_{\le \text{step}} - \lambda_{\text{sym}} \cdot \overline{\text{asym}}_{\le \text{step}} - \lambda_{\text{tail}} \cdot \overline{\text{tail\_inv}}_{\le \text{step}}$$
+với $\lambda_{\text{complexity}} = \text{cfg.complexity\_penalty}$ (mặc định `0.25`), $\lambda_{\text{turn}} = \text{cfg.turnover\_penalty}$ (mặc định `0.0`), $\lambda_{\text{sym}} = \text{cfg.symmetry\_penalty}$ (mặc định `0.0`), và $\lambda_{\text{tail}} = \text{cfg.tail\_inversion\_penalty}$ (mặc định `0.0`). Ở chế độ `dual_head`, các khoản phạt persistence, symmetry & tail inversion được áp vào **Study 2 (Direction Head)** cùng thành phần $-\alpha_{\text{dir}}(\text{LL}_{\text{dir}} - \ln 2)$ và dùng `compute_direction_sample_weights(..., balance_prior=cfg.balance_direction_prior)`.
 
 Khi trial hoàn tất toàn bộ fold không bị prune, tuner ghi `ic_sharpe` và `complexity` vào `trial.user_attrs` để tách biệt hiệu năng thô (`best_ic_sharpe`) khỏi điểm đã phạt (`best_score`).
 

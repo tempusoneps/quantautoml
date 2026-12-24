@@ -256,9 +256,13 @@ def run_execution_on_run_dir(
     dest.mkdir(parents=True, exist_ok=True)
     artifact_path, engine_path = export_order_engine(selection.artifact, dest)
 
-    # Generate blind OOS order plan once using frozen artifact
+    # Generate blind OOS order plan once using frozen artifact (with optional causal Val warm-up)
     engine = build_engine_from_artifact(selection.artifact)
-    oos_plan = engine.generate_batch(oos_ctx)
+    oos_plan = (
+        engine.generate_batch(oos_ctx, warmup_ctx=val_ctx)
+        if exec_cfg.causal_warmup
+        else engine.generate_batch(oos_ctx)
+    )
     oos_summary = evaluate_weights_summary(
         weights=oos_plan.target_weights,
         ctx=oos_ctx,

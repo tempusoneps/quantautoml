@@ -16,9 +16,11 @@ from quantautoml.common.exceptions import InvalidDataError
 from quantautoml.common.types import TaskType
 from quantautoml.metrics.ic import calc_ic_sharpe
 from quantautoml.models.candidates import BaseGBDCandidate, create_candidate
+from quantautoml.models.factorized import compute_direction_sample_weights
 from quantautoml.models.tournament import (
     adaptive_child_weight_bounds,
     adaptive_leaf_bounds,
+    calc_tail_inversion_penalty,
     fold_subwindow_ics,
 )
 from quantautoml.models.validation import ExpandingWalkForwardSplitter
@@ -380,10 +382,12 @@ class DeepOptunaTuner:
             ll_dirs: list[float] = []
             churns: list[float] = []
             asyms: list[float] = []
+            tail_invs: list[float] = []
             ic_sharpe_dir = 0.0
             mean_dir_ll = log2
             mean_churn = 0.0
             mean_asym = 0.0
+            mean_tail_inv = 0.0
             obj_val = -self.cfg.complexity_penalty * comp_dir
 
             for step, (train_idx, test_idx) in enumerate(folds):
@@ -393,10 +397,12 @@ class DeepOptunaTuner:
                     y_dir_tr = d_all[tr_dir_idx]
                     if int(np.unique(y_dir_tr).size) >= 2:
                         z_dir_tr = z_all[tr_dir_idx].astype(np.float64)
-                        dir_w_raw = np.power(z_dir_tr, self.cfg.direction_tier_power)
-                        dir_sw = (
-                            dir_w_raw / max(float(np.mean(dir_w_raw)), 1e-12)
-                        ).astype(np.float32)
+                        dir_sw = compute_direction_sample_weights(
+                            z_dir_tr,
+                            y_dir_tr,
+                            self.cfg.direction_tier_power,
+                            balance_prior=self.cfg.balance_direction_prior,
+                        )
                         direction_head = create_candidate(
                             name=model_name,
                             task_type=TaskType.BINARY_CLASSIFICATION,
@@ -426,6 +432,8 @@ class DeepOptunaTuner:
                             asyms.append(
                                 _directional_asymmetry(p_dir, d_all[te_dir_idx], is_binary_prob=True)
                             )
+                        if self.cfg.tail_inversion_penalty > 0.0:
+                            tail_invs.append(calc_tail_inversion_penalty(p_dir, y[te_dir_idx]))
 
                 ic_sharpe_dir = (
                     float(calc_ic_sharpe(np.array(sub_ics, dtype=np.float64)))
@@ -435,12 +443,14 @@ class DeepOptunaTuner:
                 mean_dir_ll = float(np.mean(ll_dirs)) if ll_dirs else log2
                 mean_churn = float(np.mean(churns)) if churns else 0.0
                 mean_asym = float(np.mean(asyms)) if asyms else 0.0
+                mean_tail_inv = float(np.mean(tail_invs)) if tail_invs else 0.0
                 obj_val = (
                     ic_sharpe_dir
                     - self.cfg.direction_logloss_weight * (mean_dir_ll - log2)
                     - self.cfg.complexity_penalty * comp_dir
                     - self.cfg.turnover_penalty * mean_churn
                     - self.cfg.symmetry_penalty * mean_asym
+                    - self.cfg.tail_inversion_penalty * mean_tail_inv
                 )
                 trial.report(obj_val, step=step)
                 if step >= 1 and trial.should_prune():
@@ -451,6 +461,7 @@ class DeepOptunaTuner:
             trial.set_user_attr("complexity", comp_dir)
             trial.set_user_attr("mean_churn", mean_churn)
             trial.set_user_attr("mean_asymmetry", mean_asym)
+            trial.set_user_attr("mean_tail_inversion", mean_tail_inv)
             return obj_val
 
         dir_study.optimize(direction_objective, n_trials=self.cfg.tuning_trials)
@@ -474,6 +485,7 @@ class DeepOptunaTuner:
             multiclass_mode=self.cfg.multiclass_mode,
             regime_balance_power=self.cfg.regime_balance_power,
             direction_tier_power=self.cfg.direction_tier_power,
+            balance_direction_prior=self.cfg.balance_direction_prior,
             regime_params=best_reg,
             direction_params=best_dir,
             regime_feature_idx=regime_feature_idx,
@@ -624,9 +636,11 @@ class DeepOptunaTuner:
                 sub_ics: list[float] = []
                 churns: list[float] = []
                 asyms: list[float] = []
+                tail_invs: list[float] = []
                 ic_sharpe = 0.0
                 mean_churn = 0.0
                 mean_asym = 0.0
+                mean_tail_inv = 0.0
                 objective_val = -self.cfg.complexity_penalty * complexity
 
                 for step, (train_idx, test_idx) in enumerate(folds):
@@ -639,6 +653,7 @@ class DeepOptunaTuner:
                         multiclass_mode=self.cfg.multiclass_mode,
                         regime_balance_power=self.cfg.regime_balance_power,
                         direction_tier_power=self.cfg.direction_tier_power,
+                        balance_direction_prior=self.cfg.balance_direction_prior,
                         regime_feature_idx=reg_idx_tuple,
                         direction_feature_idx=dir_idx_tuple,
                     )
@@ -657,15 +672,26 @@ class DeepOptunaTuner:
                                 is_binary_prob=(self.task_type == TaskType.BINARY_CLASSIFICATION),
                             )
                         )
+                    if self.cfg.tail_inversion_penalty > 0.0:
+                        y_te_arr = np.asarray(y[test_idx])
+                        if np.issubdtype(y_te_arr.dtype, np.integer) and np.any(y_te_arr == _UNLABELED):
+                            lbl_m = y_te_arr != _UNLABELED
+                            tail_invs.append(
+                                calc_tail_inversion_penalty(pred[lbl_m], y_te_arr[lbl_m])
+                            )
+                        else:
+                            tail_invs.append(calc_tail_inversion_penalty(pred, y_te_arr))
 
                     ic_sharpe = float(calc_ic_sharpe(np.array(sub_ics, dtype=np.float64)))
                     mean_churn = float(np.mean(churns)) if churns else 0.0
                     mean_asym = float(np.mean(asyms)) if asyms else 0.0
+                    mean_tail_inv = float(np.mean(tail_invs)) if tail_invs else 0.0
                     objective_val = (
                         ic_sharpe
                         - self.cfg.complexity_penalty * complexity
                         - self.cfg.turnover_penalty * mean_churn
                         - self.cfg.symmetry_penalty * mean_asym
+                        - self.cfg.tail_inversion_penalty * mean_tail_inv
                     )
                     # Report intermediate progress on the exact same scale as final objective
                     trial.report(objective_val, step=step)
@@ -677,6 +703,7 @@ class DeepOptunaTuner:
                 trial.set_user_attr("complexity", complexity)
                 trial.set_user_attr("mean_churn", mean_churn)
                 trial.set_user_attr("mean_asymmetry", mean_asym)
+                trial.set_user_attr("mean_tail_inversion", mean_tail_inv)
                 return objective_val
 
             study.optimize(objective, n_trials=self.cfg.tuning_trials)
@@ -697,6 +724,7 @@ class DeepOptunaTuner:
                 multiclass_mode=self.cfg.multiclass_mode,
                 regime_balance_power=self.cfg.regime_balance_power,
                 direction_tier_power=self.cfg.direction_tier_power,
+                balance_direction_prior=self.cfg.balance_direction_prior,
                 regime_feature_idx=reg_idx_tuple,
                 direction_feature_idx=dir_idx_tuple,
             )

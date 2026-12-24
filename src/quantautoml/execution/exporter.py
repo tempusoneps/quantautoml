@@ -67,6 +67,7 @@ def build_engine_from_artifact(artifact: PolicyArtifact) -> ComposedOrderEngine:
                 vol_target_annual=artifact.vol_target_annual,
                 lookback=artifact.vol_lookback,
                 periods_per_year=artifact.periods_per_year,
+                lock_on_entry=artifact.vol_lock_on_entry,
             )
         )
     if artifact.min_confidence > 0.0:
@@ -87,6 +88,8 @@ def build_engine_from_artifact(artifact: PolicyArtifact) -> ComposedOrderEngine:
         session_bar_minutes=artifact.session_bar_minutes,
         session_scaling=artifact.session_scaling,
         edge_center_window=artifact.edge_center_window,
+        edge_center_method=artifact.edge_center_method,
+        edge_center_min_warmup=artifact.edge_center_min_warmup,
         edge_bias_bps=artifact.edge_bias_bps,
         pipeline_preset=artifact.pipeline_preset,
         meta_label_stage=meta_stage,

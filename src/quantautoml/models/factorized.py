@@ -15,6 +15,40 @@ from quantautoml.models.candidates import BaseGBDCandidate, create_candidate
 _UNLABELED = -1
 
 
+def compute_direction_sample_weights(
+    z_dir: NDArray[np.int32] | NDArray[np.float64],
+    y_dir: NDArray[np.int32],
+    tier_power: float = 1.0,
+    *,
+    balance_prior: bool = True,
+) -> NDArray[np.float32]:
+    """Compute tier-weighted (and optionally per-tier 50/50 prior-balanced) direction weights.
+
+    When ``balance_prior=True``, within each barrier magnitude tier ``z`` containing both positive
+    (``y_dir == 1``) and negative (``y_dir == 0``) samples, positive and negative weights are
+    rescaled to equal 50/50 mass while preserving relative tier importance ``z ** tier_power``.
+    """
+    z_f = np.asarray(z_dir, dtype=np.float64)
+    if z_f.size == 0:
+        return np.empty(0, dtype=np.float32)
+    w = np.power(np.maximum(z_f, 1e-6), float(tier_power))
+    if balance_prior:
+        y_b = np.asarray(y_dir, dtype=np.int32)
+        z_int = np.rint(z_f).astype(np.int32)
+        for tier in np.unique(z_int):
+            t_mask = z_int == tier
+            pos_mask = t_mask & (y_b == 1)
+            neg_mask = t_mask & (y_b == 0)
+            n_pos = int(np.sum(pos_mask))
+            n_neg = int(np.sum(neg_mask))
+            if n_pos > 0 and n_neg > 0:
+                n_tot = float(n_pos + n_neg)
+                w[pos_mask] *= 0.5 * n_tot / float(n_pos)
+                w[neg_mask] *= 0.5 * n_tot / float(n_neg)
+    mean_w = float(np.mean(w))
+    return (w / max(mean_w, 1e-12)).astype(np.float32)
+
+
 def _validate_and_slice(
     X: NDArray[np.float32], idx: tuple[int, ...] | None, head_name: str
 ) -> NDArray[np.float32]:
@@ -52,6 +86,7 @@ class FactorizedGBDCandidate(BaseGBDCandidate):
         *,
         regime_balance_power: float = 0.5,
         direction_tier_power: float = 1.0,
+        balance_direction_prior: bool = True,
         regime_params: dict[str, Any] | None = None,
         direction_params: dict[str, Any] | None = None,
         regime_feature_idx: Sequence[int] | None = None,
@@ -66,6 +101,7 @@ class FactorizedGBDCandidate(BaseGBDCandidate):
         )
         self.regime_balance_power = float(regime_balance_power)
         self.direction_tier_power = float(direction_tier_power)
+        self.balance_direction_prior = bool(balance_direction_prior)
         self.regime_params_: dict[str, Any] = dict(
             regime_params if regime_params is not None else self.params
         )
@@ -180,8 +216,12 @@ class FactorizedGBDCandidate(BaseGBDCandidate):
         # 2. Clean Direction Head on non-neutral subset {z >= 1}
         y_dir = y_dir_all[dir_mask]
         z_dir = z_raw[dir_mask].astype(np.float64)
-        dir_w_raw = np.power(z_dir, self.direction_tier_power)
-        dir_sw = (dir_w_raw / max(float(np.mean(dir_w_raw)), 1e-12)).astype(np.float32)
+        dir_sw = compute_direction_sample_weights(
+            z_dir,
+            y_dir,
+            self.direction_tier_power,
+            balance_prior=self.balance_direction_prior,
+        )
         if sample_weight is not None:
             dir_sw = (dir_sw * np.asarray(sample_weight, dtype=np.float32)[dir_mask]).astype(
                 np.float32
