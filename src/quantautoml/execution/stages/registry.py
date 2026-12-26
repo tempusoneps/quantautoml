@@ -14,6 +14,7 @@ from quantautoml.execution.stages.builtin import (
     VolatilityTargetStage,
 )
 from quantautoml.execution.stages.meta_label import MetaLabelGateStage
+from quantautoml.execution.stages.tree_kelly import BoostedTreeKellyStage
 
 EXECUTION_STAGE_REGISTRY: dict[str, type[BaseExecutionStage]] = {
     EdgeEVStage.name: EdgeEVStage,
@@ -21,6 +22,7 @@ EXECUTION_STAGE_REGISTRY: dict[str, type[BaseExecutionStage]] = {
     PolicyStage.name: PolicyStage,
     VolatilityTargetStage.name: VolatilityTargetStage,
     MetaLabelGateStage.name: MetaLabelGateStage,
+    BoostedTreeKellyStage.name: BoostedTreeKellyStage,
     EntropyGateStage.name: EntropyGateStage,
     SessionFlatStage.name: SessionFlatStage,
     NoTradeBandStage.name: NoTradeBandStage,

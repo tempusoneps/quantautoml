@@ -36,6 +36,7 @@ from quantautoml.execution.stages.builtin import (
     VolatilityTargetStage,
 )
 from quantautoml.execution.stages.meta_label import MetaLabelGateStage
+from quantautoml.execution.stages.tree_kelly import BoostedTreeKellyStage
 from quantautoml.execution.turnover import NoTradeBandController
 
 _FORBIDDEN_FIT_SEGMENTS: tuple[str, ...] = ("val", "validation", "oos", "test")
@@ -461,7 +462,7 @@ class ExecutionPipeline:
         vol_lock_on_entry: bool = False,
         periods_per_year: float = 12000.0,
         min_confidence: float = 0.0,
-        meta_label_stage: MetaLabelGateStage | None = None,
+        meta_label_stage: MetaLabelGateStage | BoostedTreeKellyStage | None = None,
     ) -> ExecutionPipeline:
         """Build a standard or ``pure_proba`` execution pipeline from high-level components."""
         if preset not in ("standard", "pure_proba"):

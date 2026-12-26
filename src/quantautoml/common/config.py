@@ -368,6 +368,7 @@ _ALLOWED_EXECUTION_POLICIES = {
 class ExecutionConfig(_Strict):
     enabled: bool = True
     mode: Literal["select", "fixed"] = "select"
+    module: Literal["meta_label", "boosted_tree_kelly", "nsga2"] = "meta_label"
     candidates: list[str] = Field(
         default_factory=lambda: [
             "risk_adjusted_ev",
@@ -424,6 +425,23 @@ class ExecutionConfig(_Strict):
     meta_label_min_edge_cost_mult: float = Field(default=1.0, ge=0.0)
     meta_label_use_exhaustion_features: bool = False
     meta_label_min_oos_auc: float = Field(default=0.0, ge=0.0, le=1.0)
+    # Module 2: BoostedTreeKellyStage (when module == "boosted_tree_kelly")
+    tree_kelly_n_trees: int = Field(default=20, ge=1, le=100)
+    tree_kelly_max_depth: int = Field(default=2, ge=1, le=3)
+    tree_kelly_learning_rate: float = Field(default=0.08, gt=0.0, le=1.0)
+    tree_kelly_l2_lambda: float = Field(default=2.0, gt=0.0)
+    tree_kelly_min_child_samples: int = Field(default=15, ge=2)
+    tree_kelly_fraction: float = Field(default=0.5, ge=0.0, le=2.0)
+    tree_kelly_min_size: float = Field(default=0.25, gt=0.0, le=1.0)
+    # Module 3: NSGA2PolicyOptimizer (when module == "nsga2")
+    evo_population_size: int = Field(default=32, ge=8, le=200)
+    evo_generations: int = Field(default=15, ge=1, le=100)
+    evo_crossover_prob: float = Field(default=0.85, ge=0.0, le=1.0)
+    evo_mutation_prob: float = Field(default=0.20, ge=0.0, le=1.0)
+    evo_seed: int = Field(default=42, ge=0)
+    evo_pareto_val_limit: int = Field(default=12, ge=1, le=64)
+    evo_winrate_weight: float = Field(default=0.25, ge=0.0, le=5.0)
+    evo_return_weight: float = Field(default=0.15, ge=0.0, le=5.0)
 
     @field_validator("candidates")
     @classmethod

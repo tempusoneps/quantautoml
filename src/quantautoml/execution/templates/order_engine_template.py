@@ -57,8 +57,20 @@ class OrderEngine:
         self._meta_std = np.ones(0, dtype=np.float64)
         self._meta_weights = np.zeros(0, dtype=np.float64)
         self._meta_bias: float = 0.0
+        self._tk_enabled: bool = False
+        self._tk_threshold: float = 0.0
+        self._tk_lr: float = 0.08
+        self._tk_base_logit: float = 0.0
+        self._tk_kelly_fraction: float = 0.5
+        self._tk_min_size: float = 0.25
+        self._tk_payoff_ratio: float = 1.5
+        self._tk_kelly_ref: float = 0.25
+        self._tk_use_vol: bool = True
+        self._tk_trees: list[dict[str, list]] = []
         for st in cfg.get("stages", []):
-            if isinstance(st, dict) and st.get("name") == "meta_label_gate":
+            if not isinstance(st, dict):
+                continue
+            if st.get("name") == "meta_label_gate":
                 mp = st.get("params", {})
                 self._meta_threshold = float(mp.get("threshold", 0.0))
                 self._meta_mode = str(mp.get("mode", "entry_gate"))
@@ -72,6 +84,22 @@ class OrderEngine:
                 self._meta_weights = np.asarray(mp.get("weights", []), dtype=np.float64)
                 self._meta_bias = float(mp.get("bias", 0.0))
                 self._meta_enabled = self._meta_threshold > 0.0 and self._meta_weights.size > 0
+                break
+            if st.get("name") == "boosted_tree_kelly":
+                tp = st.get("params", {})
+                self._tk_threshold = float(tp.get("threshold", 0.0))
+                self._tk_lr = float(tp.get("learning_rate", 0.08))
+                self._tk_base_logit = float(tp.get("base_logit", 0.0))
+                self._tk_kelly_fraction = float(tp.get("kelly_fraction", 0.5))
+                self._tk_min_size = float(tp.get("min_size", 0.25))
+                self._tk_payoff_ratio = float(tp.get("payoff_ratio", 1.5))
+                self._tk_kelly_ref = max(float(tp.get("kelly_ref", 0.25)), 0.05)
+                self._tk_use_vol = bool(tp.get("use_realized_vol", True))
+                raw_trees = tp.get("trees", [])
+                self._tk_trees = list(raw_trees) if isinstance(raw_trees, list) else []
+                self._tk_enabled = self._tk_threshold > 0.0 and (
+                    len(self._tk_trees) > 0 or abs(self._tk_base_logit) > 1e-12
+                )
                 break
         self.reset()
 
@@ -316,6 +344,79 @@ class OrderEngine:
         mult = min(1.0, max(0.0, (p_win - self._meta_threshold) / span))
         return float(np.clip(adj_w * mult, -1.0, 1.0))
 
+    def _apply_tree_kelly_gate(
+        self,
+        *,
+        proba_t: np.ndarray,
+        eff_edge: float,
+        std_t: float,
+        conf_t: float,
+        realized_vol: float,
+        past_ret_z: float,
+        minute_of_day: int | None,
+        adj_w: float,
+    ) -> float:
+        if not self._tk_enabled or abs(adj_w) <= 1e-12:
+            return adj_w
+        is_new_or_flip = abs(self._prev_weight) <= 1e-9 or (adj_w * self._prev_weight < 0.0)
+        if not is_new_or_flip:
+            if self._tk_kelly_fraction <= 0.0:
+                return adj_w
+            capped = min(abs(self._prev_weight), abs(adj_w))
+            return float(math.copysign(capped, adj_w))
+        p = np.clip(np.asarray(proba_t, dtype=np.float64), 0.0, 1.0)
+        total = float(np.sum(p))
+        k = p.shape[0]
+        if k == 0:
+            return adj_w
+        p = p / total if total > 0.0 else np.full(k, 1.0 / float(k), dtype=np.float64)
+        half = k // 2
+        p_move = float(1.0 - p[half]) if (k % 2 == 1 and k >= 3) else 1.0
+        p_aligned_tail = float(p[-1]) if adj_w > 0.0 else float(p[0])
+        abs_edge = abs(float(eff_edge)) if math.isfinite(eff_edge) else 0.0
+        safe_std = max(float(std_t), 1e-6) if math.isfinite(std_t) else 1.0
+        ev_z = abs_edge / safe_std
+        vals = [
+            ev_z,
+            p_aligned_tail,
+            p_move,
+            float(np.clip(conf_t, 0.0, 1.0)) if math.isfinite(conf_t) else 0.0,
+        ]
+        if self._tk_use_vol:
+            vals.append(float(realized_vol) if math.isfinite(realized_vol) else 0.0)
+        vals.append(min(ev_z * ev_z, 25.0))
+        signed_side = 1.0 if adj_w > 0.0 else -1.0
+        vals.append(signed_side * (float(past_ret_z) if math.isfinite(past_ret_z) else 0.0))
+        phase = 0.5 if minute_of_day is None else min(max(float(minute_of_day) / 1440.0, 0.0), 1.0)
+        vals.append(phase)
+        x = np.asarray(vals, dtype=np.float64)
+        raw = self._tk_base_logit
+        for tree in self._tk_trees:
+            feats = tree["feature"]
+            thrs = tree["threshold"]
+            lefts = tree["left"]
+            rights = tree["right"]
+            values = tree["value"]
+            idx = 0
+            while True:
+                f = int(feats[idx])
+                if f < 0 or f >= x.size:
+                    raw += self._tk_lr * float(values[idx])
+                    break
+                idx = int(lefts[idx]) if float(x[f]) <= float(thrs[idx]) else int(rights[idx])
+        z_clip = max(-30.0, min(30.0, raw))
+        p_win = 1.0 / (1.0 + math.exp(-z_clip))
+        if p_win < self._tk_threshold:
+            return 0.0
+        if self._tk_kelly_fraction <= 0.0:
+            return adj_w
+        f_star = max(0.0, p_win - (1.0 - p_win) / self._tk_payoff_ratio)
+        raw_scale = self._tk_min_size + (1.0 - self._tk_min_size) * (
+            self._tk_kelly_fraction * f_star / self._tk_kelly_ref
+        )
+        scale = min(1.0, max(self._tk_min_size, raw_scale))
+        return float(np.clip(adj_w * scale, -1.0, 1.0))
+
     def step(
         self,
         proba_t: np.ndarray,
@@ -422,6 +523,17 @@ class OrderEngine:
             past_ret_z=past_ret_z,
             adj_w=adj_w,
         )
+        # BoostedTreeKelly gate/sizer stage
+        adj_w = self._apply_tree_kelly_gate(
+            proba_t=p,
+            eff_edge=eff_edge,
+            std_t=std_t,
+            conf_t=conf_t,
+            realized_vol=realized_vol,
+            past_ret_z=past_ret_z,
+            minute_of_day=minute_of_day,
+            adj_w=adj_w,
+        )
 
         # Entropy gate overlay
         if self._min_conf > 0.0 and self._prev_weight == 0.0 and adj_w != 0.0 and conf_t < self._min_conf:
@@ -477,7 +589,7 @@ class OrderEngine:
             )
         mods = (
             (timestamps.astype("datetime64[m]").astype(np.int64) % 1440)
-            if (self._flat_minutes is not None and timestamps is not None)
+            if ((self._flat_minutes is not None or self._tk_enabled) and timestamps is not None)
             else None
         )
         out = np.empty(n, dtype=np.float64)

@@ -221,11 +221,13 @@ quantautoml/
 │       │   │   ├── __init__.py       # Export hợp đồng stage, built-in stages, MetaLabelGateStage và registry
 │       │   │   ├── base.py           # BarInput, ExecutionState (signals), StageFitContext, StageSpec, BaseExecutionStage
 │       │   │   ├── builtin.py        # 7 stage chuẩn (EdgeEV, EdgeCenter, Policy, VolTarget, EntropyGate, SessionFlat, NoTradeBand)
-│       │   │   ├── meta_label.py     # ML Stage đầu tiên: MetaLabelGateStage (L2-Logistic thuần numpy)
+│       │   │   ├── meta_label.py     # Module 1: MetaLabelGateStage (L2-Logistic thuần numpy)
+│       │   │   ├── tree_kelly.py     # Module 2: BoostedTreeKellyStage (Shallow Boosted Trees + Fractional Kelly thuần numpy)
 │       │   │   └── registry.py       # EXECUTION_STAGE_REGISTRY, register_execution_stage(), build_stage_from_spec()
 │       │   ├── pipeline.py           # ExecutionPipeline & StreamingExecutionPipeline (fit chống leakage, Batch == Streaming)
 │       │   ├── engine.py             # ComposedOrderEngine (ủy quyền cho ExecutionPipeline) & StreamingOrderEngine
-│       │   ├── selector.py           # PolicySelector (Cal-A/Cal-B tournament + stability-aware Val score + hurdle)
+│       │   ├── evolutionary.py       # Module 3: NSGA2PolicyOptimizer (tiến hóa đa mục tiêu Pareto thuần numpy trên Cal)
+│       │   ├── selector.py           # PolicySelector (1-of-3 module: meta_label | boosted_tree_kelly | nsga2 + Val hurdle)
 │       │   ├── exporter.py           # Xuất order_engine.py độc lập thuần numpy & build_engine_from_artifact()
 │       │   ├── runner.py             # ExecutionRunner nạp pre-refit OOS cal cache chống refit leakage
 │       │   └── templates/

@@ -73,6 +73,7 @@ class ExecutionMetricsSummary(BaseModel):
     max_drawdown: float
     mean_turnover: float
     n_trades: int
+    win_rate: float = 0.0
     avg_hold_bars: float
     active_ratio: float
     long_trades: int = 0

@@ -8,6 +8,7 @@ from quantautoml.execution.contracts import (
 )
 from quantautoml.execution.edge import ExpectedReturnEdge, entropy_confidence
 from quantautoml.execution.engine import ComposedOrderEngine, StreamingOrderEngine
+from quantautoml.execution.evolutionary import NSGA2PolicyOptimizer
 from quantautoml.execution.pipeline import ExecutionPipeline, StreamingExecutionPipeline
 from quantautoml.execution.policies import (
     BaseOrderPolicy,
@@ -24,6 +25,7 @@ from quantautoml.execution.stages import (
     EXECUTION_STAGE_REGISTRY,
     BarInput,
     BaseExecutionStage,
+    BoostedTreeKellyStage,
     ExecutionState,
     MetaLabelGateStage,
     StageFitContext,
@@ -38,6 +40,7 @@ __all__ = [
     "BaseExecutionStage",
     "BaseOrderPolicy",
     "BaseRiskOverlay",
+    "BoostedTreeKellyStage",
     "ComposedOrderEngine",
     "ContinuousConvictionPolicy",
     "CostAwareDeadzonePolicy",
@@ -48,6 +51,7 @@ __all__ = [
     "ExecutionState",
     "ExpectedReturnEdge",
     "MetaLabelGateStage",
+    "NSGA2PolicyOptimizer",
     "NeutralCrossHysteresisPolicy",
     "NoTradeBandController",
     "OrderPlan",
