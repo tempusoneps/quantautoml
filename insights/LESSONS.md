@@ -49,6 +49,10 @@
   - *Kết quả (`dec24_02`, `catboost`, ✅ 6/6 Hard Gates):* Xóa hoàn toàn lệch chiều (`Tier 1 Long/Short Sharpe = 0.91 / 0.93`, Tier 2 Long `+395.91` & Short `+254.34` vs `dec23_03` `+53.59 / +1,478.39`), lập kỷ lục toàn lịch sử **`Downside IC = 0.1335`** (`+35%`), cải thiện `OOS ECE (0.0365 → 0.0260)` & `Accuracy (42.77% → 43.11%)`, giảm nửa vòng quay (`1.98% → 0.89%`, `118` lệnh) và hạ `Tier 1/2 MDD (5.93%/4.54% → 4.10%/3.68%)`.
   - *Đánh đổi & phát hiện gốc rễ:* Do Direction head bị prune về `depth=3` (`Cal-A IC Sharpe 0.818 → 0.522`), `Exec Net Sharpe` (`1.69 → 1.37`) và `Tier 2` (`+15.32%/1.70 → +6.50%/1.24`) thấp hơn `dec23_03`. Quan trọng hơn, đo phân vị OOS chứng minh `tail_inversion_penalty` trên `tb5_label` vẫn bỏ lọt **đảo chiều đuôi `D9` trên lợi nhuận khớp `next_open` `r21_oo`** (`D7: +10.11`, `D8: +9.53`, **`D9: -3.45 bps`** dù `tb5_label` đơn điệu `2.186`), và `median(500)` gộp cả ngày chưa khử hết lệch sáng/chiều (`+2.1 bps` làm `17/17` lệnh `13–14h` là Long).
 
+- **[L-11] Kiểm chứng chéo P0/P1 trên thị trường giảm `dec24_01` đảo chiều `+1.19` Sharpe, lập kỷ lục `OOS ECE = 0.0111` & `LogLoss = 1.2925` (`dec24_01 → dec26_01`):**
+  - *Kết quả (`desc26_v1`, `lightgbm`, 5/6 gates, cửa sổ `2025-12-19 → 2026-10-15`, `B&H = -3.77%`):* Kéo `Exec/Tier 1 next_open Net Sharpe` từ **`-0.37 → +0.82`** (`+4.80%` vs B&H `-3.77%`, `MDD 8.81% → 5.45%`, `OOS Win Rate 38.1% → 46.0%`, `Short Sharpe = +1.77`), nâng `OOS ICIR` (`0.690 → 0.8980`), lập đỉnh lịch sử **`OOS ECE = 0.0111`**, **`LogLoss = 1.2925`**, **`Accuracy = 43.49%`**.
+  - *Điểm nghẽn còn lại:* Trượt duy nhất cổng `Net Sharpe` (`0.82 < 1.20`, Monte Carlo Permutation `p = 0.094`) do `cm = 3.23` (`150` lệnh) chịu `friction_drag = 1.07` Sharpe (`Gross 1.89 → Net 0.82`) và vẫn lệch `98` Long (`-0.97%`) vs `52` Short (`+5.78%`). Cần siết `max_sharpe_drag` và khử lệch nội phiên theo pha thời gian.
+
 ---
 
 ## 2. Ngõ Cụt & Vết Xe Đổ (Dead Ends — Không Lặp Lại Nếu Không Có Giả Thuyết Mới)
@@ -115,8 +119,8 @@ Xếp theo thứ tự ưu tiên (mỗi lần chạy chỉ thay đổi **1 nhóm 
 
 ## 4. Nhắc Nhở Kiểm Soát Đa Kiểm Định (OOS Snooping Guard)
 
-- Tổng số runs đã ghi nhận trong `insights/registry.jsonl`: **`35`** (`dec24_02` vừa bổ sung), phân bổ theo cửa sổ OOS:
-  - `2025-12-19 -> 2026-10-15`: **`13` runs** (`nov29_02` → `dec15_02`, `dec17_01`, `dec24_01`) — đã tiệm cận ngưỡng cảnh báo `15–20` runs!
+- Tổng số runs đã ghi nhận trong `insights/registry.jsonl`: **`36`** (`dec26_01` vừa bổ sung), phân bổ theo cửa sổ OOS:
+  - `2025-12-19 -> 2026-10-15`: **`14` runs** (`nov29_02` → `dec15_02`, `dec17_01`, `dec24_01`, `dec26_01`) — đã tiệm cận ngưỡng cảnh báo `15–20` runs!
   - `2025-09-15 -> 2026-06-26`: **`11` runs** (`dec14_01`, `dec15_01`, `dec16_01`, `dec16_02`, `dec17_02`, `dec17_03`, `dec17_04`, `dec23_01`, `dec23_02`, `dec23_03`, `dec24_02`).
   - `2025-12-18 -> 2026-10-15`: **`4` runs** (`nov24_05` → `nov27_02`).
   - `2026-02-06/09 -> 2026-10-15`: **`4` runs** (`nov24_01`, `nov27_03`, `nov27_04`, `nov29_01`).
