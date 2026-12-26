@@ -22,6 +22,7 @@ from quantautoml.execution.risk import (
 )
 from quantautoml.execution.stages.base import StageSpec
 from quantautoml.execution.stages.meta_label import MetaLabelGateStage
+from quantautoml.execution.stages.tree_kelly import BoostedTreeKellyStage
 from quantautoml.execution.turnover import NoTradeBandController
 
 _TEMPLATE_PATH = Path(__file__).parent / "templates" / "order_engine_template.py"
@@ -73,10 +74,15 @@ def build_engine_from_artifact(artifact: PolicyArtifact) -> ComposedOrderEngine:
     if artifact.min_confidence > 0.0:
         overlays.append(EntropyGateOverlay(min_confidence=artifact.min_confidence))
 
-    meta_stage: MetaLabelGateStage | None = None
+    meta_stage: MetaLabelGateStage | BoostedTreeKellyStage | None = None
     for raw_spec in artifact.stages:
-        if isinstance(raw_spec, dict) and raw_spec.get("name") == MetaLabelGateStage.name:
+        if not isinstance(raw_spec, dict):
+            continue
+        if raw_spec.get("name") == MetaLabelGateStage.name:
             meta_stage = MetaLabelGateStage.from_spec(StageSpec.model_validate(raw_spec))
+            break
+        if raw_spec.get("name") == BoostedTreeKellyStage.name:
+            meta_stage = BoostedTreeKellyStage.from_spec(StageSpec.model_validate(raw_spec))
             break
 
     return ComposedOrderEngine(

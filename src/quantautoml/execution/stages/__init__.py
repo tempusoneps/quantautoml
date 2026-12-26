@@ -30,11 +30,16 @@ from quantautoml.execution.stages.registry import (
     build_stage_from_spec,
     register_execution_stage,
 )
+from quantautoml.execution.stages.tree_kelly import (
+    BoostedTreeKellyStage,
+    extract_tree_kelly_features,
+)
 
 __all__ = [
     "EXECUTION_STAGE_REGISTRY",
     "BarInput",
     "BaseExecutionStage",
+    "BoostedTreeKellyStage",
     "EdgeCenterStage",
     "EdgeEVStage",
     "EntropyGateStage",
@@ -51,6 +56,7 @@ __all__ = [
     "calc_binary_roc_auc",
     "extract_meta_features",
     "extract_trade_events",
+    "extract_tree_kelly_features",
     "minute_of_day_from_ts",
     "parse_hhmm",
     "register_execution_stage",

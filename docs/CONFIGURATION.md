@@ -373,3 +373,23 @@ ohlcv_volume_col = "Volume"
 | `realworld.out_trades_csv` | `None` | `str \| None` | Đường dẫn xuất nhật ký lệnh chi tiết (`trades.csv`). |
 | `realworld.out_returns_curve` | `None` | `str \| None` | Đường dẫn xuất biểu đồ đường cong lợi nhuận lũy kế theo từng lệnh (`returns_curve.png`). |
 
+---
+
+## Phase 6 — Predict-to-Order Execution (`[execution]`)
+
+Xem đầy đủ bảng tham số chi tiết tại [`docs/specs/06-execution.md`](specs/06-execution.md). Công tắc chọn 1 trong 3 module độc lập:
+
+```toml
+[execution]
+enabled = true
+module  = "meta_label"       # "meta_label" | "boosted_tree_kelly" | "nsga2"
+# Module 2 (boosted_tree_kelly):
+# tree_kelly_n_trees = 20, tree_kelly_max_depth = 2, tree_kelly_fraction = 0.5, tree_kelly_min_size = 0.25
+# Module 3 (nsga2):
+# evo_population_size = 32, evo_generations = 15, evo_pareto_val_limit = 12, evo_winrate_weight = 0.25, evo_return_weight = 0.15
+```
+
+| Khóa | Mặc định | Ràng buộc | Mô tả chi tiết |
+| :--- | :--- | :--- | :--- |
+| `execution.module` | `"meta_label"` | `"meta_label"` \| `"boosted_tree_kelly"` \| `"nsga2"` | Chọn 1 trong 3 module Execution độc lập: `"meta_label"` (Grid Search + L2-Logistic), `"boosted_tree_kelly"` (Grid Search + Shallow Boosted Trees + Fractional Kelly), hoặc `"nsga2"` (NSGA-II đa mục tiêu Pareto tối ưu Sharpe, Win Rate, Net Return và Risk/Cost trên `Cal`). |
+

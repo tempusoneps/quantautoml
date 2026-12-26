@@ -19,6 +19,7 @@ from quantautoml.execution.pipeline import ExecutionPipeline
 from quantautoml.execution.policies import BaseOrderPolicy, NeutralCrossHysteresisPolicy
 from quantautoml.execution.risk import BaseRiskOverlay, VolatilityTargetOverlay
 from quantautoml.execution.stages.meta_label import MetaLabelGateStage
+from quantautoml.execution.stages.tree_kelly import BoostedTreeKellyStage
 from quantautoml.execution.turnover import NoTradeBandController
 
 
@@ -49,7 +50,7 @@ class StreamingOrderEngine:
         edge_center_min_warmup: int = 0,
         edge_bias_bps: float = 0.0,
         pipeline_preset: Literal["standard", "pure_proba"] = "standard",
-        meta_label_stage: MetaLabelGateStage | None = None,
+        meta_label_stage: MetaLabelGateStage | BoostedTreeKellyStage | None = None,
     ) -> None:
         if pipeline_preset not in ("standard", "pure_proba"):
             raise ValueError(f"Unsupported pipeline_preset: {pipeline_preset!r}")
@@ -70,7 +71,7 @@ class StreamingOrderEngine:
             if not isinstance(ov, VolatilityTargetOverlay)
         ]
         self._overlays = [*self._vol_overlays, *self._post_meta_overlays]
-        self._meta_label_stage: MetaLabelGateStage | None = (
+        self._meta_label_stage: MetaLabelGateStage | BoostedTreeKellyStage | None = (
             deepcopy(meta_label_stage) if meta_label_stage is not None else None
         )
         self._flat_minutes = _parse_hhmm(session_flat_time)
@@ -242,16 +243,29 @@ class StreamingOrderEngine:
             is_new_or_flip = abs(self._prev_weight) <= 1e-9 or (adj_w * self._prev_weight < 0.0)
             if is_new_or_flip:
                 side = 1.0 if adj_w > 0.0 else -1.0
-                p_win = self._meta_label_stage.predict_p_win(
-                    proba=proba_t,
-                    edge_bps=eff_edge,
-                    std_bps=std_t,
-                    confidence=conf_t,
-                    cost_bps=cost_bps,
-                    side_sign=side,
-                    realized_vol=realized_vol,
-                    past_ret_z=past_ret_z,
-                )
+                if isinstance(self._meta_label_stage, BoostedTreeKellyStage):
+                    p_win = self._meta_label_stage.predict_p_win(
+                        proba=proba_t,
+                        edge_bps=eff_edge,
+                        std_bps=std_t,
+                        confidence=conf_t,
+                        cost_bps=cost_bps,
+                        side_sign=side,
+                        realized_vol=realized_vol,
+                        past_ret_z=past_ret_z,
+                        minute_of_day=minute_of_day,
+                    )
+                else:
+                    p_win = self._meta_label_stage.predict_p_win(
+                        proba=proba_t,
+                        edge_bps=eff_edge,
+                        std_bps=std_t,
+                        confidence=conf_t,
+                        cost_bps=cost_bps,
+                        side_sign=side,
+                        realized_vol=realized_vol,
+                        past_ret_z=past_ret_z,
+                    )
                 adj_w = self._meta_label_stage.apply_gate(
                     weight=adj_w,
                     prev_weight=self._prev_weight,
@@ -292,8 +306,12 @@ class StreamingOrderEngine:
         std_t = self._edge.step_std(proba_t)
         conf_t = float(entropy_confidence(proba_t)[0])
         mod: int | None = None
-        if timestamp_t is not None and self._flat_minutes is not None:
-            mod = int(timestamp_t.astype("datetime64[m]").astype(np.int64) % 1440)
+        if timestamp_t is not None and (
+            self._flat_minutes is not None
+            or isinstance(self._meta_label_stage, BoostedTreeKellyStage)
+        ):
+            if not np.isnat(timestamp_t):
+                mod = int(timestamp_t.astype("datetime64[m]").astype(np.int64) % 1440)
         return self.step_precomputed(
             edge_t=edge_t,
             conf_t=conf_t,
@@ -324,7 +342,7 @@ class ComposedOrderEngine:
         edge_center_min_warmup: int = 0,
         edge_bias_bps: float = 0.0,
         pipeline_preset: Literal["standard", "pure_proba"] = "standard",
-        meta_label_stage: MetaLabelGateStage | None = None,
+        meta_label_stage: MetaLabelGateStage | BoostedTreeKellyStage | None = None,
     ) -> None:
         if pipeline_preset not in ("standard", "pure_proba"):
             raise ValueError(f"Unsupported pipeline_preset: {pipeline_preset!r}")
@@ -335,7 +353,7 @@ class ComposedOrderEngine:
         self.turnover_controller = turnover_controller or NoTradeBandController(delta=0.0)
         self.pipeline_preset: Literal["standard", "pure_proba"] = pipeline_preset
         self.edge_bias_bps: float = float(edge_bias_bps)
-        self.meta_label_stage: MetaLabelGateStage | None = (
+        self.meta_label_stage: MetaLabelGateStage | BoostedTreeKellyStage | None = (
             deepcopy(meta_label_stage) if meta_label_stage is not None else None
         )
         self.risk_overlays = tuple(
@@ -400,7 +418,10 @@ class ComposedOrderEngine:
         ts_arr = ctx.timestamps
         mods = (
             (ts_arr.astype("datetime64[m]").astype(np.int64) % 1440)
-            if stream._flat_minutes is not None
+            if (
+                stream._flat_minutes is not None
+                or isinstance(stream._meta_label_stage, BoostedTreeKellyStage)
+            )
             else None
         )
         has_nat = bool(np.any(np.isnat(ts_arr))) if mods is not None else False

@@ -72,6 +72,7 @@ Cấu hình `[execution]` được định nghĩa bởi `ExecutionConfig` (`froz
 | :--- | :--- | :--- | :--- | :--- |
 | `enabled` | `bool` | `True` | — | Bật/tắt Phase `06_execution` trong `run_pipeline()`. |
 | `mode` | `Literal["select", "fixed"]` | `"select"` | `"select"` hoặc `"fixed"` | Chế độ vận hành tầng execution. |
+| `module` | `Literal["meta_label", "boosted_tree_kelly", "nsga2"]` | `"meta_label"` | Chọn 1 trong 3 module | Công tắc chọn module Execution: `"meta_label"` (Module 1 mặc định: Grid Search + `MetaLabelGateStage`), `"boosted_tree_kelly"` (Module 2: Grid Search + `BoostedTreeKellyStage` depth≤3 + Fractional Kelly), hoặc `"nsga2"` (Module 3: `NSGA2PolicyOptimizer` đa mục tiêu Pareto tối ưu Sharpe, Win Rate, Net Return, `-(MDD+Drag)`). |
 | `candidates` | `list[str]` | `["risk_adjusted_ev", "cost_aware_deadzone", "neutral_cross", "continuous_vol_target"]` | Không rỗng; chỉ cho phép 4 tên policy hợp lệ | Danh sách họ policy tham gia đấu loại trong `PolicySelector`. |
 | `edge_horizon` | `int` | `21` | `>= 1` | Kỳ hạn $h$ nến dùng trong `ExpectedReturnEdge.fit()`. |
 | `execution_price` | `Literal["close", "next_open"]` | `"next_open"` | `"close"` hoặc `"next_open"` | Giả định giá khớp lệnh khi đánh giá ứng viên và báo cáo OOS execution. |
@@ -113,6 +114,21 @@ Cấu hình `[execution]` được định nghĩa bởi `ExecutionConfig` (`froz
 | `meta_label_min_edge_cost_mult` | `float` | `1.0` | `>= 0.0` | Lọc mẫu huấn luyện trên Cal: chỉ học trên các nến có `|edge_bps| >= mult * cost_bps`. |
 | `meta_label_use_exhaustion_features` | `bool` | `False` | `bool` | Khi `True`, bổ sung 2 đặc trưng chống đuôi cạn lực (`ev_zscore_sq = min(ev_z^2, 25)` và `aligned_past_ret = side * past_ret_z`) để mô hình L2-Logistic phát hiện tín hiệu quá mua/quá bán phi đơn điệu. |
 | `meta_label_min_oos_auc` | `float` | `0.0` | `[0.0, 1.0]` | Cổng ROC-AUC nhân quả `Cal-A -> Cal-B` tối thiểu để cho phép bật `MetaLabelGateStage` cho một policy sơ cấp (khi `len(cal_contexts) >= 2`, điểm `Cal` luôn được chấm out-of-sample qua cross-fit/causal-fit để loại bỏ lạc quan in-sample). |
+| `tree_kelly_n_trees` | `int` | `20` | `[1, 100]` | Số cây nông boosting của `BoostedTreeKellyStage` (khi `module = "boosted_tree_kelly"`). |
+| `tree_kelly_max_depth` | `int` | `2` | `[1, 3]` | Độ sâu tối đa mỗi cây trong `BoostedTreeKellyStage`. |
+| `tree_kelly_learning_rate` | `float` | `0.08` | `(0.0, 1.0]` | Hệ số co (shrinkage) mỗi bước boosting của `BoostedTreeKellyStage`. |
+| `tree_kelly_l2_lambda` | `float` | `2.0` | `> 0.0` | Hệ số phạt L2 trên trọng số lá Newton-Raphson. |
+| `tree_kelly_min_child_samples` | `int` | `15` | `>= 2` | Số mẫu tối thiểu mỗi lá cây. |
+| `tree_kelly_fraction` | `float` | `0.5` | `[0.0, 2.0]` | Hệ số Fractional Kelly (`0.0` = chỉ `entry_gate`; `> 0.0` = co giãn kích thước vị thế khóa tại điểm mở lệnh). |
+| `tree_kelly_min_size` | `float` | `0.25` | `(0.0, 1.0]` | Sàn kích thước vị thế khi qua cổng `BoostedTreeKellyStage`. |
+| `evo_population_size` | `int` | `32` | `[8, 200]` | Kích thước quần thể mỗi thế hệ của `NSGA2PolicyOptimizer` (khi `module = "nsga2"`). |
+| `evo_generations` | `int` | `15` | `[1, 100]` | Số thế hệ tiến hóa NSGA-II trên `Cal-A`/`Cal-B`. |
+| `evo_crossover_prob` | `float` | `0.85` | `[0.0, 1.0]` | Xác suất lai ghép SBX trong NSGA-II. |
+| `evo_mutation_prob` | `float` | `0.20` | `[0.0, 1.0]` | Xác suất đột biến đa thức trên từng gen. |
+| `evo_seed` | `int` | `42` | `>= 0` | Hạt giống ngẫu nhiên đảm bảo NSGA-II tất định 100%. |
+| `evo_pareto_val_limit` | `int` | `12` | `[1, 64]` | Số nghiệm đại diện tối đa trên mặt Pareto đưa sang `Val` để chấm điểm & áp cổng Hurdle. |
+| `evo_winrate_weight` | `float` | `0.25` | `[0.0, 5.0]` | Trọng số ưu tiên `win_rate` khi chọn nghiệm Pareto trên `Val`. |
+| `evo_return_weight` | `float` | `0.15` | `[0.0, 5.0]` | Trọng số ưu tiên `net_return_pct` khi chọn nghiệm Pareto trên `Val`. |
 | `max_mdd_penalty_threshold` | `float` | `0.18` | `> 0.0` | Ngưỡng MDD trên Cal và Val bắt đầu áp dụng phạt tuyến tính. |
 | `mdd_penalty_weight` | `float` | `5.0` | `>= 0.0` | Trọng số phạt cho phần MDD vượt ngưỡng. |
 | `complexity_penalty` | `float` | `0.05` | `>= 0.0` | Trọng số phạt độ phức tạp (`policy.complexity + debias_comp + meta_comp`) trong `cal_score` (`+0.05` static bias, `+0.15` rolling window, `+0.25` meta-label). |
@@ -146,7 +162,8 @@ Từ v1.4, tầng Execution được tổ chức thành pipeline lắp ghép tu�
    | `EdgeCenterStage` | `"edge_center"` | `"signal"` | Trừ `edge_bias_bps` tĩnh (học bằng trung bình `cal_edges` hữu hạn khi `cal_center=True`) và/hoặc trừ trung bình trượt nhân quả theo `window >= 2`, cập nhật `state.signals["edge_bps"]` (giữ `raw_edge_bps`). |
    | `PolicyStage` | `"policy"` | `"policy"` | Bọc bất kỳ `BaseOrderPolicy` (`risk_adjusted_ev`, `cost_aware_deadzone`, `neutral_cross`, `continuous_vol_target`) và ghi kết quả vào `state.weight`. |
    | `VolatilityTargetStage` | `"vol_target"` | `"risk"` | Bọc `VolatilityTargetOverlay`, co `state.weight` theo mục tiêu biến động năm hóa và ghi `state.signals["realized_vol"]`. |
-   | `MetaLabelGateStage` | `"meta_label_gate"` | `"risk"` | ML Stage đầu tiên (`stages/meta_label.py`): L2-Logistic Regression thuần `numpy` (IRLS chuẩn hóa loss theo $1/N$) fit trên từng đoạn `Cal` (không nối giá xuyên embargo) dự đoán $P(d_t \cdot r_{\text{fwd}, t}^{\text{bps}} > 2 \cdot \text{cost\_bps})$ từ 5 đặc trưng trực giao (`ev_zscore`, `p_aligned_tail`, `p_move`, `confidence`, `realized_vol`), ghi `state.signals["meta_p_win"]` và áp dụng `"entry_gate"` hoặc `"scale"` (khóa size theo điểm vào lệnh để tránh micro-churn). |
+   | `MetaLabelGateStage` | `"meta_label_gate"` | `"risk"` | ML Stage (Module 1, `stages/meta_label.py`): L2-Logistic Regression thuần `numpy` (IRLS chuẩn hóa loss theo $1/N$) fit trên từng đoạn `Cal` dự đoán $P(d_t \cdot r_{\text{fwd}, t}^{\text{bps}} > 2 \cdot \text{cost\_bps})$ và áp dụng `"entry_gate"` hoặc `"scale"`. |
+   | `BoostedTreeKellyStage` | `"boosted_tree_kelly"` | `"risk"` | ML Stage (Module 2, `stages/tree_kelly.py`): Gradient Boosted Shallow Trees (`max_depth <= 3`) thuần `numpy` học trên `trade_event` (`next_open`) với 8 đặc trưng (gồm `exhaustion` + `session_phase`), kết hợp Entry Gate và Fractional Kelly Sizing khóa size tại điểm mở lệnh; tuần tự hóa mảng cây phẳng vào `PolicyArtifact` & `order_engine.py` (`RULE-2`). |
    | `EntropyGateStage` | `"entropy_gate"` | `"risk"` | Bọc `EntropyGateOverlay`, chặn mở vị thế mới khi `confidence < min_confidence`. |
    | `SessionFlatStage` | `"session_flat"` | `"risk"` | Ép `state.weight = 0.0` và đánh dấu `state.signals["forced_flat"] = 1.0` khi `minute_of_day >= flat_minutes` (luôn độc lập với `session_scaling`). |
    | `NoTradeBandStage` | `"no_trade_band"` | `"turnover"` | Bọc `NoTradeBandController`; nếu `state.signals.get("forced_flat", 0.0) >= 0.5`, gọi `controller.reset()` và giữ `state.weight = 0.0`. |

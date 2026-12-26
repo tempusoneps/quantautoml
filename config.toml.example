@@ -154,6 +154,11 @@ mc_drop_trade_prob = 0.05
 mc_delay_bar_prob = 0.05
 mc_random_state = 42
 
+[execution]
+# Predict-to-Order Execution Engine (Phase 06): chọn 1 trong 3 module
+enabled = true
+module = "meta_label"  # "meta_label" | "boosted_tree_kelly" | "nsga2"
+
 [realworld]
 # Tier 2 realistic execution via tempusonebt (set enabled = true to run)
 enabled = false
