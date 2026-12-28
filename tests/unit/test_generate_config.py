@@ -56,7 +56,7 @@ def test_default_generated_config_loads_full_pipeline_sections(tmp_path: Path) -
     assert cfg.models is not None
     assert cfg.models.enabled_models == ["catboost"]
     assert cfg.ensemble is not None
-    assert cfg.ensemble.bootstrap_block_size == 20
+    assert cfg.ensemble.hurdle_ratio == 0.05
     assert cfg.packaging is not None
     assert cfg.backtest is not None
     assert cfg.backtest.execution_price == "close"

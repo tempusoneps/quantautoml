@@ -12,7 +12,6 @@ from quantautoml.models.validation import (
     ExpandingWalkForwardSplitter,
     adaptive_child_weight_bounds,
     adaptive_leaf_bounds,
-    calc_tail_inversion_penalty,
     fold_subwindow_ics,
 )
 
@@ -27,7 +26,6 @@ __all__ = [
     "XGBoostCandidate",
     "adaptive_child_weight_bounds",
     "adaptive_leaf_bounds",
-    "calc_tail_inversion_penalty",
     "create_candidate",
     "fold_subwindow_ics",
 ]

@@ -1,4 +1,4 @@
-"""Deep hyperparameter optimization using Optuna Multivariate TPE and Hyperband pruning."""
+"""Deep hyperparameter optimization using Optuna Multivariate TPE on Walk-Forward CV."""
 
 from __future__ import annotations
 
@@ -21,7 +21,6 @@ from quantautoml.models.validation import (
     ExpandingWalkForwardSplitter,
     adaptive_child_weight_bounds,
     adaptive_leaf_bounds,
-    calc_tail_inversion_penalty,
     fold_subwindow_ics,
 )
 
@@ -153,58 +152,6 @@ def _binary_logloss(p1: NDArray[np.float32], y_bin: NDArray[np.int32]) -> float:
     return float(-np.mean(yb * np.log(p) + (1.0 - yb) * np.log(1.0 - p)))
 
 
-def _prediction_churn(pred: NDArray[np.float32]) -> float:
-    """Scale-invariant lag-1 prediction instability ``clip(1 - corr(z_{t-1}, z_t), 0, 2)``."""
-    arr = np.asarray(pred, dtype=np.float64)
-    arr = arr[np.isfinite(arr)]
-    if arr.size < 3:
-        return 0.0
-    sd = float(np.std(arr))
-    if sd <= 1e-12:
-        return 0.0
-    z = np.clip((arr - float(np.mean(arr))) / sd, -5.0, 5.0)
-    a, b = z[:-1], z[1:]
-    da = a - float(np.mean(a))
-    db = b - float(np.mean(b))
-    denom = float(np.sqrt(np.dot(da, da) * np.dot(db, db)))
-    if denom <= 1e-12:
-        return 0.0
-    corr = float(np.dot(da, db) / denom)
-    return float(np.clip(1.0 - corr, 0.0, 2.0))
-
-
-def _directional_asymmetry(
-    pred: NDArray[np.float32],
-    y: NDArray[np.float32 | np.int32],
-    *,
-    is_binary_prob: bool = False,
-) -> float:
-    """Absolute recall/hit-rate gap in ``[0, 1]`` between positive and negative moves."""
-    p = np.asarray(pred, dtype=np.float64)
-    yv = np.asarray(y, dtype=np.float64)
-    ok = np.isfinite(p) & np.isfinite(yv)
-    p, yv = p[ok], yv[ok]
-    if p.size < 4:
-        return 0.0
-    if is_binary_prob:
-        pos_mask = yv > 0.5
-        neg_mask = ~pos_mask
-        if not (np.any(pos_mask) and np.any(neg_mask)):
-            return 0.0
-        rec_pos = float(np.mean(p[pos_mask] >= 0.5))
-        rec_neg = float(np.mean(p[neg_mask] < 0.5))
-        return float(abs(rec_pos - rec_neg))
-    y_med = float(np.median(yv))
-    pos_mask = yv > y_med
-    neg_mask = yv < y_med
-    if not (np.any(pos_mask) and np.any(neg_mask)):
-        return 0.0
-    p_med = float(np.median(p))
-    hit_pos = float(np.mean(p[pos_mask] > p_med))
-    hit_neg = float(np.mean(p[neg_mask] < p_med))
-    return float(abs(hit_pos - hit_neg))
-
-
 def _slice_head_features(
     X: NDArray[np.float32], idx: tuple[int, ...] | None, head_name: str
 ) -> NDArray[np.float32]:
@@ -219,7 +166,7 @@ def _slice_head_features(
 
 
 class DeepOptunaTuner:
-    """Deep Bayesian hyperparameter tuner using Multivariate TPE and HyperbandPruner."""
+    """Deep Bayesian hyperparameter tuner using Multivariate TPE across all walk-forward folds."""
 
     def __init__(self, cfg: ModelsConfig, task_type: TaskType) -> None:
         if task_type == TaskType.UNSUPERVISED:
@@ -265,15 +212,10 @@ class DeepOptunaTuner:
             multivariate=True,
             seed=self.cfg.random_state + idx * 500,
         )
-        reg_pruner = optuna.pruners.HyperbandPruner(
-            min_resource=1,
-            max_resource=self.cfg.n_wf_folds,
-            reduction_factor=3,
-        )
         reg_study = optuna.create_study(
             direction="maximize",
             sampler=reg_sampler,
-            pruner=reg_pruner,
+            pruner=optuna.pruners.NopPruner(),
         )
 
         def regime_objective(trial: optuna.Trial) -> float:
@@ -292,7 +234,7 @@ class DeepOptunaTuner:
             mean_ll = uniform_reg_ll
             obj_val = -mean_ll - self.cfg.regime_complexity_penalty * comp_reg
 
-            for step, (train_idx, test_idx) in enumerate(folds):
+            for train_idx, test_idx in folds:
                 tr_idx = train_idx[valid_all[train_idx]]
                 te_idx = test_idx[valid_all[test_idx]]
                 if len(tr_idx) >= 2 and len(te_idx) >= 1:
@@ -338,12 +280,8 @@ class DeepOptunaTuner:
                                 _multiclass_logloss(q_obs[seen], pos[seen].astype(np.int32))
                             )
 
-                mean_ll = float(np.mean(fold_lls)) if fold_lls else uniform_reg_ll
-                obj_val = -mean_ll - self.cfg.regime_complexity_penalty * comp_reg
-                trial.report(obj_val, step=step)
-                if step >= 1 and trial.should_prune():
-                    raise optuna.TrialPruned()
-
+            mean_ll = float(np.mean(fold_lls)) if fold_lls else uniform_reg_ll
+            obj_val = -mean_ll - self.cfg.regime_complexity_penalty * comp_reg
             trial.set_user_attr("mean_logloss", mean_ll)
             trial.set_user_attr("complexity", comp_reg)
             return obj_val
@@ -355,15 +293,10 @@ class DeepOptunaTuner:
             multivariate=True,
             seed=self.cfg.random_state + idx * 500 + 250,
         )
-        dir_pruner = optuna.pruners.HyperbandPruner(
-            min_resource=1,
-            max_resource=self.cfg.n_wf_folds,
-            reduction_factor=3,
-        )
         dir_study = optuna.create_study(
             direction="maximize",
             sampler=dir_sampler,
-            pruner=dir_pruner,
+            pruner=optuna.pruners.NopPruner(),
         )
 
         log2 = math.log(2.0)
@@ -380,17 +313,8 @@ class DeepOptunaTuner:
             ).complexity_score()
             sub_ics: list[float] = []
             ll_dirs: list[float] = []
-            churns: list[float] = []
-            asyms: list[float] = []
-            tail_invs: list[float] = []
-            ic_sharpe_dir = 0.0
-            mean_dir_ll = log2
-            mean_churn = 0.0
-            mean_asym = 0.0
-            mean_tail_inv = 0.0
-            obj_val = -self.cfg.complexity_penalty * comp_dir
 
-            for step, (train_idx, test_idx) in enumerate(folds):
+            for train_idx, test_idx in folds:
                 tr_dir_idx = train_idx[valid_all[train_idx] & (z_all[train_idx] >= 1)]
                 te_dir_idx = test_idx[valid_all[test_idx] & (z_all[test_idx] >= 1)]
                 if len(tr_dir_idx) >= 2 and len(te_dir_idx) >= 1:
@@ -423,45 +347,21 @@ class DeepOptunaTuner:
                             )
                         )
                         ll_dirs.append(_binary_logloss(p_dir, d_all[te_dir_idx]))
-                        if self.cfg.turnover_penalty > 0.0:
-                            p_fold_all = direction_head.predict_proba(X_dir[test_idx])[:, 1].astype(
-                                np.float32
-                            )
-                            churns.append(_prediction_churn(p_fold_all))
-                        if self.cfg.symmetry_penalty > 0.0:
-                            asyms.append(
-                                _directional_asymmetry(p_dir, d_all[te_dir_idx], is_binary_prob=True)
-                            )
-                        if self.cfg.tail_inversion_penalty > 0.0:
-                            tail_invs.append(calc_tail_inversion_penalty(p_dir, y[te_dir_idx]))
 
-                ic_sharpe_dir = (
-                    float(calc_ic_sharpe(np.array(sub_ics, dtype=np.float64)))
-                    if sub_ics
-                    else 0.0
-                )
-                mean_dir_ll = float(np.mean(ll_dirs)) if ll_dirs else log2
-                mean_churn = float(np.mean(churns)) if churns else 0.0
-                mean_asym = float(np.mean(asyms)) if asyms else 0.0
-                mean_tail_inv = float(np.mean(tail_invs)) if tail_invs else 0.0
-                obj_val = (
-                    ic_sharpe_dir
-                    - self.cfg.direction_logloss_weight * (mean_dir_ll - log2)
-                    - self.cfg.complexity_penalty * comp_dir
-                    - self.cfg.turnover_penalty * mean_churn
-                    - self.cfg.symmetry_penalty * mean_asym
-                    - self.cfg.tail_inversion_penalty * mean_tail_inv
-                )
-                trial.report(obj_val, step=step)
-                if step >= 1 and trial.should_prune():
-                    raise optuna.TrialPruned()
-
+            ic_sharpe_dir = (
+                float(calc_ic_sharpe(np.array(sub_ics, dtype=np.float64)))
+                if sub_ics
+                else 0.0
+            )
+            mean_dir_ll = float(np.mean(ll_dirs)) if ll_dirs else log2
+            obj_val = (
+                ic_sharpe_dir
+                - self.cfg.direction_logloss_weight * (mean_dir_ll - log2)
+                - self.cfg.complexity_penalty * comp_dir
+            )
             trial.set_user_attr("ic_sharpe", ic_sharpe_dir)
             trial.set_user_attr("mean_logloss", mean_dir_ll)
             trial.set_user_attr("complexity", comp_dir)
-            trial.set_user_attr("mean_churn", mean_churn)
-            trial.set_user_attr("mean_asymmetry", mean_asym)
-            trial.set_user_attr("mean_tail_inversion", mean_tail_inv)
             return obj_val
 
         dir_study.optimize(direction_objective, n_trials=self.cfg.tuning_trials)
@@ -608,15 +508,10 @@ class DeepOptunaTuner:
                 multivariate=True,
                 seed=self.cfg.random_state + idx * 500,
             )
-            pruner = optuna.pruners.HyperbandPruner(
-                min_resource=1,
-                max_resource=self.cfg.n_wf_folds,
-                reduction_factor=3,
-            )
             study = optuna.create_study(
                 direction="maximize",
                 sampler=sampler,
-                pruner=pruner,
+                pruner=optuna.pruners.NopPruner(),
             )
 
             def objective(trial: optuna.Trial) -> float:
@@ -634,16 +529,8 @@ class DeepOptunaTuner:
                     direction_feature_idx=dir_idx_tuple,
                 ).complexity_score()
                 sub_ics: list[float] = []
-                churns: list[float] = []
-                asyms: list[float] = []
-                tail_invs: list[float] = []
-                ic_sharpe = 0.0
-                mean_churn = 0.0
-                mean_asym = 0.0
-                mean_tail_inv = 0.0
-                objective_val = -self.cfg.complexity_penalty * complexity
 
-                for step, (train_idx, test_idx) in enumerate(folds):
+                for train_idx, test_idx in folds:
                     candidate = create_candidate(
                         name=model_name,
                         task_type=self.task_type,
@@ -662,48 +549,15 @@ class DeepOptunaTuner:
                     sub_ics.extend(
                         fold_subwindow_ics(pred, y[test_idx], ic_window=self.cfg.ic_window)
                     )
-                    if self.cfg.turnover_penalty > 0.0:
-                        churns.append(_prediction_churn(pred))
-                    if self.cfg.symmetry_penalty > 0.0:
-                        asyms.append(
-                            _directional_asymmetry(
-                                pred,
-                                y[test_idx],
-                                is_binary_prob=(self.task_type == TaskType.BINARY_CLASSIFICATION),
-                            )
-                        )
-                    if self.cfg.tail_inversion_penalty > 0.0:
-                        y_te_arr = np.asarray(y[test_idx])
-                        if np.issubdtype(y_te_arr.dtype, np.integer) and np.any(y_te_arr == _UNLABELED):
-                            lbl_m = y_te_arr != _UNLABELED
-                            tail_invs.append(
-                                calc_tail_inversion_penalty(pred[lbl_m], y_te_arr[lbl_m])
-                            )
-                        else:
-                            tail_invs.append(calc_tail_inversion_penalty(pred, y_te_arr))
 
-                    ic_sharpe = float(calc_ic_sharpe(np.array(sub_ics, dtype=np.float64)))
-                    mean_churn = float(np.mean(churns)) if churns else 0.0
-                    mean_asym = float(np.mean(asyms)) if asyms else 0.0
-                    mean_tail_inv = float(np.mean(tail_invs)) if tail_invs else 0.0
-                    objective_val = (
-                        ic_sharpe
-                        - self.cfg.complexity_penalty * complexity
-                        - self.cfg.turnover_penalty * mean_churn
-                        - self.cfg.symmetry_penalty * mean_asym
-                        - self.cfg.tail_inversion_penalty * mean_tail_inv
-                    )
-                    # Report intermediate progress on the exact same scale as final objective
-                    trial.report(objective_val, step=step)
-
-                    if step >= 1 and trial.should_prune():
-                        raise optuna.TrialPruned()
-
+                ic_sharpe = (
+                    float(calc_ic_sharpe(np.array(sub_ics, dtype=np.float64)))
+                    if sub_ics
+                    else 0.0
+                )
+                objective_val = ic_sharpe - self.cfg.complexity_penalty * complexity
                 trial.set_user_attr("ic_sharpe", ic_sharpe)
                 trial.set_user_attr("complexity", complexity)
-                trial.set_user_attr("mean_churn", mean_churn)
-                trial.set_user_attr("mean_asymmetry", mean_asym)
-                trial.set_user_attr("mean_tail_inversion", mean_tail_inv)
                 return objective_val
 
             study.optimize(objective, n_trials=self.cfg.tuning_trials)

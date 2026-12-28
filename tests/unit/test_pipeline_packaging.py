@@ -30,7 +30,7 @@ n_wf_folds = 2
 enabled_models = ["lightgbm"]
 
 [ensemble]
-n_bootstrap = 10
+hurdle_ratio = 0.05
 """
 
 

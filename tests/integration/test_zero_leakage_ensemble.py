@@ -7,7 +7,7 @@ import pytest
 from quantautoml.common.config import EnsembleConfig, ModelsConfig, PipelineConfig
 from quantautoml.common.exceptions import DataLeakageError
 from quantautoml.common.types import Dataset, IngestionReport, Segment, SplitMode, SplitReport, SplitResult, TaskType
-from quantautoml.ensemble.bootstrap import BootstrapShrinkageEngine
+from quantautoml.ensemble.selector import SimpleEnsembleSelector
 from quantautoml.ensemble.calibration import TemperatureCalibrator
 from quantautoml.models.candidates import LightGBMCandidate
 from quantautoml.pipeline import run_pipeline
@@ -66,8 +66,8 @@ def test_zero_lookahead_leakage_val_and_oos_independence() -> None:
     y_cal_a = rng.binomial(1, 0.5, size=N_cal_a).astype(np.int32)
     preds_cal_a = rng.uniform(0.1, 0.9, size=N_cal_a).astype(np.float32)
 
-    cfg = EnsembleConfig(n_bootstrap=20, random_state=42)
-    engine = BootstrapShrinkageEngine(cfg)
+    cfg = EnsembleConfig(random_state=42)
+    engine = SimpleEnsembleSelector(cfg)
     res_b = engine.fit(preds_cal_b, y_cal_b)
 
     calibrator = TemperatureCalibrator(task_type=TaskType.BINARY_CLASSIFICATION, random_state=42)
@@ -133,9 +133,6 @@ def test_pipeline_with_ensemble_and_calibration(tmp_path: Path) -> None:
     enabled_models = ["lightgbm"]
 
     [ensemble]
-    min_weight = 0.05
-    max_weight = 0.60
-    n_bootstrap = 10
     hurdle_ratio = 0.05
     """
     cfg_file = tmp_path / "config.toml"
@@ -182,7 +179,7 @@ def test_static_5way_ensemble_uses_cal_a_and_calibration_uses_cal_b(tmp_path: Pa
             "[split]\nhorizon_h = 5\n"
             '[models]\ntuning_trials = 2\nn_wf_folds = 2\n'
             'enabled_models = ["lightgbm", "xgboost"]\n'
-            "[ensemble]\nn_bootstrap = 10\n"
+            "[ensemble]\nhurdle_ratio = 0.05\n"
         )
         return run_pipeline(cfg_file, tmp_path / f"out_{tag}")
 
@@ -236,12 +233,12 @@ def test_oof_assisted_phase4_uses_true_oof_not_refitted_in_sample(
         "[split]\nhorizon_h = 5\n"
         '[models]\ntuning_trials = 2\nn_wf_folds = 2\n'
         'enabled_models = ["lightgbm"]\n'
-        "[ensemble]\nn_bootstrap = 10\n"
+        "[ensemble]\nhurdle_ratio = 0.05\n"
     )
 
     seen_ens: list[np.ndarray] = []
     seen_cal: list[np.ndarray] = []
-    orig_ens_fit = BootstrapShrinkageEngine.fit
+    orig_ens_fit = SimpleEnsembleSelector.fit
     orig_cal_fit = TemperatureCalibrator.fit
 
     def spy_ens(self, predictions, y_true, single_model_scores=None):  # type: ignore[no-untyped-def]
@@ -252,7 +249,7 @@ def test_oof_assisted_phase4_uses_true_oof_not_refitted_in_sample(
         seen_cal.append(np.asarray(logits_or_probs, dtype=np.float32).copy())
         return orig_cal_fit(self, logits_or_probs, y_true)
 
-    monkeypatch.setattr(BootstrapShrinkageEngine, "fit", spy_ens)
+    monkeypatch.setattr(SimpleEnsembleSelector, "fit", spy_ens)
     monkeypatch.setattr(TemperatureCalibrator, "fit", spy_cal)
 
     res = run_pipeline(cfg_file, tmp_path / "out")

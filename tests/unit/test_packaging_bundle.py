@@ -27,8 +27,7 @@ REQUIRED = {
 
 def _ensemble(weights=(0.6, 0.4), accepted: bool = True) -> EnsembleWeightsResult:
     return EnsembleWeightsResult(
-        weights=list(weights), raw_weights=list(weights), shrunk_weights=list(weights),
-        bootstrap_std=[0.0, 0.0], is_ensemble_accepted=accepted, ensemble_ic_sharpe=1.0,
+        weights=list(weights), is_ensemble_accepted=accepted, ensemble_ic_sharpe=1.0,
         best_single_ic_sharpe=1.0, equal_weights_ic_sharpe=1.0, hurdle_ratio_achieved=0.0,
         fallback_reason=None if accepted else "hurdle",
     )

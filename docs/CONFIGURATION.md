@@ -184,8 +184,8 @@ dual_direction_balance_prior = true
 ```toml
 [models]
 model                     = "catboost"    # "catboost" (mặc định) | "lightgbm" | "xgboost"
-# enabled_models          = ["catboost"]  # tùy chọn nâng cao: danh sách 1 hoặc nhiều họ GBDT đưa thẳng sang Tuning + Phase 04 SLSQP
-tuning_trials             = 50
+# enabled_models          = ["catboost"]  # tùy chọn nâng cao: danh sách 1 hoặc nhiều họ GBDT đưa thẳng sang Tuning + Phase 04
+tuning_trials             = 30
 n_wf_folds                = 5
 complexity_penalty        = 0.25
 # ic_window               = 500           # tùy chọn (mặc định None = thích ứng tối đa 500 nến)
@@ -196,17 +196,16 @@ regime_balance_power      = 0.5
 direction_tier_power      = 1.0
 balance_direction_prior   = true
 tuning_objective          = "ic_sharpe"   # "ic_sharpe" (mặc định) | "dual_head" (2 Optuna study tách riêng Regime & Direction)
-regime_tuning_trials      = 40
+regime_tuning_trials      = 25
 regime_complexity_penalty = 0.02
 direction_logloss_weight  = 0.25
-tail_inversion_penalty    = 0.0
 ```
 
 | Khóa | Mặc định | Ràng buộc | Mô tả chi tiết |
 | :--- | :--- | :--- | :--- |
 | `models.model` | `None` (dùng `enabled_models = ["catboost"]`) | `"catboost"` \| `"lightgbm"` \| `"xgboost"` \| `None` | Khóa tắt chọn 1 trong 3 họ GBDT (mặc định hệ thống chạy `catboost`). Tự động ánh xạ sang `enabled_models = [model]`. |
-| `models.enabled_models` | `["catboost"]` | Tập con hợp lệ không rỗng | Danh sách các họ mô hình GBDT đưa thẳng vào Deep Optuna Tuning (và Phase 04 SLSQP nếu > 1 mô hình). |
-| `models.tuning_trials` | `50` | `>= 1` | Số lượt tối ưu hóa siêu tham số sâu bằng `TPESampler(multivariate=True)` + `HyperbandPruner` cho các mô hình được chọn (hoặc cho nhánh Direction khi `tuning_objective = "dual_head"`). |
+| `models.enabled_models` | `["catboost"]` | Tập con hợp lệ không rỗng | Danh sách các họ mô hình GBDT đưa thẳng vào Deep Optuna Tuning (và Phase 04 nếu > 1 mô hình). |
+| `models.tuning_trials` | `30` | `>= 1` | Số lượt tối ưu hóa siêu tham số sâu bằng `TPESampler(multivariate=True)` đánh giá đủ mọi fold Walk-Forward (`NopPruner`) cho mỗi mô hình (hoặc cho nhánh Direction khi `tuning_objective = "dual_head"`). |
 | `models.n_wf_folds` | `5` | `>= 2` | Số fold Expanding Window Walk-Forward trên tập Train (mỗi fold đều áp dụng embargo `horizon_h` nến). |
 | `models.complexity_penalty` | `0.25` | `>= 0.0` | Hệ số phạt độ phức tạp cây trong hàm mục tiêu Optuna: $\text{Score} = \text{IC Sharpe}_{\text{WF}} - \lambda \times \text{Complexity}$ (áp dụng cho nhánh Direction khi `tuning_objective = "dual_head"`). |
 | `models.ic_window` | `None` | `>= 20` hoặc `None` | Cửa sổ rolling IC không chồng lấn trong từng fold Walk-Forward (`fold_subwindow_ics`). Khi `None`, tự động thích ứng theo cỡ fold `max(20, min(500, n // 4))`; khi chỉ định tường minh, clamp theo `n // 4` trên fold nhỏ. |
@@ -216,44 +215,35 @@ tail_inversion_penalty    = 0.0
 | `models.regime_balance_power` | `0.5` | `[0.0, 1.0]` | Số mũ cân bằng tần suất $w_z \propto \pi_z^{-\alpha}$ cho đầu Regime (khi suy luận tự động Bayes-invert về $q_{\text{obs}}$). |
 | `models.direction_tier_power` | `1.0` | `[0.0, 2.0]` | Số mũ trọng số cường độ $w_{\text{dir}} \propto z^{\gamma}$ trên $\{z \ge 1\}$ cho đầu Direction. |
 | `models.balance_direction_prior` | `true` | `bool` | Cân bằng trọng số 50/50 dương/âm trong từng tầng độ lớn $z \ge 1$ của Direction Head nhằm triệt tiêu thiên kiến xu hướng bull/bear lịch sử của tập Train. |
-| `models.tuning_objective` | `"ic_sharpe"` | `"ic_sharpe"` \| `"dual_head"` | Chế độ hàm mục tiêu Optuna: `"ic_sharpe"` (1 study chung) hoặc `"dual_head"` (tách 2 study độc lập: Study 1 Regime tối ưu $-\text{LogLoss}(q_{\text{obs}}, z)$, Study 2 Direction tối ưu $\text{IC Sharpe} - \alpha_{\text{dir}}(\text{LL}_{\text{dir}} - \ln 2)$). |
-| `models.regime_tuning_trials` | `40` | `>= 1` | Số lượng trial Optuna TPE dành cho **Study 1 (Regime Head)** khi `tuning_objective = "dual_head"`. |
+| `models.tuning_objective` | `"ic_sharpe"` | `"ic_sharpe"` \| `"dual_head"` | Chế độ hàm mục tiêu Optuna: `"ic_sharpe"` (1 study chung) hoặc `"dual_head"` (tách 2 study độc lập: Study 1 Regime tối ưu $-\text{LogLoss}(q_{\text{obs}}, z)$, Study 2 Direction tối ưu $\text{IC Sharpe} - \alpha_{\text{dir}}(\text{LL}_{\text{dir}} - \ln 2) - \lambda C$). |
+| `models.regime_tuning_trials` | `25` | `>= 1` | Số lượng trial Optuna TPE dành cho **Study 1 (Regime Head)** khi `tuning_objective = "dual_head"`. |
 | `models.regime_complexity_penalty` | `0.02` | `>= 0.0` | Hệ số phạt độ phức tạp cho đầu Regime khi `tuning_objective = "dual_head"` (nhẹ hơn `complexity_penalty` để tránh underfit lớp biên). |
 | `models.direction_logloss_weight` | `0.25` | `>= 0.0` | Trọng số phạt vượt chuẩn Binary LogLoss $\alpha_{\text{dir}}$ trong **Study 2 (Direction Head)** khi `tuning_objective = "dual_head"`. |
-| `models.turnover_penalty` | `0.0` | `>= 0.0` | Hệ số phạt độ giật tín hiệu dự báo (`1 - lag1_autocorr`) trên fold Walk-Forward trong `DeepOptunaTuner` nhằm ưu tiên mô hình mượt, ít vòng quay sau phí. |
-| `models.symmetry_penalty` | `0.0` | `>= 0.0` | Hệ số phạt lệch hiệu năng giữa chiều tăng và chiều giảm (`|Recall_+ - Recall_-|`) trên fold Walk-Forward trong `DeepOptunaTuner`. |
-| `models.tail_inversion_penalty` | `0.0` | `>= 0.0` | Hệ số phạt đảo chiều đuôi cực đoan (`D9 < D7-D8` hoặc `D0 > D1-D2`, chuẩn hóa theo $\sigma_y$) trong `DeepOptunaTuner`. |
 
 ---
 
-## Phase 4 — Convex SLSQP Ensemble & Temperature Calibration (`[ensemble]`)
+## Phase 4 — Nonparametric Ensemble Selection & Temperature Calibration (`[ensemble]`)
 
 ```toml
 [ensemble]
-min_weight             = 0.05
-max_weight             = 0.60
-n_bootstrap            = 200
-bootstrap_sample_ratio = 0.80
-bootstrap_block_size   = 20
-shrinkage_factor       = 0.10
 hurdle_ratio           = 0.05
 max_ece_threshold      = 0.05
+min_temperature        = 0.01
 # ic_window            = 500               # tùy chọn (mặc định None = thích ứng tối đa 500 nến)
 random_state           = 42
+tune_class_multipliers = true
+max_accuracy_drop      = 0.02
 ```
 
 | Khóa | Mặc định | Ràng buộc | Mô tả chi tiết |
 | :--- | :--- | :--- | :--- |
-| `ensemble.min_weight` | `0.05` | `[0.0, 1.0]` | Cận dưới trọng số $w_i$ của mỗi mô hình trong bài toán tối ưu lồi SLSQP trên tập `Cal-A` (`min_weight < max_weight`). |
-| `ensemble.max_weight` | `0.60` | `(0.0, 1.0]` | Cận trên trọng số $w_i$ của mỗi mô hình trong SLSQP, chống tập trung rủi ro vào một mô hình duy nhất. |
-| `ensemble.n_bootstrap` | `200` | `>= 10` | Số vòng Moving Block Bootstrap trên tập `Cal-A` để giải SLSQP và lấy vector trọng số trung vị (median weights). |
-| `ensemble.bootstrap_sample_ratio` | `0.80` | `(0.0, 1.0]` | Tỷ lệ kích thước mẫu trong mỗi lần lấy mẫu Moving Block Bootstrap trên `Cal-A` (80% số dòng). |
-| `ensemble.bootstrap_block_size` | `20` | `>= 1` | Độ dài khối liên tiếp (bars) cho Moving Block Bootstrap nhằm bảo toàn cấu trúc tự tương quan thời gian. |
-| `ensemble.shrinkage_factor` | `0.10` | `[0.0, 1.0]` | Hệ số co cụm $\lambda$ kéo trọng số trung vị về trọng số đều $1/K$: $w_{\text{shrunk}} = (1-\lambda)w_{\text{med}} + \lambda (1/K)$. |
-| `ensemble.hurdle_ratio` | `0.05` | `>= 0.0` | **Hurdle Gate (Out-of-Bag):** Dự đoán OOB của SLSQP phải vượt qua cả Single Best Model và Equal Weights ($1/K$) ít nhất $+5\%$ IC Sharpe; nếu không đạt sẽ tự động fallback. |
+| `ensemble.hurdle_ratio` | `0.05` | `>= 0.0` | **Hurdle Gate (`Cal-A`):** Khi $K \ge 2$, tổ hợp trọng số đều `Equal Weights (1/K)` phải vượt `Best Single` tối thiểu $+5\%$ rolling IC Sharpe; nếu không đạt sẽ tự động fallback về `Best Single`. |
 | `ensemble.max_ece_threshold` | `0.05` | `(0.0, 1.0]` | Ngưỡng sai số hiệu chuẩn kỳ vọng tối đa (Expected Calibration Error $< 0.05$) sau khi tối ưu Temperature Scaling ($T > 0$) trên tập `Cal-B`. |
-| `ensemble.ic_window` | `None` | `>= 20` hoặc `None` | Cửa sổ rolling IC không chồng lấn khi chấm `IC Sharpe` và kiểm tra cổng hurdle trong `BootstrapShrinkageEngine` (`Cal-A` / OOF). Khi `None`, tự động thích ứng `max(10, min(500, n // 10))`; khi chỉ định tường minh, clamp theo `n // 4` trên lát cắt nhỏ. |
-| `ensemble.random_state` | `42` | `int` | Hạt giống ngẫu nhiên cho quá trình lấy mẫu Bootstrap. |
+| `ensemble.min_temperature` | `0.01` | `(0.0, 1.0]` | Cận dưới nhiệt độ $T$ khi hiệu chuẩn trên `Cal-B` (giúp tránh over-sharpening xác suất). |
+| `ensemble.ic_window` | `None` | `>= 20` hoặc `None` | Cửa sổ rolling IC không chồng lấn khi chấm `IC Sharpe` và kiểm tra cổng hurdle trong `SimpleEnsembleSelector` (`Cal-A` / OOF). Khi `None`, tự động thích ứng `max(10, min(500, n // 10))`; khi chỉ định tường minh, clamp theo `n // 4` trên lát cắt nhỏ. |
+| `ensemble.random_state` | `42` | `int` | Hạt giống ngẫu nhiên cho bộ hiệu chuẩn. |
+| `ensemble.tune_class_multipliers` | `true` | `bool` | Bật/tắt giải mã prior-power $m_c(\beta) \propto \pi_c^{-\beta}$ trên `Cal-A + Cal-B` (chỉ tác động `predict_class`, bảo toàn 100% `predict_proba` và `Rank IC`). |
+| `ensemble.max_accuracy_drop` | `0.02` | `[0.0, 0.20]` | Mức giảm Accuracy tối đa cho phép khi tối ưu hệ số prior-power $\beta$. |
 
 ---
 

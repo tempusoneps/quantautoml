@@ -15,36 +15,6 @@ _MIN_SUBWINDOW = 20
 _MAX_SUBWINDOW = 500
 
 
-def calc_tail_inversion_penalty(
-    pred: NDArray[np.float32],
-    y: NDArray[np.float32 | np.int32],
-) -> float:
-    """Scale-invariant penalty for extreme-tail monotonicity inversion (D9 < D7-D8 or D0 > D1-D2)."""
-    p = np.asarray(pred, dtype=np.float64)
-    yv = np.asarray(y, dtype=np.float64)
-    ok = np.isfinite(p) & np.isfinite(yv)
-    p, yv = p[ok], yv[ok]
-    n = int(p.size)
-    if n < 50:
-        return 0.0
-    sd_p = float(np.std(p))
-    sd_y = float(np.std(yv))
-    if not (np.isfinite(sd_p) and np.isfinite(sd_y)) or sd_p <= 1e-12 or sd_y <= 1e-12:
-        return 0.0
-    order = np.argsort(p, kind="mergesort")
-    ranks = np.empty(n, dtype=np.float64)
-    ranks[order] = (np.arange(n, dtype=np.float64) + 0.5) / float(n)
-    top = yv[ranks >= 0.90]
-    upper = yv[(ranks >= 0.70) & (ranks < 0.90)]
-    lower = yv[(ranks >= 0.10) & (ranks < 0.30)]
-    bot = yv[ranks < 0.10]
-    if top.size < 3 or upper.size < 3 or lower.size < 3 or bot.size < 3:
-        return 0.0
-    inv_hi = max(0.0, (float(np.mean(upper)) - float(np.mean(top))) / sd_y)
-    inv_lo = max(0.0, (float(np.mean(bot)) - float(np.mean(lower))) / sd_y)
-    return float(min(inv_hi + inv_lo, 4.0))
-
-
 def fold_subwindow_ics(
     pred: NDArray[np.float32],
     y_fold: NDArray[np.float32 | np.int32],

@@ -14,7 +14,7 @@ def test_model_exceptions_hierarchy() -> None:
 _MODELS_TOML = (
     "\n[models]\n"
     'model = "lightgbm"\n'
-    "tuning_trials = 50\n"
+    "tuning_trials = 30\n"
     "n_wf_folds = 5\n"
     "complexity_penalty = 0.05\n"
     "random_state = 42\n"
@@ -26,7 +26,8 @@ def test_models_section_parses_defaults(write_toml, valid_toml: str) -> None:
     assert cfg.models is not None
     assert cfg.models.model is None
     assert cfg.models.enabled_models == ["catboost"]
-    assert cfg.models.tuning_trials == 50
+    assert cfg.models.tuning_trials == 30
+    assert cfg.models.regime_tuning_trials == 25
     assert cfg.models.n_wf_folds == 5
     assert cfg.models.complexity_penalty == 0.25
     assert cfg.models.random_state == 42

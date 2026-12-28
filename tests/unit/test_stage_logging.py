@@ -146,7 +146,7 @@ def test_ensemble_stage_logs_substeps(
         def calibrate(self, arr: np.ndarray) -> np.ndarray:
             return np.asarray(arr, dtype=np.float32)
 
-    monkeypatch.setattr(ensemble_stage, "BootstrapShrinkageEngine", _FakeBootstrap)
+    monkeypatch.setattr(ensemble_stage, "SimpleEnsembleSelector", _FakeBootstrap)
     monkeypatch.setattr(ensemble_stage, "TemperatureCalibrator", _FakeCalibrator)
 
     run_ensemble_stage(RunContext(cfg=cfg, out=tmp_path), ds, split, None, tuning_result)  # type: ignore[arg-type]

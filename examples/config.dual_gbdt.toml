@@ -61,7 +61,7 @@ dual_direction_balance_prior = true
 
 [models]
 model = "catboost"
-tuning_trials = 50
+tuning_trials = 30
 n_wf_folds = 5
 complexity_penalty = 0.10
 random_state = 42
@@ -71,19 +71,11 @@ regime_balance_power = 0.5
 direction_tier_power = 1.0
 balance_direction_prior = true
 tuning_objective = "dual_head"
-regime_tuning_trials = 40
+regime_tuning_trials = 25
 regime_complexity_penalty = 0.02
 direction_logloss_weight = 0.25
-turnover_penalty = 0.20
-symmetry_penalty = 0.25
-tail_inversion_penalty = 0.25
 
 [ensemble]
-min_weight = 0.05
-max_weight = 0.60
-n_bootstrap = 200
-bootstrap_sample_ratio = 0.80
-shrinkage_factor = 0.10
 hurdle_ratio = 0.05
 max_ece_threshold = 0.05
 min_temperature = 0.85

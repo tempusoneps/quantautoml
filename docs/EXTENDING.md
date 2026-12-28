@@ -28,15 +28,9 @@ dump_json(out / "00_run_manifest.json", {"config": "config.toml", "phases": [dat
 
 Helper ghi artifact nằm ở `quantautoml.artifacts` (`dump_json`, `rel`, `save_segment`, `phase_record`, `skipped_phase`...).
 
-## Thay solver trọng số ensemble
+## Tùy biến chọn tổ hợp (Phase 04)
 
-```python
-from quantautoml.ensemble import BootstrapShrinkageEngine
-
-engine = BootstrapShrinkageEngine(cfg.ensemble, optimizer_factory=lambda c: MyOptimizer(c))
-```
-
-`MyOptimizer.optimize(predictions, y_true)` trả về mảng trọng số `float32` độ dài K. Mặc định là `SmoothSLSQPOptimizer`.
+Mặc định Phase 04 dùng `SimpleEnsembleSelector` (`Equal Weights 1/K` vs `Best Single` kèm cổng Hurdle trên `Cal-A`). Nếu cần cơ chế trọng số riêng, bạn có thể thay bước gọi `SimpleEnsembleSelector` trong custom stage hoặc trả về một `EnsembleWeightsResult` với vector `weights` đã chuẩn hóa tổng bằng `1.0`.
 
 ## Thêm Execution Stage tùy biến (`BaseExecutionStage`)
 

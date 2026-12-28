@@ -1,4 +1,4 @@
-"""Phase 04: convex ensemble optimisation and temperature calibration."""
+"""Phase 04: nonparametric ensemble selection and temperature calibration."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ import numpy as np
 from quantautoml.artifacts import dump_json, phase_record, rel, skipped_phase
 from quantautoml.common.types import Dataset, Segment, SplitResult, TaskType
 from quantautoml.ensemble import (
-    BootstrapShrinkageEngine,
     CalibrationResult,
     EnsembleWeightsResult,
+    SimpleEnsembleSelector,
     TemperatureCalibrator,
 )
 from quantautoml.ensemble.calibration import tune_prior_power_multipliers
@@ -166,8 +166,8 @@ def run_ensemble_stage(
         candidate_scores(cand, cal_a_seg.X, dataset.task_type) for cand in cal_a_cands
     ])
 
-    # 2. Fit Bootstrap SLSQP Ensemble on Cal-A
-    ensemble_result = BootstrapShrinkageEngine(cfg.ensemble).fit(cal_a_preds, cal_a_seg.y)
+    # 2. Select Equal Weights (1/K) vs Best Single on Cal-A
+    ensemble_result = SimpleEnsembleSelector(cfg.ensemble).fit(cal_a_preds, cal_a_seg.y)
     ensemble_path = ensemble_dir / "01_ensemble_report.json"
     dump_json(ensemble_path, ensemble_result.model_dump())
     log_step("04_ensemble", "weights", t0, f"{len(ensemble_result.weights)} models")

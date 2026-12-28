@@ -14,7 +14,7 @@
 Quant AutoML Pipeline là hệ thống tự động hóa xây dựng mô hình dự báo alpha phục vụ giao dịch định lượng (Quantitative Trading). Kiến trúc hệ thống tuân thủ 4 nguyên tắc cốt lõi:
 
 1. **Zero Look-ahead Leakage:** Cô lập tuyệt đối dữ liệu tương lai trước khi thực hiện bất kỳ phép tính toán nào. `fit()` chỉ được gọi trên tập Train.
-2. **Metric Consistency & Mathematical Soundness:** Nhất quán tối ưu hóa theo Rank IC (Spearman), bảo toàn tính khả vi liên tục $C^2$ trong tối ưu hóa phi tuyến SLSQP và bảo toàn 100% thứ hạng (Rank Invariance) trong hiệu chuẩn xác suất Temperature Scaling.
+2. **Metric Consistency & Mathematical Soundness:** Nhất quán tối ưu hóa theo Rank IC (Spearman), chọn tổ hợp không tham số (`Equal Weights 1/K` vs `Best Single` kèm cổng Hurdle) và bảo toàn 100% thứ hạng (Rank Invariance) trong hiệu chuẩn xác suất Temperature Scaling.
 3. **Earn Its Place & Anti-Overfitting:** Tích hợp kiểm soát đa giả thuyết FDR (Benjamini-Hochberg $\le 0.05$), phạt độ phức tạp mô hình, và áp dụng quy tắc Hurdle Rule $+5\%$ IC Sharpe cho mô hình Ensemble.
 4. **Decoupled Low-Latency Inference:** Đóng gói độc lập sang chuẩn ONNX Model Bundle. File suy luận `predictor.py` không phụ thuộc vào framework huấn luyện nặng, đạt độ trễ suy luận $< 5.0\text{ ms/row}$.
 
@@ -36,18 +36,13 @@ flowchart TD
         OOFSplit -->|"Train only: fit()\nAll: transform()"| Funnel
     end
 
-    subgraph ModelStage["Giai đoạn 3: Tournament & Tuning"]
-        Funnel -->|"Train (5-fold WF)"| Tourn["30-Trial Budget Tournament\n(Modern GBDT Trio: LightGBM, CatBoost, XGBoost)"]
-        Tourn --> DecEng{"Decision Engine:\nDiversity < 0.88\nGain >= 1.5%\nWF Cons >= 60%?"}
-        DecEng -->|"Yes"| EnsemblePool["Candidate Ensemble Pool\n(K <= 3 models)"]
-        DecEng -->|"No"| SingleBest["Single Best Model"]
-        EnsemblePool --> FullOptuna["Deep Optuna Tuning\n(TPE Multivariate + Hyperband)"]
-        SingleBest --> FullOptuna
+    subgraph ModelStage["Giai đoạn 3: Direct Deep Optuna Tuning"]
+        Funnel -->|"Train (5-fold WF)"| FullOptuna["Deep Optuna Tuning\n(TPE Multivariate, full-fold evaluation)\nFactorized Regime x Direction"]
     end
 
-    subgraph OptimizationStage["Giai đoạn 4: Ensemble & Calibration"]
-        FullOptuna -->|"Cal-B (or OOF)"| SLSQP["Smooth SLSQP Optimization (N=200 Bootstrap)\nObjective: Pearson on Rank-Transformed Data (C2)\nBounds [0.05, 0.60] + Shrinkage 1/K"]
-        SLSQP -->|"Cal-A (or OOF)"| Calib["Temperature Scaling (T > 0)\n100% Rank Invariant, ECE < 0.05"]
+    subgraph OptimizationStage["Giai đoạn 4: Nonparametric Ensemble & Calibration"]
+        FullOptuna -->|"Cal-A (or OOF)"| EnsSel["SimpleEnsembleSelector\nEqual Weights (1/K) vs Best Single\n(Hurdle +5% IC Sharpe)"]
+        EnsSel -->|"Cal-B (or OOF)"| Calib["Temperature Scaling (T > 0)\n100% Rank Invariant, ECE guard"]
     end
 
     subgraph PackagingStage["Giai đoạn 5–7: ONNX Packaging, Modular Execution & Dual-Tier Acceptance"]
@@ -90,16 +85,16 @@ flowchart LR
     subgraph ProcessingPipelines["Downstream Consumer Stages"]
         FF["Feature Funnel (fit on Train)"]
         GB["GBDT Trio & Optuna (Train/WF)"]
-        OP["SLSQP Ensemble (Cal-B)"]
-        CL["Temperature Calibrator (Cal-A)"]
+        OP["SimpleEnsembleSelector (Cal-A)"]
+        CL["Temperature Calibrator (Cal-B)"]
         VD["Precision Validator (Val)"]
         BT["Friction Backtest (Blind OOS)"]
     end
 
     RF --> SP
     TR --> FF --> GB
-    CB --> OP
-    CA --> CL
+    CA --> OP
+    CB --> CL
     VL --> VD
     OS --> BT
 ```
@@ -108,14 +103,10 @@ flowchart LR
 
 ## 4. Mathematical Formulations & Optimization Engines
 
-### 4.1. Smooth SLSQP Objective ($C^2$ Differentiability)
-Để loại bỏ bế tắc đạo hàm (Zero-Gradient trap) do hàm bậc thang của Spearman Rank IC, ma trận dự đoán được chuẩn hóa thứ hạng sang thang liên tục:
-$$\tilde{Y}_i = \frac{\text{Rank}(\hat{Y}_i)}{N} \in [0, 1], \quad \tilde{Y}_{target} = \frac{\text{Rank}(Y_{true})}{N} \in [0, 1]$$
-Tổ hợp dự đoán ensemble: $\hat{Y}_{ens}(w) = \sum_{i=1}^K w_i \tilde{Y}_i$.  
-Hàm mục tiêu SLSQP được xây dựng qua hệ số tương quan Pearson khả vi liên tục cấp 2 ($C^2$):
-$$\min_{w} \quad f(w) = - \frac{\text{Cov}(\hat{Y}_{ens}(w), \tilde{Y}_{target})}{\sigma_{\hat{Y}_{ens}(w)} \cdot \sigma_{\tilde{Y}_{target}}}$$
-Thỏa mãn hệ ràng buộc:
-$$\sum_{i=1}^K w_i = 1, \quad 0.05 \le w_i \le 0.60 \quad (\forall i \in [1, K])$$
+### 4.1. Nonparametric Ensemble Hurdle Selection
+Trên lát cắt `Cal-A` (trước `Cal-B`), `SimpleEnsembleSelector` đánh giá rolling IC Sharpe của từng mô hình đơn lẻ và tổ hợp trọng số đều $w_{\text{eq}} = [1/K, \dots, 1/K]$:
+$$\text{hurdle} = \frac{\text{IC Sharpe}(w_{\text{eq}}) - \max_k \text{IC Sharpe}(m_k)}{|\max_k \text{IC Sharpe}(m_k)|}$$
+Chỉ chấp nhận `Equal Weights (1/K)` khi $\text{hurdle} \ge \text{hurdle\_ratio}$ (mặc định $+5\%$); ngược lại fallback về `Best Single` (one-hot) để tránh overfit trọng số.
 
 ### 4.2. Temperature Scaling & 100% Rank Invariance Contract
 Hiệu chuẩn xác suất thực hiện trên tập `Cal-A` qua tham số nhiệt độ duy nhất $T > 0$:
@@ -148,8 +139,8 @@ Trong đó $\text{Turnover}_t = \frac{1}{2} \sum_j |w_{j, t} - w_{j, t^-}|$.
 | **Data Ingestion** | `polars`, `numpy` (`np.float32`) | Đọc parquet siêu tốc, đồng bộ UTC ISO-8601 không tạo bản sao. |
 | **Feature Analytics** | `scipy.stats`, `scikit-learn` | Fast Distance Correlation, Benjamini-Hochberg FDR, Clustering. |
 | **GBDT Trio Pool** | `lightgbm`, `catboost`, `xgboost` | Huấn luyện tabular quant, kích thước model nhỏ, tối ưu Rank IC. |
-| **Hyperparameter Tuning** | `optuna` (TPE Multivariate) | Tối ưu hóa Bayesian đa biến kết hợp tỉa sớm Hyperband. |
-| **Convex Optimizer** | `scipy.optimize` (SLSQP) | Tối ưu hóa lồi có ràng buộc hộp với hàm Pearson Rank $C^2$. |
+| **Hyperparameter Tuning** | `optuna` (TPE Multivariate) | Tối ưu hóa Bayesian đa biến đánh giá đủ mọi fold Walk-Forward (`NopPruner`). |
+| **Ensemble & Calibration** | `SimpleEnsembleSelector`, `scipy.optimize` | Chọn `Equal Weights (1/K)` vs `Best Single` (Hurdle $+5\%$) trên `Cal-A` và Temperature Scaling trên `Cal-B`. |
 | **Inference Packaging** | `onnx`, `onnxruntime` | Xuất Model Bundle siêu nhẹ, độc lập nền tảng, độ trễ $< 5.0\text{ ms}$. |
 | **Execution Pipeline** | `numpy`, `pydantic` (`execution/pipeline.py`, `execution/stages/`) | Lắp ghép chuỗi `BaseExecutionStage` nhân quả (`ExecutionPipeline`, `EXECUTION_STAGE_REGISTRY`), chọn policy trên Cal/Val và xuất `order_engine.py` thuần stdlib + `numpy` (`RULE-2`). |
 | **Testing & CI Gates** | `pytest`, `pytest-cov` | Kiểm thử TDD, bảo đảm không rò rỉ dữ liệu và sai số số học $< 10^{-4}$. |

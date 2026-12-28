@@ -185,7 +185,7 @@ class FeaturesConfig(_Strict):
 class ModelsConfig(_Strict):
     model: Literal["catboost", "lightgbm", "xgboost"] | None = None
     enabled_models: list[str] = Field(default_factory=lambda: ["catboost"])
-    tuning_trials: int = Field(default=50, ge=1)
+    tuning_trials: int = Field(default=30, ge=1)
     n_wf_folds: int = Field(default=5, ge=2)
     complexity_penalty: float = Field(default=0.25, ge=0.0)
     ic_window: int | None = Field(default=None, ge=20)
@@ -196,12 +196,9 @@ class ModelsConfig(_Strict):
     direction_tier_power: float = Field(default=1.0, ge=0.0, le=2.0)
     balance_direction_prior: bool = True
     tuning_objective: Literal["ic_sharpe", "dual_head"] = "ic_sharpe"
-    regime_tuning_trials: int = Field(default=40, ge=1)
+    regime_tuning_trials: int = Field(default=25, ge=1)
     regime_complexity_penalty: float = Field(default=0.02, ge=0.0)
     direction_logloss_weight: float = Field(default=0.25, ge=0.0)
-    turnover_penalty: float = Field(default=0.0, ge=0.0)
-    symmetry_penalty: float = Field(default=0.0, ge=0.0)
-    tail_inversion_penalty: float = Field(default=0.0, ge=0.0)
 
     @model_validator(mode="before")
     @classmethod
@@ -232,12 +229,6 @@ class ModelsConfig(_Strict):
 
 
 class EnsembleConfig(_Strict):
-    min_weight: float = Field(default=0.05, ge=0.0, le=1.0)
-    max_weight: float = Field(default=0.60, gt=0.0, le=1.0)
-    n_bootstrap: int = Field(default=200, ge=10)
-    bootstrap_sample_ratio: float = Field(default=0.80, gt=0.0, le=1.0)
-    bootstrap_block_size: int = Field(default=20, ge=1)
-    shrinkage_factor: float = Field(default=0.10, ge=0.0, le=1.0)
     hurdle_ratio: float = Field(default=0.05, ge=0.0)
     max_ece_threshold: float = Field(default=0.05, gt=0.0, le=1.0)
     min_temperature: float = Field(default=0.01, gt=0.0, le=1.0)
@@ -245,12 +236,6 @@ class EnsembleConfig(_Strict):
     random_state: int = Field(default=42)
     tune_class_multipliers: bool = True
     max_accuracy_drop: float = Field(default=0.02, ge=0.0, le=0.20)
-
-    @model_validator(mode="after")
-    def _weights_consistency(self) -> Self:
-        if self.min_weight >= self.max_weight:
-            raise ValueError("ensemble.min_weight must be strictly less than ensemble.max_weight")
-        return self
 
 
 class PackagingConfig(_Strict):

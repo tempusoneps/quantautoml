@@ -493,9 +493,6 @@ def test_onnx_bundle_dual_head_feature_routing_precision_and_rule2(tmp_path: Pat
     )
     ens = EnsembleWeightsResult(
         weights=[1.0],
-        raw_weights=[1.0],
-        shrunk_weights=[1.0],
-        bootstrap_std=[0.0],
         is_ensemble_accepted=True,
         ensemble_ic_sharpe=0.5,
         best_single_ic_sharpe=0.5,
@@ -724,9 +721,6 @@ def test_ensemble_and_packaging_stages_forward_dual_head_indices(
     )
     ens_res = EnsembleWeightsResult(
         weights=[1.0],
-        raw_weights=[1.0],
-        shrunk_weights=[1.0],
-        bootstrap_std=[0.0],
         is_ensemble_accepted=True,
         ensemble_ic_sharpe=0.5,
         best_single_ic_sharpe=0.5,

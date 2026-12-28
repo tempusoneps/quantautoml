@@ -9,9 +9,9 @@ Tài liệu này đặc tả toàn bộ **Phase 03 (`03_models`)** trong Quant A
 **Phạm vi bao gồm:**
 - Lớp bao thống nhất cho các mô hình GBDT hiện đại (`BaseGBDCandidate`, `CatBoostCandidate`, `LightGBMCandidate`, `XGBoostCandidate`, `create_candidate`, `resolve_device`).
 - Kiến trúc **Flat** và **Factorized Multi-Head** (`FactorizedGBDCandidate`: tách đầu Regime & Direction kèm `K_z=2` binary guard và cân bằng prior `compute_direction_sample_weights`).
-- Bộ chia chuỗi thời gian mở rộng có embargo (`ExpandingWalkForwardSplitter`) và các helper đánh giá (`fold_subwindow_ics`, `adaptive_leaf_bounds`, `adaptive_child_weight_bounds`, `calc_tail_inversion_penalty`).
-- Vòng lặp tối ưu hóa **`DeepOptunaTuner.tune()`** dùng Multivariate TPE (`TPESampler(multivariate=True)`) + `HyperbandPruner` cho cả 2 chế độ mục tiêu: `ic_sharpe` (1-study) và `dual_head` (2-study độc lập cho Regime và Direction).
-- Cơ chế refit trên toàn bộ tập Train (cuối Phase 03), refit OOF (Phase 04 `fit_oof_candidates`), và refit tùy chọn `refit_on_train_cal` (Phase 05).
+- Bộ chia chuỗi thời gian mở rộng có embargo (`ExpandingWalkForwardSplitter`) và các helper đánh giá (`fold_subwindow_ics`, `adaptive_leaf_bounds`, `adaptive_child_weight_bounds`).
+- Vòng lặp tối ưu hóa **`DeepOptunaTuner.tune()`** dùng Multivariate TPE (`TPESampler(multivariate=True)`) + `NopPruner()` (chạy đủ mọi fold Walk-Forward) cho cả 2 chế độ mục tiêu: `ic_sharpe` (1-study) và `dual_head` (2-study độc lập cho Regime và Direction).
+- Cơ chế refit trên toàn bộ tập Train (cuối Phase 03) và refit OOF (Phase 04 `fit_oof_candidates`).
 - Điều phối trong `run_models_stage()` (`src/quantautoml/stages/models.py`) và xuất báo cáo `03_models/03_tuning_report.json`.
 
 ---
@@ -25,20 +25,17 @@ flowchart TD
     Guard -->|Không| Split["ExpandingWalkForwardSplitter\n(n_folds=cfg.n_wf_folds, min_train_ratio=0.5, embargo_bars=horizon_h)"]
 
     Split --> Mode{"multiclass_mode == 'factorized'\nvà tuning_objective == 'dual_head'?"}
-    Mode -->|Có| Dual["2 Optuna Study độc lập / model:\n- Study 1 (Regime): -LogLoss - λ_reg·C(θ)\n- Study 2 (Direction): IC_Sharpe - α·(LL-ln2) - penalties"]
-    Mode -->|Không| Single["1 Optuna Study / model:\nIC_Sharpe - λ·C(θ) - λ_turn·churn - λ_sym·asym - λ_tail·tail_inv"]
+    Mode -->|Có| Dual["2 Optuna Study độc lập / model:\n- Study 1 (Regime): -LogLoss - λ_reg·C(θ)\n- Study 2 (Direction): IC_Sharpe - α·(LL-ln2) - λ·C(θ)"]
+    Mode -->|Không| Single["1 Optuna Study / model:\nIC_Sharpe - λ·C(θ)"]
 
-    Dual --> Prune["TPESampler(multivariate=True) + HyperbandPruner\n(Prune guard: chỉ cắt khi step >= 1)"]
+    Dual --> Prune["TPESampler(multivariate=True) + NopPruner()\n(đánh giá đủ mọi fold Walk-Forward)"]
     Single --> Prune
 
     Prune --> Refit["Refit best_params trên TOÀN BỘ train_seg\n-> TunedCandidate.fitted_model (RULE-1: Cal/Val/OOS untouched)"]
     Refit --> Art["Ghi 03_models/03_tuning_report.json\n(đăng ký vào 00_run_manifest.json)"]
 
     Art --> P4["Phase 04 (Ensemble & Calibration):\nStatic 5W: dùng fitted_model trên Cal-A/Cal-B\nOOF mode: fit_oof_candidates() fit riêng trên tr_a, tr_b"]
-    P4 --> P5Check{"Phase 05: refit_on_train_cal == True\nvà có static cal_a, cal_b?"}
-    P5Check -->|Có| TrainCalRefit["Nối Train + Cal-A + Cal-B sau khi đã khóa (best_params, w, T)\nRefit packaging_candidates (Val & OOS giữ mù)"]
-    P5Check -->|Không| Export["ONNXBundleExporter.export() dùng tuned_candidates (Train-only)"]
-    TrainCalRefit --> Export
+    P4 --> Export["Phase 05: ONNXBundleExporter.export() dùng tuned_candidates (Train-only)"]
 ```
 
 ---
@@ -52,20 +49,16 @@ Các tham số điều khiển Phase 03 nằm trong `ModelsConfig` (`[models]` t
 | `enabled_models` | `list[Literal["catboost", "lightgbm", "xgboost"]]` | `["catboost"]` | Không rỗng | Danh sách họ GBDT chạy trực tiếp vào `DeepOptunaTuner`. |
 | `multiclass_mode` | `Literal["flat", "factorized"]` | `"factorized"` | Thuộc tập literal | `"flat"`: 1 đầu phân loại; `"factorized"`: tách đầu Regime ($z$) và Direction ($d$) cho bài toán đa lớp đối xứng lẻ. |
 | `tuning_objective` | `Literal["ic_sharpe", "dual_head"]` | `"ic_sharpe"` | Thuộc tập literal | `"ic_sharpe"`: 1 Optuna study chung; `"dual_head"`: 2 study độc lập (Regime `-LogLoss` + Direction `IC Sharpe - α·LogLoss`). |
-| `tuning_trials` | `int` | `50` | `>= 1` | Số lượng trial Optuna TPE cho mỗi mô hình (hoặc cho Study 2 Direction ở chế độ `dual_head`). |
-| `regime_tuning_trials` | `int` | `40` | `>= 1` | Số trial Optuna TPE cho Study 1 (Regime Head) khi `tuning_objective = "dual_head"`. |
-| `n_wf_folds` | `int` | `5` | `>= 2` | Số fold Walk-Forward đồng thời là `max_resource` của `HyperbandPruner`. |
+| `tuning_trials` | `int` | `30` | `>= 1` | Số lượng trial Optuna TPE cho mỗi mô hình (hoặc cho Study 2 Direction ở chế độ `dual_head`). |
+| `regime_tuning_trials` | `int` | `25` | `>= 1` | Số trial Optuna TPE cho Study 1 (Regime Head) khi `tuning_objective = "dual_head"`. |
+| `n_wf_folds` | `int` | `5` | `>= 2` | Số fold Walk-Forward được đánh giá đầy đủ cho mỗi trial. |
 | `complexity_penalty` | `float` | `0.25` | `>= 0.0` | Hệ số phạt độ phức tạp $\lambda_{\text{complexity}}$ nhân với `complexity_score()`. |
 | `regime_complexity_penalty` | `float` | `0.02` | `>= 0.0` | Hệ số phạt độ phức tạp $\lambda_{\text{reg}}$ nhẹ hơn cho đầu Regime để tránh underfit lớp biên. |
 | `direction_logloss_weight` | `float` | `0.25` | `>= 0.0` | Trọng số phạt vượt chuẩn Binary LogLoss $\alpha_{\text{dir}}$ trong Study 2 (Direction Head). |
 | `regime_balance_power` | `float` | `0.5` | `>= 0.0` | Trọng số cân bằng tần suất lớp biên $w_z \propto p_z^{-\beta}$ cho đầu Regime (kèm Bayes prior-shift inversion khi suy luận). |
 | `direction_tier_power` | `float` | `1.0` | `>= 0.0` | Trọng số theo tầng biên độ $w_{\text{dir}} \propto z^{\gamma}$ cho đầu Direction. |
 | `balance_direction_prior` | `bool` | `True` | Boolean | Cân bằng trọng số 50/50 dương/âm theo từng tầng $z \ge 1$ qua `compute_direction_sample_weights`. |
-| `turnover_penalty` | `float` | `0.0` | `>= 0.0` | Phạt độ giật dự báo $\lambda_{\text{turn}} \cdot \overline{\text{churn}}$ trên các fold WF. |
-| `symmetry_penalty` | `float` | `0.0` | `>= 0.0` | Phạt lệch chiều $\lambda_{\text{sym}} \cdot \overline{\text{asym}}$ trên các fold WF. |
-| `tail_inversion_penalty` | `float` | `0.0` | `>= 0.0` | Phạt đảo chiều đuôi cực đoan $\lambda_{\text{tail}} \cdot \overline{\text{tail\_inv}}$ (`calc_tail_inversion_penalty`). |
 | `ic_window` | `int \| None` | `None` | `>= 20` hoặc `None` | Độ dài cửa sổ con cho `fold_subwindow_ics()`; `None` tự chọn $\max(20, \min(500, n // 4))$. |
-| `refit_on_train_cal` | `bool` | `False` | Boolean | Cờ opt-in cho phép Phase 05 refit mô hình cuối trên `Train + Cal-A + Cal-B` sau khi khóa siêu tham số, `w`, `T`. |
 | `device` | `Literal["auto", "cpu", "cuda"]` | `"auto"` | Thuộc tập literal | Thiết bị huấn luyện cho cả tuning và refit. |
 | `random_state` | `int` | `42` | Số nguyên | Seed cơ sở cho `TPESampler` (`random_state + idx * 500`) và GBDT. |
 | *(từ `[split]`)* `horizon_h` | `int` | *(bắt buộc)* | `>= 1` | Truyền vào `embargo_bars` của `ExpandingWalkForwardSplitter`. |
@@ -107,23 +100,22 @@ Biên thích ứng theo số mẫu Train $N$ (`adaptive_leaf_bounds`, `adaptive_
 | | `l2_leaf_reg` | Float log-uniform: `[2.0, 20.0]` (`[1.0, 20.0]` cho Regime) |
 | | `subsample` | Float uniform: `[0.7, 1.0]` |
 
-### 4.3. Multivariate TPE, Hyperband & Hàm mục tiêu
+### 4.3. Multivariate TPE & Hàm mục tiêu
 
-- **Sampler & Pruner:** `TPESampler(multivariate=True, seed=cfg.random_state + idx * 500)` + `HyperbandPruner(min_resource=1, max_resource=cfg.n_wf_folds, reduction_factor=3)`. Chỉ kiểm tra cắt tỉa khi `step >= 1` để tránh prune sớm ở fold đầu tiên.
+- **Sampler & Pruner:** `TPESampler(multivariate=True, seed=cfg.random_state + idx * 500)` + `NopPruner()`. Mỗi trial chạy đủ toàn bộ `n_wf_folds` để tránh loại nhầm cấu hình phù hợp với các fold gần hiện tại.
 - **Điểm độ phức tạp:**
   $$C(\theta) = 0.4 \cdot \text{clip01}\!\left(\frac{n_{\text{est}}}{500}\right) + 0.4 \cdot \text{clip01}(\text{structure}) + 0.2 \cdot \text{clip01}\!\left(\frac{\text{lr}}{0.3}\right)$$
 - **Chế độ `ic_sharpe` (1-study):**
-  $$\text{obj}_{\le \text{step}} = \text{IC\_Sharpe}_{\le \text{step}} - \lambda_{\text{complexity}} \cdot C(\theta) - \lambda_{\text{turn}} \cdot \overline{\text{churn}} - \lambda_{\text{sym}} \cdot \overline{\text{asym}} - \lambda_{\text{tail}} \cdot \overline{\text{tail\_inv}}$$
+  $$\text{obj} = \text{IC\_Sharpe}_{\text{WF}} - \lambda_{\text{complexity}} \cdot C(\theta)$$
 - **Chế độ `dual_head` (2-study độc lập cho factorized odd-multiclass):**
   - **Study 1 (Regime Head):** $\text{obj}_{\text{reg}} = -\overline{\text{LogLoss}}(q_{\text{obs}}, z) - \lambda_{\text{reg}} \cdot C(\theta_{\text{reg}})$ trên `regime_tuning_trials` trials.
-  - **Study 2 (Direction Head):** $\text{obj}_{\text{dir}} = \text{IC\_Sharpe}_{\text{dir}} - \alpha_{\text{dir}}(\overline{\text{LL}}_{\text{dir}} - \ln 2) - \lambda_{\text{complexity}} \cdot C(\theta_{\text{dir}}) - \lambda_{\text{turn}} \cdot \overline{\text{churn}} - \lambda_{\text{sym}} \cdot \overline{\text{asym}} - \lambda_{\text{tail}} \cdot \overline{\text{tail\_inv}}$ trên `tuning_trials` trials.
+  - **Study 2 (Direction Head):** $\text{obj}_{\text{dir}} = \text{IC\_Sharpe}_{\text{dir}} - \alpha_{\text{dir}}(\overline{\text{LL}}_{\text{dir}} - \ln 2) - \lambda_{\text{complexity}} \cdot C(\theta_{\text{dir}})$ trên `tuning_trials` trials.
   - `TunedCandidate.best_params` lưu dạng lồng `{"regime": best_reg, "direction": best_dir}`; Phase 04 & 05 dùng `unpack_head_params()` để tái dựng cấu trúc 2 đầu.
 
-### 4.4. Ba ngữ cảnh Refit (Zero Look-Ahead)
+### 4.4. Hai ngữ cảnh Refit (Zero Look-Ahead)
 
 1. **Full-Train Refit (cuối Phase 03):** Tạo ứng viên mới với `best_params` và fit trên toàn bộ `train_seg` → `TunedCandidate.fitted_model`. Dùng trực tiếp ở chế độ Static 5-way trên `Cal-A`/`Cal-B`.
 2. **OOF Refit (Phase 04 — `fit_oof_candidates` trong `stages/candidates.py`):** Khi dữ liệu nhỏ chạy OOF mode (`split.cal_a is None`), huấn luyện bản sao mới chỉ trên `tr_a` (dự đoán `cal_a_idx`) và chỉ trên `tr_b` (dự đoán `cal_b_idx`) để chống rò rỉ nội bộ.
-3. **Opt-in Train+Cal Refit (Phase 05 — `cfg.models.refit_on_train_cal`):** Mặc định `False`. Khi bật ở Static 5-way, chỉ chạy sau khi đã khóa `(best_params, w, T)`: nối `Train + Cal-A + Cal-B` đã qua `funnel.transform()` để refit `packaging_candidates`. `Val` và `OOS` hoàn toàn không chạm tới.
 
 ---
 
@@ -142,7 +134,7 @@ Biên thích ứng theo số mẫu Train $N$ (`adaptive_leaf_bounds`, `adaptive_
 | :--- | :--- |
 | **RULE-1 (Zero Look-Ahead Leakage)** | `DeepOptunaTuner.tune()` chỉ chạy trên `train_seg` với `embargo_bars = cfg.split.horizon_h` và `shuffle=False`. `Val` và `OOS` không bao giờ tham gia fit. |
 | **Numerical Precision Contract** | `X` ép kiểu `np.float32`; `LightGBMCandidate` tự động `_quantize_booster_to_float32()` sau `fit()`. |
-| **Pruning Guard** | `if step >= 1 and trial.should_prune()` ngăn Hyperband loại nhầm trial sau 1 fold. |
+| **Full-Fold Evaluation** | `NopPruner()` đảm bảo mọi trial hoàn thành toàn bộ `n_wf_folds`. |
 | **`InvalidDataError`** | Ném khi `UNSUPERVISED`, `enabled_models` rỗng, `n_samples < 20`, tên mô hình không hỗ trợ, hoặc cấu hình splitter/`ic_window` không hợp lệ. |
 | **`ModelError`** | Ném nếu bất kỳ fold huấn luyện hoặc bước refit nào có `< 2` lớp nhãn duy nhất. |
 
@@ -154,7 +146,7 @@ Biên thích ứng theo số mẫu Train $N$ (`adaptive_leaf_bounds`, `adaptive_
 - [`src/quantautoml/common/config.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/common/config.py) — `ModelsConfig`.
 - [`src/quantautoml/models/candidates.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/models/candidates.py) — `BaseGBDCandidate`, `CatBoostCandidate`, `LightGBMCandidate`, `XGBoostCandidate`, `create_candidate()`, `complexity_score()`.
 - [`src/quantautoml/models/factorized.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/models/factorized.py) — `FactorizedGBDCandidate`, `compute_direction_sample_weights()`, `unpack_head_params()`.
-- [`src/quantautoml/models/validation.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/models/validation.py) — `ExpandingWalkForwardSplitter`, `fold_subwindow_ics()`, `adaptive_leaf_bounds()`, `adaptive_child_weight_bounds()`, `calc_tail_inversion_penalty()`.
+- [`src/quantautoml/models/validation.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/models/validation.py) — `ExpandingWalkForwardSplitter`, `fold_subwindow_ics()`, `adaptive_leaf_bounds()`, `adaptive_child_weight_bounds()`.
 - [`src/quantautoml/models/tuner.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/models/tuner.py) — `DeepOptunaTuner`, `TunedCandidate`, `TuningResult`.
 - [`src/quantautoml/stages/models.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/stages/models.py) — `run_models_stage()` & xuất `03_models/03_tuning_report.json`.
 - [`src/quantautoml/stages/candidates.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/stages/candidates.py) — `fit_oof_candidates()` dùng cho OOF Phase 04 và `refit_on_train_cal` Phase 05.
