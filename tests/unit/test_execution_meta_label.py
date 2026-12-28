@@ -73,7 +73,7 @@ def test_execution_config_meta_label_defaults_and_validation() -> None:
     assert cfg.meta_label_enabled is False
     assert cfg.meta_label_mode == "entry_gate"
     assert cfg.meta_label_l2_alpha == pytest.approx(1.0)
-    assert cfg.meta_label_threshold_grid == [0.0, 0.45, 0.50, 0.55]
+    assert cfg.meta_label_threshold_grid == [0.0, 0.50]
     assert cfg.meta_label_scale_full_prob == pytest.approx(0.65)
     assert cfg.meta_label_min_edge_cost_mult == pytest.approx(1.0)
 

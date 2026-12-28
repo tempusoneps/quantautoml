@@ -12,8 +12,6 @@ from quantautoml.execution.policies import (
     BaseOrderPolicy,
     ContinuousConvictionPolicy,
     CostAwareDeadzonePolicy,
-    NeutralCrossHysteresisPolicy,
-    RiskAdjustedEVPolicy,
 )
 from quantautoml.execution.risk import (
     BaseRiskOverlay,
@@ -37,21 +35,10 @@ def build_engine_from_artifact(artifact: PolicyArtifact) -> ComposedOrderEngine:
     )
     p = artifact.policy_params
     policy: BaseOrderPolicy
-    if artifact.policy_name == "risk_adjusted_ev":
-        policy = RiskAdjustedEVPolicy(
-            z_enter=float(p["z_enter"]),  # type: ignore[arg-type]
-            z_exit=float(p.get("z_exit", 0.0)),  # type: ignore[arg-type]
-        )
-    elif artifact.policy_name == "cost_aware_deadzone":
+    if artifact.policy_name == "cost_aware_deadzone":
         policy = CostAwareDeadzonePolicy(
             cost_multiplier=float(p["cost_multiplier"]),  # type: ignore[arg-type]
             exit_multiplier=float(p.get("exit_multiplier", 0.0)),  # type: ignore[arg-type]
-        )
-    elif artifact.policy_name == "neutral_cross":
-        policy = NeutralCrossHysteresisPolicy(
-            enter_pct=float(p["enter_pct"]),  # type: ignore[arg-type]
-            exit_pct=float(p["exit_pct"]),  # type: ignore[arg-type]
-            rank_window=int(p["rank_window"]),  # type: ignore[arg-type]
         )
     elif artifact.policy_name == "continuous_vol_target":
         policy = ContinuousConvictionPolicy(

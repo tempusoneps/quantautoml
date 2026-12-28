@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import math
 from abc import ABC, abstractmethod
-from bisect import bisect_left, bisect_right, insort
-from collections import deque
 
 import numpy as np
 from numpy.typing import NDArray
@@ -115,90 +113,6 @@ class CostAwareDeadzonePolicy(BaseOrderPolicy):
         }
 
 
-class NeutralCrossHysteresisPolicy(BaseOrderPolicy):
-    """Causal rolling-percentile hysteresis that ALLOWS ``exit_pct >= 0.5`` (neutral cross / flip).
-
-    Fixes the legacy ``HysteresisBuffer`` limitation where ``exit_pct < 0.5`` forced premature
-    exits while the signal was still bullish.
-    """
-
-    name = "neutral_cross"
-    complexity = 1.5
-
-    def __init__(
-        self,
-        enter_pct: float = 0.15,
-        exit_pct: float = 0.50,
-        rank_window: int = 500,
-    ) -> None:
-        if not (0.0 < enter_pct < 0.5):
-            raise ValueError("enter_pct must be in (0, 0.5)")
-        if not (enter_pct <= exit_pct <= 0.85):
-            raise ValueError("exit_pct must be in [enter_pct, 0.85]")
-        if rank_window < 2:
-            raise ValueError("rank_window must be >= 2")
-        self.enter_pct = float(enter_pct)
-        self.exit_pct = float(exit_pct)
-        self.rank_window = int(rank_window)
-        self._buf: deque[float] = deque()
-        self._sorted: list[float] = []
-        self._state: float = 0.0
-
-    def reset(self) -> None:
-        self._buf.clear()
-        self._sorted.clear()
-        self._state = 0.0
-
-    def step(
-        self,
-        *,
-        score_t: float,
-        edge_bps_t: float,
-        cost_bps: float,
-        std_bps_t: float = 0.0,
-        tau_rem: float = 1.0,
-    ) -> float:
-        if len(self._buf) == self.rank_window:
-            old = self._buf.popleft()
-            if math.isfinite(old):
-                idx = bisect_left(self._sorted, old)
-                if idx < len(self._sorted) and self._sorted[idx] == old:
-                    self._sorted.pop(idx)
-        self._buf.append(score_t)
-        if math.isfinite(score_t):
-            insort(self._sorted, score_t)
-
-        if not math.isfinite(score_t) or len(self._buf) < self.rank_window:
-            self._state = 0.0
-            return 0.0
-        n_fin = len(self._sorted)
-        if n_fin < 2:
-            self._state = 0.0
-            return 0.0
-        less = bisect_left(self._sorted, score_t)
-        equal = bisect_right(self._sorted, score_t) - less
-        pct = (less + 0.5 * (equal - 1)) / (n_fin - 1)
-        enter_long, hold_long = 1.0 - self.enter_pct, 1.0 - self.exit_pct
-        enter_short, hold_short = self.enter_pct, self.exit_pct
-        if self._state == 1.0 and pct < hold_long:
-            self._state = 0.0
-        elif self._state == -1.0 and pct > hold_short:
-            self._state = 0.0
-        if self._state == 0.0:
-            if pct >= enter_long:
-                self._state = 1.0
-            elif pct <= enter_short:
-                self._state = -1.0
-        return self._state
-
-    def params_dict(self) -> dict[str, float | int | str | bool | None]:
-        return {
-            "enter_pct": self.enter_pct,
-            "exit_pct": self.exit_pct,
-            "rank_window": self.rank_window,
-        }
-
-
 class ContinuousConvictionPolicy(BaseOrderPolicy):
     """Maps expected edge linearly to continuous conviction weight ``clip(edge / scale, -1, 1)``."""
 
@@ -234,73 +148,4 @@ class ContinuousConvictionPolicy(BaseOrderPolicy):
         return {
             "edge_scale_bps": self.edge_scale_bps,
             "deadzone_bps": self.deadzone_bps,
-        }
-
-
-class RiskAdjustedEVPolicy(BaseOrderPolicy):
-    """Session-aware risk-adjusted expected-value hysteresis policy (diffusion scaling).
-
-    Scales expected drift linearly with remaining session fraction ``tau_rem`` and
-    risk standard deviation by ``sqrt(tau_rem)``, comparing net-of-cost EV/risk ratio
-    against ``z_enter`` for new entries and gross EV/risk ratio against ``z_exit`` for holds.
-    """
-
-    name = "risk_adjusted_ev"
-    complexity = 1.25
-
-    def __init__(self, z_enter: float = 0.06, z_exit: float = 0.0) -> None:
-        if not math.isfinite(z_enter) or z_enter <= 0.0:
-            raise ValueError("z_enter must be finite and > 0")
-        if not math.isfinite(z_exit) or z_exit < 0.0 or z_exit >= z_enter:
-            raise ValueError("require 0 <= z_exit < z_enter")
-        self.z_enter = float(z_enter)
-        self.z_exit = float(z_exit)
-        self._state: float = 0.0
-
-    def reset(self) -> None:
-        self._state = 0.0
-
-    def step(
-        self,
-        *,
-        score_t: float,
-        edge_bps_t: float,
-        cost_bps: float,
-        std_bps_t: float = 0.0,
-        tau_rem: float = 1.0,
-    ) -> float:
-        if (
-            not math.isfinite(edge_bps_t)
-            or not math.isfinite(std_bps_t)
-            or not math.isfinite(tau_rem)
-            or tau_rem <= 0.0
-        ):
-            self._state = 0.0
-            return 0.0
-        edge_rem = float(tau_rem) * float(edge_bps_t)
-        std_rem = math.sqrt(float(tau_rem)) * float(std_bps_t)
-        if not math.isfinite(edge_rem) or not math.isfinite(std_rem) or std_rem <= 1e-6:
-            self._state = 0.0
-            return 0.0
-
-        c_rt = 2.0 * max(float(cost_bps), 0.5)
-        hold_ratio = edge_rem / std_rem
-        if self._state == 1.0 and hold_ratio <= self.z_exit:
-            self._state = 0.0
-        elif self._state == -1.0 and -hold_ratio <= self.z_exit:
-            self._state = 0.0
-
-        if self._state == 0.0:
-            z_long = (edge_rem - c_rt) / std_rem
-            z_short = (-edge_rem - c_rt) / std_rem
-            if z_long >= self.z_enter:
-                self._state = 1.0
-            elif z_short >= self.z_enter:
-                self._state = -1.0
-        return self._state
-
-    def params_dict(self) -> dict[str, float | int | str | bool | None]:
-        return {
-            "z_enter": self.z_enter,
-            "z_exit": self.z_exit,
         }

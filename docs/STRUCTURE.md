@@ -56,34 +56,28 @@ quantautoml/
 │       │   ├── fdr.py                # Kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (FDR)
 │       │   ├── calibration.py        # Đánh giá sai số hiệu chuẩn xác suất (ECE - Expected Calibration Error)
 │       │   └── classification.py     # OOS classification metrics (Accuracy, Macro/Weighted F1, AUC, ECE, class_multipliers)
-│       ├── features/                 # Tầng phễu lọc tính năng thông minh chống rò rỉ (funnel_8: F1 -> F8)
+│       ├── features/                 # Tầng phễu lọc tính năng chống rò rỉ (dual_gbdt: F1 -> F2 -> F3_dual_gbdt)
 │       │   ├── __init__.py
-│       │   ├── funnel.py             # FeatureFunnel điều phối 8 tầng lọc tuần tự (F1 -> F8) không rò rỉ
+│       │   ├── funnel.py             # FeatureFunnel điều phối 3 tầng lọc tuần tự (F1 -> F2 -> F3_dual_gbdt) không rò rỉ
 │       │   ├── base/                 # Nền tảng & tiền xử lý F1/F2
 │       │   │   ├── __init__.py
 │       │   │   ├── filter.py         # BaseFeatureFilter & FitContext (fit trên Train, transform trên all)
-│       │   │   ├── _binning.py       # Hàm rời rạc hóa quantile dùng chung cho MI/JMI & barrier-regime
-│       │   │   ├── triage.py         # F1: NaN/Inf Triage, MCAR/MAR/MNAR indicator, MI score
-│       │   │   ├── variance.py       # (tạm gỡ khỏi funnel) Multi-Metric Variance Check (CV, PeakVar, UniqueRatio)
-│       │   │   └── stationarity.py   # F2: Stationarity Check (lag-1 autocorrelation & temporal drift)
-│       │   └── funnel_8/             # Các tầng lọc chuyên sâu của funnel_8 (F3 -> F8) & dual_gbdt
+│       │   │   ├── _binning.py       # Hàm rời rạc hóa quantile dùng chung cho MI & barrier-regime
+│       │   │   ├── triage.py         # F1: NaN/Inf Triage, MCAR/MAR/MNAR indicator, winsorization
+│       │   │   └── stationarity.py   # F2: Stationarity Check (lag-1 autocorrelation, drift, eta2, adjacent-equal)
+│       │   └── funnel_8/             # DualHeadGBDTFilter & các primitive hỗ trợ (dCor, GBDT importance, F3 IC)
 │       │       ├── __init__.py
 │       │       ├── barrier_regime.py # Dual-gate barrier-regime track (debiased MI-IR & G-test FDR)
-│       │       ├── ic_stability.py   # F3: Rolling IC Stability, Multi-Horizon Term Structure, FDR & regime_f3_top_k
-│       │       ├── gbdt_mix.py       # F4: GBDTImportanceMixFilter (gộp top-K importance XGBoost/CatBoost/LightGBM)
-│       │       ├── dual_gbdt.py      # DualHeadGBDTFilter (mode="dual_gbdt": tách nhánh Regime & Direction + RRF-dCor)
-│       │       ├── collinearity.py   # F5: Fast Distance Correlation (dCor O(N log N))
-│       │       ├── clustering.py     # F6: IC-Behavior Hierarchical Clustering với Max-MI
-│       │       ├── regime_synergy.py # F7: Regime-Aware MI & Synergistic Pairs Detection
-│       │       └── jmi.py            # F8: Joint Mutual Information feature selection (kèm regime quota)
-│       ├── models/                   # Tầng đấu loại mô hình & tối ưu siêu tham số
+│       │       ├── ic_stability.py   # F3 tùy chọn (dual_direction_use_f3): Rolling IC Stability, Term Structure & FDR
+│       │       ├── gbdt_mix.py       # Helper chấm điểm importance 3 họ GBDT cho DualHeadGBDTFilter
+│       │       ├── dual_gbdt.py      # DualHeadGBDTFilter (F3_dual_gbdt: tách nhánh Regime & Direction + RRF-dCor)
+│       │       └── collinearity.py   # Fast Distance Correlation (dCor O(N log N))
+│       ├── models/                   # Tầng huấn luyện & tối ưu siêu tham số GBDT
 │       │   ├── __init__.py
-│       │   ├── candidates.py         # Modern GBDT Trio wrappers (LightGBM, CatBoost, XGBoost) hỗ trợ sample_weight
+│       │   ├── candidates.py         # Modern GBDT wrappers (CatBoost mặc định, LightGBM, XGBoost) hỗ trợ sample_weight
 │       │   ├── factorized.py         # FactorizedGBDCandidate (multi-head Direction + Regime, binary K_z=2 guard)
-│       │   ├── validation.py         # Purged Walk-Forward CV & fold sub-window IC Sharpe scoring
-│       │   ├── tournament.py         # 30-trials budget tournament trên Walk-Forward CV
-│       │   ├── decision_engine.py    # Quyết định Single vs Ensemble (Diversity, Greedy Pruning, Marginal Gain, WF)
-│       │   └── tuner.py              # Full Optuna TPE Multivariate + HyperbandPruner
+│       │   ├── validation.py         # Purged Walk-Forward CV, fold sub-window IC Sharpe & tail-inversion helpers
+│       │   └── tuner.py              # Direct Deep Optuna TPE Multivariate + HyperbandPruner (không qua Tournament)
 │       ├── ensemble/                 # Tầng tối ưu hóa trọng số lồi & hiệu chuẩn xác suất
 │       │   ├── __init__.py
 │       │   ├── slsqp.py              # Tối ưu lồi SLSQP trên Cal-A/Cal-B (Rank-Transformed Pearson C^2 objective)
@@ -103,7 +97,7 @@ quantautoml/
 │       │   ├── __init__.py
 │       │   ├── contracts.py          # ExecutionContext, OrderPlan, PolicyArtifact, ExecutionMetricsSummary
 │       │   ├── edge.py               # ExpectedReturnEdge (moment bậc 1 & 2, diffusion session scaling)
-│       │   ├── policies.py           # Các chính sách vị thế (Deadzone, NeutralCross, RiskAdjustedEVPolicy...)
+│       │   ├── policies.py           # Các chính sách vị thế (CostAwareDeadzone, ContinuousConviction)
 │       │   ├── risk.py               # Quản trị rủi ro vị thế (vol targeting, EOD flat, leverage/caps)
 │       │   ├── turnover.py           # Rebalance deadband & cost-aware turnover governor
 │       │   ├── stages/               # Kiến trúc stage lắp ghép nhân quả (BaseExecutionStage + Registry)
@@ -115,10 +109,9 @@ quantautoml/
 │       │   │   └── registry.py       # EXECUTION_STAGE_REGISTRY, register_execution_stage(), build_stage_from_spec()
 │       │   ├── pipeline.py           # ExecutionPipeline & StreamingExecutionPipeline (fit chống leakage, Batch == Streaming)
 │       │   ├── engine.py             # ComposedOrderEngine (ủy quyền cho ExecutionPipeline) & StreamingOrderEngine
-│       │   ├── evolutionary.py       # Module 3: NSGA2PolicyOptimizer (tiến hóa đa mục tiêu Pareto thuần numpy trên Cal)
-│       │   ├── selector.py           # PolicySelector (1-of-3 module: meta_label | boosted_tree_kelly | nsga2 + Val hurdle)
+│       │   ├── selector.py           # PolicySelector (1-of-2 module: meta_label | boosted_tree_kelly + Val hurdle)
 │       │   ├── exporter.py           # Xuất order_engine.py độc lập thuần numpy & build_engine_from_artifact()
-│       │   ├── runner.py             # ExecutionRunner nạp pre-refit OOS cal cache chống refit leakage
+│       │   ├── runner.py             # ExecutionRunner suy luận trực tiếp trên các segment đã đóng băng (không refit)
 │       │   └── templates/
 │       │       └── order_engine_template.py # Mã nguồn order_engine.py độc lập thuần numpy
 │       └── backtest/                 # Tầng nghiệm thu chiến lược mù độc lập trên tập OOS (Step 07)

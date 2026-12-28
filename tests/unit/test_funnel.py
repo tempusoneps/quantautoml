@@ -18,21 +18,18 @@ from quantautoml.features.funnel import FUNNEL_STAGE_FACTORIES
 
 STAGES = (
     "f1_triage",
-    "f2a_variance",
     "f2_stationarity",
-    "f3_ic_stability",
-    "f5_collinearity",
-    "f6_clustering",
-    "f7_regime_synergy",
-    "f8_jmi",
+    "f3_dual_gbdt",
 )
 H = 21
 
 
 def _cfg() -> FeaturesConfig:
     return FeaturesConfig(
+        mode="dual_gbdt",
         ic_horizons={1: "fwd_ret_1", 5: "fwd_ret_5", 21: "fwd_ret_21"},
         target_horizon=1,
+        gbdt_mix_models=["lightgbm"],
         gbdt_mix_n_estimators=20,
     )
 
@@ -101,16 +98,14 @@ def fitted() -> tuple[FeatureFunnel, SplitResult, Dataset]:
     return FeatureFunnel(_cfg()).fit(split, ds), split, ds
 
 
-def test_reports_cover_seven_stages_in_order(fitted) -> None:
+def test_reports_cover_three_stages_in_order(fitted) -> None:
     funnel, _, ds = fitted
     assert tuple(r.stage for r in funnel.reports_) == STAGES
     assert funnel.reports_[0].n_in == len(ds.feature_names)
 
 
-def test_funnel_stage_factories_expose_stat_and_gbdt_modes() -> None:
-    assert set(FUNNEL_STAGE_FACTORIES) == {"funnel_stat", "funnel_gbdt", "dual_gbdt"}
-    assert len(FUNNEL_STAGE_FACTORIES["funnel_stat"]) == 8
-    assert len(FUNNEL_STAGE_FACTORIES["funnel_gbdt"]) == 8
+def test_funnel_stage_factories_expose_dual_gbdt_only() -> None:
+    assert set(FUNNEL_STAGE_FACTORIES) == {"dual_gbdt"}
     assert len(FUNNEL_STAGE_FACTORIES["dual_gbdt"]) == 3
 
 
@@ -125,11 +120,10 @@ def test_report_counts_chain_including_f1_indicators(fitted) -> None:
     assert reps[-1].n_out == len(funnel.selected_features_)
 
 
-def test_signal_kept_duplicate_and_noise_dropped(fitted) -> None:
+def test_signal_kept_and_duplicate_deduped(fitted) -> None:
     funnel, _, _ = fitted
     sel = funnel.selected_features_
-    assert ("sig" in sel) != ("sig_dup" in sel)  # F4 keeps exactly one of the pair
-    assert "noise0" not in sel and "noise1" not in sel
+    assert ("sig" in sel) != ("sig_dup" in sel)  # dCor keeps exactly one of the pair
     for r in funnel.reports_:
         assert set(r.dropped).isdisjoint(sel)
 
@@ -190,11 +184,8 @@ def test_empty_stage_passes_through_remaining_stages() -> None:
     split = _split(ds)
     funnel = FeatureFunnel(_cfg()).fit(split, ds)
     assert funnel.selected_features_ == ()
-    assert len(funnel.reports_) == 8
-    assert funnel.reports_[2].n_out == 0  # F3 drops every constant column
-    for r in funnel.reports_[3:]:
-        assert (r.n_in, r.n_out) == (0, 0)
-        assert r.notes == ("skipped: no features left",)
+    assert len(funnel.reports_) == 3
+    assert funnel.reports_[2].n_out == 0  # F3 drops every constant zero-gain column
     out = funnel.transform(split.val)
     assert out.X.shape == (len(split.val.X), 0)
     assert out.X.dtype == np.float32
@@ -208,7 +199,7 @@ def test_refit_rebuilds_state(fitted) -> None:
     const = _dataset(constant=True)
     funnel.fit(_split(const), const)
     assert funnel.selected_features_ == ()
-    assert len(funnel.reports_) == 8
+    assert len(funnel.reports_) == 3
 
 
 def test_unsupervised_raises() -> None:
@@ -254,19 +245,6 @@ def test_transform_wrong_width_raises(fitted) -> None:
     funnel, split, _ = fitted
     with pytest.raises(FeatureSelectionError):
         funnel.transform(replace(split.val, X=split.val.X[:, :3]))
-
-
-def test_f6_thresholds_passed_from_cfg(fitted) -> None:
-    _, split, ds = fitted
-    cfg = FeaturesConfig(
-        ic_horizons=_cfg().ic_horizons, target_horizon=1, mi_floor=10.0, synergy_delta=10.0
-    )
-    funnel = FeatureFunnel(cfg).fit(split, ds)
-    f6, f8 = funnel.reports_[6], funnel.reports_[7]
-    assert f6.n_in >= 1 and f6.n_out == 0
-    assert all("mi_floor 10" in why for why in f6.dropped.values())
-    assert (f8.n_in, f8.n_out) == (0, 0) and f8.notes == ("skipped: no features left",)
-    assert funnel.selected_features_ == ()
 
 
 def test_funnel_logs_progress_after_each_stage(capsys: pytest.CaptureFixture[str]) -> None:

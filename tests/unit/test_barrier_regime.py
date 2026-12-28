@@ -15,7 +15,6 @@ from quantautoml.features.funnel import FeatureFunnel
 from quantautoml.features.funnel_8.barrier_regime import score_barrier_regime_features
 from quantautoml.features.funnel_8.collinearity import FastNonlinearCollinearityFilter
 from quantautoml.features.funnel_8.ic_stability import ICStabilityFilter
-from quantautoml.features.funnel_8.jmi import JMIFeatureSelector
 from quantautoml.packaging.preprocessor import build_preprocessor_onnx, run_preprocessor_onnx
 
 
@@ -242,39 +241,7 @@ def test_f4_rank_pct_priority_keeps_stronger_regime_feature() -> None:
     assert "x_reg_dup" not in f4.output_names_
 
 
-def test_f8_jmi_enforces_regime_quota_from_step0_and_handles_all_regime_pool() -> None:
-    X, y, labels_aux, _ = _make_symmetric_regime_dataset(n=1200, n_noise=0, seed=41)
-    # 3 regime_only features (high marginal MI with y) + 1 directional feature
-    X_pool = np.column_stack([X[:, 1], X[:, 2], X[:, 1] * 2.0, X[:, 0]]).astype(np.float32)
-    names = ("reg_a", "reg_b", "reg_c", "x_dir")
-
-    # max_features=1 -> B_reg = min(4, max(0, 1 - 1)) = 0 -> must pick x_dir at order[0]
-    ctx = FitContext(
-        feature_names=names,
-        labels_aux=labels_aux,
-        task_type=TaskType.MULTICLASS_CLASSIFICATION,
-        n_classes=5,
-        regime_only_features=("reg_a", "reg_b", "reg_c"),
-    )
-    f8_one = JMIFeatureSelector(_base_cfg(max_features=1, regime_max_features=4)).fit(X_pool, y, ctx)
-    assert f8_one.output_names_ == ("x_dir",)
-
-    # All-regime pool with B_reg=2 and max_features=4 -> stops cleanly at 2 without ValueError
-    ctx_all_reg = FitContext(
-        feature_names=("reg_a", "reg_b", "reg_c"),
-        labels_aux=labels_aux,
-        task_type=TaskType.MULTICLASS_CLASSIFICATION,
-        n_classes=5,
-        regime_only_features=("reg_a", "reg_b", "reg_c"),
-    )
-    f8_cap = JMIFeatureSelector(_base_cfg(max_features=4, regime_max_features=2)).fit(
-        X_pool[:, :3], y, ctx_all_reg
-    )
-    assert len(f8_cap.output_names_) == 2
-    assert any("regime_max_features" in reason for reason in f8_cap.report_.dropped.values())
-
-
-def test_feature_funnel_end_to_end_preserves_8_stages_and_onnx_parity(tmp_path: Path) -> None:
+def test_feature_funnel_end_to_end_preserves_3_stages_and_onnx_parity(tmp_path: Path) -> None:
     X, y, labels_aux, names = _make_symmetric_regime_dataset(n=2000, n_noise=8, seed=53)
     ts = np.datetime64("2024-01-01T09:00:00", "us") + np.arange(len(y)).astype("timedelta64[m]") * 5
     idx = np.arange(len(y), dtype=np.int64)
@@ -315,14 +282,18 @@ def test_feature_funnel_end_to_end_preserves_8_stages_and_onnx_parity(tmp_path: 
     )
 
     funnel = FeatureFunnel(
-        _base_cfg(max_features=8, regime_max_features=3, gbdt_mix_n_estimators=20)
+        _base_cfg(
+            dual_regime_max_features=4,
+            dual_direction_max_features=4,
+            gbdt_mix_models=["lightgbm"],
+            gbdt_mix_n_estimators=20,
+        )
     ).fit(split, ds)
-    assert len(funnel.reports_) == 8
+    assert len(funnel.reports_) == 3
     for k in range(len(funnel.reports_) - 1):
         assert funnel.reports_[k].n_out == funnel.reports_[k + 1].n_in
     assert "x_dir" in funnel.selected_features_
     assert "x_reg" in funnel.selected_features_
-    assert "x_reg_dup" not in funnel.selected_features_
 
     spec = funnel.preprocessor_spec()
     pre_path = tmp_path / "preprocessor.onnx"

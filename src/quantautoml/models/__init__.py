@@ -1,4 +1,4 @@
-"""Models package: GBDT Trio tournament, decision engine, and deep tuning."""
+"""Models package: GBDT candidates, walk-forward validation, and deep Optuna tuning."""
 
 from quantautoml.models.candidates import (
     BaseGBDCandidate,
@@ -7,29 +7,27 @@ from quantautoml.models.candidates import (
     XGBoostCandidate,
     create_candidate,
 )
-from quantautoml.models.decision_engine import (
-    DecisionReport,
-    DecisionType,
-    ModelDecisionEngine,
-)
-from quantautoml.models.tournament import ModelTournament, TournamentResult, TrialScore
 from quantautoml.models.tuner import DeepOptunaTuner, TunedCandidate, TuningResult
-from quantautoml.models.validation import ExpandingWalkForwardSplitter
+from quantautoml.models.validation import (
+    ExpandingWalkForwardSplitter,
+    adaptive_child_weight_bounds,
+    adaptive_leaf_bounds,
+    calc_tail_inversion_penalty,
+    fold_subwindow_ics,
+)
 
 __all__ = [
     "BaseGBDCandidate",
     "CatBoostCandidate",
-    "DecisionReport",
-    "DecisionType",
     "DeepOptunaTuner",
     "ExpandingWalkForwardSplitter",
     "LightGBMCandidate",
-    "ModelDecisionEngine",
-    "ModelTournament",
-    "TournamentResult",
-    "TrialScore",
     "TunedCandidate",
     "TuningResult",
     "XGBoostCandidate",
+    "adaptive_child_weight_bounds",
+    "adaptive_leaf_bounds",
+    "calc_tail_inversion_penalty",
     "create_candidate",
+    "fold_subwindow_ics",
 ]

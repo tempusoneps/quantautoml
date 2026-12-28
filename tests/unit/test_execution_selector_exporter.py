@@ -79,7 +79,6 @@ def test_selector_rejects_oos_overlap_rule_01() -> None:
         candidates=["cost_aware_deadzone"],
         cost_multiplier_grid=[1.5, 2.5],
         rebalance_delta_grid=[0.0],
-        rank_window=40,
         min_trades_per_segment=1,
     )
     selector = PolicySelector(cfg)
@@ -99,13 +98,10 @@ def test_selector_fits_on_cal_selects_on_val_and_exports_standalone(tmp_path: Pa
     oos_ctx, _, oos_idx = _synthetic_segment(300, seed=30, start_offset=1000)
 
     cfg = ExecutionConfig(
-        candidates=["cost_aware_deadzone", "neutral_cross", "continuous_vol_target"],
+        candidates=["cost_aware_deadzone", "continuous_vol_target"],
         edge_horizon=10,
         cost_multiplier_grid=[1.5, 2.5],
         rebalance_delta_grid=[0.0, 0.3],
-        enter_pct_grid=[0.15],
-        exit_pct_grid=[0.50],
-        rank_window=40,
         vol_lookback=20,
         min_trades_per_segment=2,
     )

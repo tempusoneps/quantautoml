@@ -144,18 +144,14 @@ _FEATURES_TOML = (
 def test_features_section_parses(write_toml, valid_toml: str) -> None:
     cfg = load_config(write_toml(valid_toml + _FEATURES_TOML))
     assert cfg.features is not None
+    assert cfg.features.mode == "dual_gbdt"
     assert cfg.features.ic_horizons == {1: "fwd_ret_1", 5: "fwd_ret_5", 10: "fwd_ret_10", 21: "fwd_ret_21"}
     assert cfg.features.target_horizon == 5
     assert cfg.features.icir_min == 0.30
     assert cfg.features.fdr_alpha == 0.05
     assert cfg.features.rolling_window == 63
     assert cfg.features.dcor_threshold == 0.85
-    assert cfg.features.cluster_distance == 0.30
     assert cfg.features.max_nan_ratio == 0.6
-    assert cfg.features.min_unique_ratio == 0.0
-    assert cfg.features.max_top_freq_ratio == 0.995
-    assert cfg.features.min_cv == 1e-6
-    assert cfg.features.max_peak_var_ratio is None
     assert cfg.features.max_features == 30
     assert cfg.features.monotonic_tolerance == 0.05
 
@@ -182,36 +178,9 @@ def test_feature_selection_error_is_quantautoml_error() -> None:
     assert issubclass(FeatureSelectionError, QuantAutoMLError)
 
 
-def test_f6_thresholds_defaults(write_toml, valid_toml: str) -> None:
-    cfg = load_config(write_toml(valid_toml + _FEATURES_TOML))
-    assert cfg.features is not None
-    assert cfg.features.mi_floor == 0.0
-    assert cfg.features.synergy_delta == 0.01
-
-
-def test_f6_thresholds_parse(write_toml, valid_toml: str) -> None:
-    extra = "target_horizon = 5\nmi_floor = 0.002\nsynergy_delta = 0.05"
-    cfg = load_config(write_toml(valid_toml + _FEATURES_TOML.replace("target_horizon = 5", extra)))
-    assert cfg.features is not None
-    assert (cfg.features.mi_floor, cfg.features.synergy_delta) == (0.002, 0.05)
-
-
-@pytest.mark.parametrize("key", ["mi_floor", "synergy_delta"])
-def test_f6_thresholds_must_be_non_negative(write_toml, valid_toml: str, key: str) -> None:
-    toml = valid_toml + _FEATURES_TOML.replace("target_horizon = 5", f"target_horizon = 5\n{key} = -0.001")
-    with pytest.raises(pydantic.ValidationError):
-        load_config(write_toml(toml))
-
-
-@pytest.mark.parametrize(("dist", "ok"), [("1.0", False), ("0.99", True), ("0", False)])
-def test_cluster_distance_open_unit_interval(
-    write_toml, valid_toml: str, dist: str, ok: bool
-) -> None:
-    """d = 1 - |corr| <= 1 always, so a cut at 1.0 would merge every feature."""
-    toml = valid_toml + _FEATURES_TOML.replace("target_horizon = 5", f"target_horizon = 5\ncluster_distance = {dist}")
-    if ok:
-        cfg = load_config(write_toml(toml))
-        assert cfg.features is not None and cfg.features.cluster_distance == 0.99
-    else:
+def test_legacy_funnel_modes_and_fields_rejected(write_toml, valid_toml: str) -> None:
+    for bad_mode in ("funnel_stat", "funnel_gbdt"):
         with pytest.raises(pydantic.ValidationError):
-            load_config(write_toml(toml))
+            load_config(write_toml(valid_toml + f'\n[features]\nmode = "{bad_mode}"\n'))
+    with pytest.raises(pydantic.ValidationError):
+        load_config(write_toml(valid_toml + _FEATURES_TOML + "cluster_distance = 0.30\n"))

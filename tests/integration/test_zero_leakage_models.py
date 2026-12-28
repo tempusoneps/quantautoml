@@ -23,7 +23,6 @@ def cfg(make_frames, build_config) -> PipelineConfig:
     return base_cfg.model_copy(
         update={
             "models": ModelsConfig(
-                tournament_trials=2,
                 tuning_trials=2,
                 n_wf_folds=2,
                 enabled_models=["lightgbm", "xgboost"],
@@ -69,14 +68,9 @@ def _rewrite_sources(
 
 
 def _signature(res: PipelineResult) -> dict[str, object]:
-    assert res.tournament_result is not None
-    assert res.decision_report is not None
     assert res.tuning_result is not None
     train_X = res.split.train.X
     return {
-        "rankings": [(r.model_name, r.params, r.fold_ics, r.ic_sharpe) for r in res.tournament_result.rankings],
-        "oof": res.tournament_result.oof_predictions,
-        "decision": res.decision_report.model_dump(),
         "tuned": [(c.model_name, c.best_params, c.best_score) for c in res.tuning_result.tuned_candidates],
         "preds": [c.fitted_model.predict(train_X).tobytes() for c in res.tuning_result.tuned_candidates],
     }
@@ -84,11 +78,7 @@ def _signature(res: PipelineResult) -> dict[str, object]:
 
 def test_models_depend_only_on_train(cfg: PipelineConfig, tmp_path: Path) -> None:
     res1 = run_pipeline(cfg, tmp_path / "run1")
-    report_names = (
-        "01_tournament_report.json",
-        "02_decision_report.json",
-        "03_tuning_report.json",
-    )
+    report_names = ("03_tuning_report.json",)
     for name in report_names:
         assert (tmp_path / "run1" / "03_models" / name).is_file()
 

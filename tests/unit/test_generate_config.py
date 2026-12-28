@@ -42,8 +42,9 @@ def test_default_generated_config_loads_full_pipeline_sections(tmp_path: Path) -
     assert cfg.labels.selected == "is_peak_10"
     assert cfg.labels.ignore_other_columns is True
     assert cfg.split.horizon_h == 21
-    assert cfg.split.static_ratios == (75, 5, 5, 5, 10)
+    assert cfg.split.static_ratios == (60, 10, 10, 10, 10)
     assert cfg.features is not None
+    assert cfg.features.mode == "dual_gbdt"
     assert cfg.features.ic_horizons == {
         1: "fwd_ret_1",
         5: "fwd_ret_5",
@@ -52,10 +53,8 @@ def test_default_generated_config_loads_full_pipeline_sections(tmp_path: Path) -
     }
     assert cfg.features.target_horizon == 5
     assert cfg.features.price_col == "Close"
-    assert cfg.features.min_unique_ratio == 0.0
-    assert cfg.features.max_top_freq_ratio == 0.995
-    assert cfg.features.max_peak_var_ratio is None
     assert cfg.models is not None
+    assert cfg.models.enabled_models == ["catboost"]
     assert cfg.ensemble is not None
     assert cfg.ensemble.bootstrap_block_size == 20
     assert cfg.packaging is not None
@@ -84,7 +83,7 @@ def test_generated_config_with_date_range_args(tmp_path: Path, monkeypatch: pyte
     cfg = load_config(out_file)
     assert cfg.data.date_from == "2020-01-01 00:00:00"
     assert cfg.data.date_to == "2026-12-31 15:00:00"
-    assert cfg.split.static_ratios == (75, 5, 5, 5, 10)
+    assert cfg.split.static_ratios == (60, 10, 10, 10, 10)
 
 
 def test_generated_config_with_custom_static_ratios_arg(

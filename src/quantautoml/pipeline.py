@@ -5,7 +5,7 @@ Output layout under ``out_dir``::
     00_run_manifest.json
     01_data/       (01_ingestion_report.json, 02_task.json, 03_split_report.json, segments/*.npz)
     02_features/   (01_funnel_report.json, 02_selected_features.json)
-    03_models/     (01_tournament_report.json, 02_decision_report.json, 03_tuning_report.json)
+    03_models/     (03_tuning_report.json)
     04_ensemble/   (01_ensemble_report.json, 02_calibration_report.json)
     05_packaging/  (bundle/)
     06_execution/  (01_policy_tournament.json, 02_policy_artifact.json, 03_oos_order_plan.npz, 04_oos_execution_report.json, order_engine.py)
@@ -39,8 +39,6 @@ from quantautoml.data.ingestion import DataIngestion
 from quantautoml.data.splitter import AdaptiveTimeSeriesSplitter
 from quantautoml.ensemble import CalibrationResult, EnsembleWeightsResult
 from quantautoml.features.funnel import FeatureFunnel
-from quantautoml.models.decision_engine import DecisionReport
-from quantautoml.models.tournament import TournamentResult
 from quantautoml.models.tuner import TuningResult
 from quantautoml.packaging import BundleManifest
 from quantautoml.stages import (
@@ -70,8 +68,6 @@ class PipelineResult:
     dataset: Dataset
     split: SplitResult
     funnel: FeatureFunnel | None = None
-    tournament_result: TournamentResult | None = None
-    decision_report: DecisionReport | None = None
     tuning_result: TuningResult | None = None
     ensemble_result: EnsembleWeightsResult | None = None
     calibration_result: CalibrationResult | None = None
@@ -118,8 +114,6 @@ def run_pipeline(config: PipelineConfig | str | Path, out_dir: str | Path) -> Pi
         dataset=data.dataset,
         split=data.split,
         funnel=features.funnel,
-        tournament_result=models.tournament_result,
-        decision_report=models.decision_report,
         tuning_result=models.tuning_result,
         ensemble_result=ensemble.ensemble_result,
         calibration_result=ensemble.calibration_result,

@@ -25,7 +25,6 @@ selected = "target"
 horizon_h = 5
 
 [models]
-tournament_trials = 2
 tuning_trials = 2
 n_wf_folds = 2
 enabled_models = ["lightgbm"]

@@ -17,13 +17,13 @@ from quantautoml.common.types import TaskType
 from quantautoml.metrics.ic import calc_ic_sharpe
 from quantautoml.models.candidates import BaseGBDCandidate, create_candidate
 from quantautoml.models.factorized import compute_direction_sample_weights
-from quantautoml.models.tournament import (
+from quantautoml.models.validation import (
+    ExpandingWalkForwardSplitter,
     adaptive_child_weight_bounds,
     adaptive_leaf_bounds,
     calc_tail_inversion_penalty,
     fold_subwindow_ics,
 )
-from quantautoml.models.validation import ExpandingWalkForwardSplitter
 
 optuna.logging.set_verbosity(optuna.logging.WARNING)
 

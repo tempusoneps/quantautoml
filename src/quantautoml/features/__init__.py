@@ -1,41 +1,31 @@
-"""Leakage-free feature filter funnel."""
+"""Leakage-free feature filter funnel (F1 -> F2 -> F3_dual_gbdt)."""
 
 from quantautoml.features.base import (
     BaseFeatureFilter,
     FitContext,
-    MultiMetricVarianceFilter,
     NaNInfTriage,
     StationarityFilter,
 )
 from quantautoml.features.funnel import FeatureFunnel
 from quantautoml.features.funnel_8 import (
     BarrierRegimeResult,
+    DualHeadGBDTFilter,
     FastNonlinearCollinearityFilter,
-    GBDTImportanceMixFilter,
-    ICBehaviorClusterFilter,
     ICStabilityFilter,
-    JMIFeatureSelector,
-    RegimeSynergyFilter,
     fast_dcor,
-    label_regimes,
     score_barrier_regime_features,
 )
 
 __all__ = [
     "BarrierRegimeResult",
     "BaseFeatureFilter",
+    "DualHeadGBDTFilter",
     "FastNonlinearCollinearityFilter",
     "FeatureFunnel",
     "FitContext",
-    "GBDTImportanceMixFilter",
-    "ICBehaviorClusterFilter",
     "ICStabilityFilter",
-    "JMIFeatureSelector",
-    "MultiMetricVarianceFilter",
     "NaNInfTriage",
-    "RegimeSynergyFilter",
     "StationarityFilter",
     "fast_dcor",
-    "label_regimes",
     "score_barrier_regime_features",
 ]

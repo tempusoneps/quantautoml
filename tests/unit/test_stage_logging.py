@@ -16,7 +16,6 @@ from quantautoml.common.config import (
     PackagingConfig,
 )
 from quantautoml.common.types import Dataset, Segment, SplitMode, SplitResult, TaskType
-from quantautoml.models.decision_engine import DecisionType
 from quantautoml.stages import (
     CalibrationInputs,
     RunContext,
@@ -91,25 +90,11 @@ def test_models_stage_logs_substeps(
     cfg = build_config(feats, labels, horizon_h=5).model_copy(update={"models": ModelsConfig()})
     ds, split = _dummy_dataset_and_split()
 
-    class _FakeTournament:
-        def __init__(self, *a: object, **k: object) -> None: ...
-        def run(self, *a: object, **k: object) -> object:
-            return SimpleNamespace(best_per_model={"lightgbm": object()}, model_dump=lambda: {})
-
-    class _FakeDecision:
-        def __init__(self, *a: object, **k: object) -> None: ...
-        def evaluate(self, *a: object, **k: object) -> object:
-            return SimpleNamespace(
-                decision=DecisionType.SINGLE_MODEL,
-                selected_models=["lightgbm"],
-                model_dump=lambda: {},
-            )
-
     class _FakeTuner:
         def __init__(self, *a: object, **k: object) -> None: ...
         def tune(self, *a: object, **k: object) -> object:
             cand = SimpleNamespace(
-                model_name="lightgbm",
+                model_name="catboost",
                 best_params={},
                 best_score=0.1,
                 best_ic_sharpe=0.5,
@@ -117,13 +102,11 @@ def test_models_stage_logs_substeps(
             )
             return SimpleNamespace(tuned_candidates=[cand], study_summaries={})
 
-    monkeypatch.setattr(models_stage, "ModelTournament", _FakeTournament)
-    monkeypatch.setattr(models_stage, "ModelDecisionEngine", _FakeDecision)
     monkeypatch.setattr(models_stage, "DeepOptunaTuner", _FakeTuner)
 
     run_models_stage(RunContext(cfg=cfg, out=tmp_path), ds, split, None)
     lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[03_models] ")]
-    assert [ln.split()[1].rstrip(":") for ln in lines] == ["tournament", "decision", "tuning"]
+    assert [ln.split()[1].rstrip(":") for ln in lines] == ["tuning"]
     assert all(_DURATION_RE.search(ln) for ln in lines)
 
 
@@ -181,15 +164,14 @@ def test_packaging_stage_logs_substeps(
     feats, labels = make_frames(n=100)
     cfg = build_config(feats, labels, horizon_h=5).model_copy(
         update={
-            "models": ModelsConfig(refit_on_train_cal=True),
+            "models": ModelsConfig(),
             "packaging": PackagingConfig(),
         }
     )
     ds, split = _dummy_dataset_and_split()
-    fake_cand = SimpleNamespace(model_name="lightgbm")
+    fake_cand = SimpleNamespace(model_name="catboost")
     tuning_result = SimpleNamespace(tuned_candidates=[fake_cand])
 
-    monkeypatch.setattr(packaging_stage, "fit_oof_candidates", lambda *a, **k: [fake_cand])
     monkeypatch.setattr(packaging_stage, "model_classes", lambda cand: [0.0, 1.0])
 
     class _FakeExporter:
@@ -209,7 +191,7 @@ def test_packaging_stage_logs_substeps(
         SimpleNamespace(),  # type: ignore[arg-type]
     )
     lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[05_packaging] ")]
-    assert [ln.split()[1].rstrip(":") for ln in lines] == ["refit_train_cal", "onnx_export"]
+    assert [ln.split()[1].rstrip(":") for ln in lines] == ["onnx_export"]
     assert all(_DURATION_RE.search(ln) for ln in lines)
 
 
@@ -224,6 +206,8 @@ def test_backtest_stage_logs_substeps(
     ds, split = _dummy_dataset_and_split()
 
     class _FakeBacktestRunner:
+        last_monte_carlo = None
+
         def __init__(self, *a: object, **k: object) -> None: ...
         def run(self, *a: object, **k: object) -> tuple[object, object]:
             return SimpleNamespace(), None

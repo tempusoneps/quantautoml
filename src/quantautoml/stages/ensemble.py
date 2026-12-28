@@ -66,34 +66,6 @@ def prepare_calibration_inputs(
     if split.cal_b is not None and split.cal_a is not None:
         cal_b_seg = funnel.transform(split.cal_b) if funnel is not None else split.cal_b
         cal_a_seg = funnel.transform(split.cal_a) if funnel is not None else split.cal_a
-        # Logit-scale sync when refit_on_train_cal=True: fit intermediate clones on
-        # Train + Cal-A (strictly purged from Cal-B) before fitting Temperature on Cal-B.
-        if (
-            cfg.models is not None
-            and cfg.models.refit_on_train_cal
-            and split.train.y is not None
-            and cal_a_seg.y is not None
-            and dataset.task_type is not None
-        ):
-            train_t_sync = funnel.transform(split.train) if funnel is not None else split.train
-            assert train_t_sync.y is not None
-            X_tr_a = np.concatenate([train_t_sync.X, cal_a_seg.X], axis=0)
-            y_tr_a = np.concatenate([train_t_sync.y, cal_a_seg.y], axis=0)
-            cal_b_cands = fit_oof_candidates(
-                tuning_result.tuned_candidates,
-                X_tr_a,
-                y_tr_a,
-                np.arange(len(X_tr_a), dtype=np.int64),
-                dataset.task_type,
-                cfg.models.random_state,
-                device=cfg.models.device,
-                multiclass_mode=mc_mode,
-                regime_balance_power=reg_pow,
-                direction_tier_power=dir_pow,
-                balance_direction_prior=bal_dir,
-                regime_feature_idx=reg_idx,
-                direction_feature_idx=dir_idx,
-            )
     elif (
         split.oof_folds is not None
         and len(split.oof_folds) >= 2
@@ -266,23 +238,11 @@ def run_ensemble_stage(
     dump_json(calibration_path, calibration_result.model_dump())
     log_step("04_ensemble", "calibration", t0, f"T={calibration_result.temperature:.4f}")
 
-    cal_oos_path = ensemble_dir / "03_cal_oos_predictions.npz"
-    cal_oos_path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(
-        cal_oos_path,
-        cal_a_proba=cal_a_proba_2d,
-        cal_a_scores=cal_a_scores_oos,
-        cal_a_index=cal_a_seg.index,
-        cal_b_proba=cal_b_proba_2d,
-        cal_b_scores=cal_b_scores_oos,
-        cal_b_index=cal_b_seg.index,
-    )
     phase = phase_record(
         "04_ensemble",
         {
             "ensemble_report": rel(ensemble_path, out),
             "calibration_report": rel(calibration_path, out),
-            "cal_oos_predictions": rel(cal_oos_path, out),
         },
     )
     return EnsembleOutcome(ensemble_result, calibration_result, phase)

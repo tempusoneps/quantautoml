@@ -34,7 +34,7 @@ from quantautoml.execution.stages import (
     extract_meta_features,
 )
 from quantautoml.models.factorized import compute_direction_sample_weights
-from quantautoml.models.tournament import calc_tail_inversion_penalty
+from quantautoml.models.validation import calc_tail_inversion_penalty
 
 
 def _make_chronological_ctx(
