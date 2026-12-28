@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1240 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="predict-to-order-title predict-to-order-desc" id="predict-to-order-root">
-        <title id="predict-to-order-title">Model Predict to Signal and Order Execution Flow</title>
-        <desc id="predict-to-order-desc">Eight-node causal flow from ONNX feature preprocessing, ensemble probability calibration, and ranking score through EMA smoothing, rolling percentile, and hysteresis buffer bands to dual-tier vectorized and order-level market execution.</desc>
+<svg viewBox="0 0 1240 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="p2o-title p2o-desc" id="predict-to-order-root">
+        <title id="p2o-title">Model Predict to Signal and Order Execution</title>
+        <desc id="p2o-desc">Causal flow from ONNX decoupled inference through Phase 06 ExecutionPipeline or HysteresisBuffer fallback to target weights and Dual-Tier friction-aware backtest and market order execution.</desc>
 
         <defs>
       <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
@@ -80,175 +80,177 @@
         <rect width="100%" height="100%" fill="#f5f5f5"/>
         <rect width="100%" height="100%" fill="url(#predict-to-order-grid-dots)" opacity="0.6"/>
 
-        <!-- 2. Zones (drawn before connectors and nodes) -->
-        <!-- Zone 1: Model Predict -->
-        <rect x="36" y="48" width="328" height="484" rx="8"
+        <!-- 2. Zones -->
+        <rect x="36" y="48" width="332" height="484" rx="8"
               fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
-        <rect x="80" y="52" width="240" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="200" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" font-weight="600"
-              text-anchor="middle" letter-spacing="0.14em">1 · MODEL PREDICT (PREDICTOR.PY)</text>
+        <rect x="64" y="52" width="276" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="202" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">1 · DECOUPLED ONNX INFERENCE</text>
 
-        <!-- Zone 2: Signal & Hysteresis -->
-        <rect x="404" y="48" width="412" height="484" rx="8"
+        <rect x="412" y="48" width="400" height="484" rx="8"
               fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
-        <rect x="472" y="52" width="276" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="610" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" font-weight="600"
-              text-anchor="middle" letter-spacing="0.14em">2 · SIGNAL &amp; HYSTERESIS (BUFFER.PY)</text>
+        <rect x="464" y="52" width="296" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="612" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">2 · CAUSAL POSITION SIZING (06 / FALLBACK)</text>
 
-        <!-- Zone 3: Order & Execution -->
-        <rect x="856" y="48" width="348" height="484" rx="8"
+        <rect x="852" y="48" width="352" height="484" rx="8"
               fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
-        <rect x="892" y="52" width="276" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1030" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" font-weight="600"
-              text-anchor="middle" letter-spacing="0.14em">3 · ORDER &amp; EXECUTION (DUAL-TIER)</text>
+        <rect x="888" y="52" width="280" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1028" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">3 · FRICTION &amp; ORDER EXECUTION</text>
 
-        <!-- 3. Connectors & Arrows (orthogonal only, r=8 elbows, drawn before nodes) -->
+        <!-- 3. Connectors -->
         <!-- C1: N1 -> N2 -->
-        <line x1="200" y1="184" x2="200" y2="244" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#predict-to-order-arrow)"/>
+        <line x1="202" y1="180" x2="202" y2="236" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#predict-to-order-arrow)"/>
 
         <!-- C2: N2 -> N3 -->
-        <line x1="200" y1="340" x2="200" y2="400" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#predict-to-order-arrow)"/>
+        <line x1="202" y1="328" x2="202" y2="392" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#predict-to-order-arrow)"/>
 
-        <!-- C3: N3 -> N4 (elbow right+up+right) -->
-        <path d="M 336,444 H 376 Q 384,444 384,436 V 148 Q 384,140 392,140 H 444"
+        <!-- C3: N3 -> N4 (Primary Phase 06 ExecutionPipeline) -->
+        <path d="M 344,424 H 372 Q 380,424 380,416 V 168 Q 380,160 388,160 H 436"
               fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#predict-to-order-arrow-accent)"/>
 
-        <!-- C4: N4 -> N5 -->
-        <line x1="610" y1="184" x2="610" y2="244" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#predict-to-order-arrow)"/>
+        <!-- C4: N3 -> N5 (Fallback HysteresisBuffer) -->
+        <path d="M 344,456 H 388 Q 396,456 396,448 V 336 Q 396,328 404,328 H 436"
+              fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#predict-to-order-arrow)"/>
 
-        <!-- C5: N5 -> N6 -->
-        <line x1="610" y1="364" x2="610" y2="420" stroke="#bf4520" stroke-width="1.4" marker-end="url(#predict-to-order-arrow-accent)"/>
+        <!-- C5: N4 -> N6 (Primary weight route around right of N5 inside Zone 2) -->
+        <path d="M 768,160 H 784 Q 792,160 792,168 V 432 Q 792,440 784,440 H 768"
+              fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#predict-to-order-arrow-accent)"/>
 
-        <!-- C6: N6 -> N7 (Tier 1 vectorized) -->
-        <path d="M 776,444 H 824 Q 832,444 832,436 V 180 Q 832,172 840,172 H 888"
+        <!-- C6: N5 -> N6 (Fallback position) -->
+        <line x1="602" y1="380" x2="602" y2="424" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#predict-to-order-arrow)"/>
+
+        <!-- C7: N6 -> N7 (Tier 1 Vectorized Backtest) -->
+        <path d="M 768,464 H 816 Q 824,464 824,456 V 176 Q 824,168 832,168 H 876"
               fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#predict-to-order-arrow)"/>
 
-        <!-- C7: N6 -> N8 (Tier 2 order engine, distinct attach point y=464, 12px parallel offset x=844) -->
-        <path d="M 776,464 H 836 Q 844,464 844,456 V 408 Q 844,400 852,400 H 888"
+        <!-- C8: N6 -> N8 (Tier 2 Real-World Market Orders) -->
+        <path d="M 768,488 H 832 Q 840,488 840,480 V 408 Q 840,400 848,400 H 876"
               fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#predict-to-order-arrow-accent)"/>
 
-        <!-- 4. Arrow Labels (opaque paper masks, 6-10px gap from strokes, max 14 chars) -->
-        <!-- Label C1 -->
-        <rect x="208" y="208" width="72" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="244" y="217" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">XP FLOAT32</text>
+        <!-- 4. Arrow Labels (opaque masks, 8px clear) -->
+        <rect x="210" y="202" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="248" y="211" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">XP FLOAT32</text>
 
-        <!-- Label C2 -->
-        <rect x="208" y="364" width="76" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="246" y="373" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CALIB PROBA</text>
+        <rect x="210" y="354" width="84" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="252" y="363" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CALIB PROBA</text>
 
-        <!-- Label C3 -->
-        <rect x="388" y="120" width="48" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="412" y="129" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SCORE_T</text>
+        <rect x="296" y="202" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="334" y="211" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PROBA + CTX</text>
 
-        <!-- Label C4 -->
-        <rect x="618" y="208" width="56" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="646" y="217" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PCT P_T</text>
+        <rect x="404" y="396" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="436" y="405" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">FALLBACK</text>
 
-        <!-- Label C5 -->
-        <rect x="618" y="386" width="84" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="660" y="395" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">STATE -1/0/+1</text>
+        <rect x="708" y="248" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="746" y="257" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ORDER PLAN</text>
 
-        <!-- Label C6 -->
-        <rect x="820" y="152" width="60" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="850" y="161" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">POS SERIES</text>
+        <rect x="610" y="396" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="642" y="405" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HYST POS</text>
 
-        <!-- Label C7 -->
-        <rect x="780" y="472" width="64" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="812" y="481" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">TARGET POS</text>
+        <rect x="832" y="268" width="52" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="858" y="277" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">TIER 1</text>
 
-        <!-- 5. Nodes (opaque mask + styled box, 4px grid) -->
+        <rect x="780" y="496" width="52" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="806" y="505" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">TIER 2</text>
+
+        <!-- 5. Nodes -->
         <!-- N1: Features & Preprocessor -->
-        <rect x="64" y="96" width="272" height="88" rx="6" fill="#f5f5f5"/>
-        <rect x="64" y="96" width="272" height="88" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="76" y="106" width="96" height="14" rx="2" fill="#2d3142" fill-opacity="0.08"/>
-        <text x="124" y="116" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">INPUT · FLOAT32</text>
-        <text x="76" y="138" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">Features &amp; Preprocessor</text>
-        <text x="76" y="156" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">preprocessor.onnx · drift |z| check</text>
-        <text x="76" y="170" fill="#5a6580" font-size="9" font-family="'Geist Mono', monospace">features_schema.json contract</text>
+        <rect x="60" y="88" width="284" height="92" rx="6" fill="#f5f5f5"/>
+        <rect x="60" y="88" width="284" height="92" rx="6" fill="rgba(79, 93, 117, 0.08)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="72" y="98" width="96" height="14" rx="2" fill="rgba(45, 49, 66, 0.10)"/>
+        <text x="120" y="108" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">INPUT · FLOAT32</text>
+        <text x="72" y="130" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">Features &amp; Preprocessor</text>
+        <text x="72" y="148" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">preprocessor.onnx · drift |z| check</text>
+        <text x="72" y="164" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">features_schema.json contract</text>
 
-        <!-- N2: Ensemble & Calibration -->
-        <rect x="64" y="244" width="272" height="96" rx="6" fill="#f5f5f5"/>
-        <rect x="64" y="244" width="272" height="96" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="76" y="254" width="108" height="14" rx="2" fill="#2d3142" fill-opacity="0.08"/>
-        <text x="130" y="264" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">ONNX · GBDT TRIO</text>
-        <text x="76" y="286" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">Ensemble &amp; Calibration</text>
-        <text x="76" y="304" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">sum(w_k * p_k) -&gt; Temp Scaling T &gt; 0</text>
-        <text x="76" y="320" fill="#5a6580" font-size="9" font-family="'Geist Mono', monospace">Rank-invariant proba</text>
+        <!-- N2: ONNX Ensemble & Calibration -->
+        <rect x="60" y="236" width="284" height="92" rx="6" fill="#f5f5f5"/>
+        <rect x="60" y="236" width="284" height="92" rx="6" fill="#ffffff" stroke="rgba(45, 49, 66, 0.24)" stroke-width="1"/>
+        <rect x="72" y="246" width="84" height="14" rx="2" fill="rgba(45, 49, 66, 0.08)"/>
+        <text x="114" y="256" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">ONNX · GBDT</text>
+        <text x="72" y="278" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">Ensemble &amp; Calibration</text>
+        <text x="72" y="296" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">sum(w_k * p_k) -&gt; Temp Scaling T</text>
+        <text x="72" y="312" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">Flat or Factorized (Dir * Regime)</text>
 
-        <!-- N3: Ranking Score -->
-        <rect x="64" y="400" width="272" height="88" rx="6" fill="#f5f5f5"/>
-        <rect x="64" y="400" width="272" height="88" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="76" y="410" width="88" height="14" rx="2" fill="#2d3142" fill-opacity="0.08"/>
-        <text x="120" y="420" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">PREDICT SCORE</text>
-        <text x="76" y="442" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">Ranking Score (score_t)</text>
-        <text x="76" y="460" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">Binary: P(y=1)</text>
-        <text x="76" y="474" fill="#5a6580" font-size="9" font-family="'Geist Mono', monospace">Multiclass: E[y] = sum(p_c * c)</text>
+        <!-- N3: Calibrated Proba & Score -->
+        <rect x="60" y="392" width="284" height="96" rx="6" fill="#f5f5f5"/>
+        <rect x="60" y="392" width="284" height="96" rx="6" fill="#ffffff" stroke="rgba(45, 49, 66, 0.24)" stroke-width="1"/>
+        <rect x="72" y="402" width="92" height="14" rx="2" fill="rgba(45, 49, 66, 0.08)"/>
+        <text x="118" y="412" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">PREDICTOR.PY</text>
+        <text x="72" y="434" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">Calibrated Proba &amp; Score</text>
+        <text x="72" y="452" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">proba_t [N, C] -&gt; ExecutionContext</text>
+        <text x="72" y="468" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">score_t = E[y] or P(y=1) (fallback)</text>
 
-        <!-- N4: EMA & Rolling Percentile -->
-        <rect x="444" y="96" width="332" height="88" rx="6" fill="#f5f5f5"/>
-        <rect x="444" y="96" width="332" height="88" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="456" y="106" width="112" height="14" rx="2" fill="#2d3142" fill-opacity="0.08"/>
-        <text x="512" y="116" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">CAUSAL SMOOTHING</text>
-        <text x="456" y="138" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">EMA &amp; Rolling Percentile</text>
-        <text x="456" y="156" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">Causal EMA (signal_ema_span &gt;= 1)</text>
-        <text x="456" y="170" fill="#5a6580" font-size="9" font-family="'Geist Mono', monospace">Rolling rank p_t in [0,1] (rank_window)</text>
+        <!-- N4: Phase 06 ExecutionPipeline (FOCAL 1) -->
+        <rect x="436" y="88" width="332" height="144" rx="6" fill="#f5f5f5"/>
+        <rect x="436" y="88" width="332" height="144" rx="6" fill="rgba(191, 69, 32, 0.06)" stroke="#bf4520" stroke-width="1.4"/>
+        <rect x="448" y="98" width="144" height="14" rx="2" fill="rgba(191, 69, 32, 0.14)"/>
+        <text x="520" y="108" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">PHASE 06 · ORDER_ENGINE.PY</text>
+        <text x="448" y="130" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">Causal ExecutionPipeline</text>
+        <text x="448" y="150" fill="#2d3142" font-size="8.5" font-family="'Geist Mono', monospace">1. EdgeEV + EdgeCenter (bps debias)</text>
+        <text x="448" y="166" fill="#2d3142" font-size="8.5" font-family="'Geist Mono', monospace">2. CostAwareDeadzone | ContinuousConv</text>
+        <text x="448" y="182" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" font-weight="600">3. ML Gate: MetaLabel | BoostedTreeKelly</text>
+        <text x="448" y="198" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">4. VolTarget · Entropy · EOD · NoTrade</text>
+        <text x="448" y="216" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace">Batch == Streaming · pure numpy (RULE-2)</text>
 
-        <!-- N5: Hysteresis State Machine (FOCAL 1) -->
-        <rect x="444" y="244" width="332" height="120" rx="6" fill="#f5f5f5"/>
-        <rect x="444" y="244" width="332" height="120" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.4" fill-opacity="0.06"/>
-        <rect x="456" y="254" width="116" height="14" rx="2" fill="#bf4520" fill-opacity="0.14"/>
-        <text x="514" y="264" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">HYSTERESIS BANDS</text>
-        <text x="456" y="286" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">Hysteresis State Machine</text>
-        <text x="456" y="306" fill="#2d3142" font-size="9" font-family="'Geist Mono', monospace">Long  &gt;= 1-top (0.80) | Exit &lt; 1-exit (0.70)</text>
-        <text x="456" y="324" fill="#2d3142" font-size="9" font-family="'Geist Mono', monospace">Short &lt;= top   (0.20) | Exit &gt; exit   (0.30)</text>
-        <text x="456" y="344" fill="#bf4520" font-size="9" font-family="'Geist Mono', monospace">Hold lock: held &lt; min_hold_bars -&gt; keep</text>
+        <!-- N5: Fallback HysteresisBuffer -->
+        <rect x="436" y="276" width="332" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="436" y="276" width="332" height="104" rx="6" fill="#ffffff" stroke="rgba(45, 49, 66, 0.24)" stroke-width="1" stroke-dasharray="5,3"/>
+        <rect x="448" y="286" width="136" height="14" rx="2" fill="rgba(45, 49, 66, 0.08)"/>
+        <text x="516" y="296" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">FALLBACK · NO PHASE 06</text>
+        <text x="448" y="318" fill="#2d3142" font-size="13" font-family="'Geist', sans-serif" font-weight="600">HysteresisBuffer Machine</text>
+        <text x="448" y="336" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">Causal EMA -&gt; Rolling rank p_t [0,1]</text>
+        <text x="448" y="352" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">Long &gt;= 1-top | Short &lt;= top + exit</text>
+        <text x="448" y="368" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace">min_hold_bars lock + EOD flat guard</text>
 
-        <!-- N6: Target Position -->
-        <rect x="444" y="420" width="332" height="68" rx="6" fill="#f5f5f5"/>
-        <rect x="444" y="420" width="332" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="456" y="430" width="92" height="14" rx="2" fill="#2d3142" fill-opacity="0.08"/>
-        <text x="502" y="440" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">TARGET SIGNAL</text>
-        <text x="456" y="460" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">Target Position {-1, 0, +1}</text>
-        <text x="456" y="476" fill="#5a6580" font-size="9" font-family="'Geist Mono', monospace">+1 Long · 0 Flat · -1 Short (NaN -&gt; 0)</text>
+        <!-- N6: Target Position Weight -->
+        <rect x="436" y="424" width="332" height="80" rx="6" fill="#f5f5f5"/>
+        <rect x="436" y="424" width="332" height="80" rx="6" fill="#ffffff" stroke="rgba(45, 49, 66, 0.24)" stroke-width="1"/>
+        <rect x="448" y="434" width="96" height="14" rx="2" fill="rgba(45, 49, 66, 0.08)"/>
+        <text x="496" y="444" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">TARGET WEIGHT</text>
+        <text x="448" y="466" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">Target Position w_t in [-1, +1]</text>
+        <text x="448" y="486" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">positions_override or {-1, 0, +1} (NaN-&gt;0)</text>
 
         <!-- N7: Tier 1 Vectorized Backtest -->
-        <rect x="888" y="104" width="284" height="136" rx="6" fill="#f5f5f5"/>
-        <rect x="888" y="104" width="284" height="136" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="900" y="114" width="124" height="14" rx="2" fill="#2d3142" fill-opacity="0.08"/>
-        <text x="962" y="124" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">TIER 1 · VECTORIZED</text>
-        <text x="900" y="146" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">Friction-Aware Backtest</text>
-        <text x="900" y="166" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">close: pos[t] * (C[t+1]/C[t] - 1)</text>
-        <text x="900" y="184" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">next_open: pos[t] * (O[t+2]/O[t+1] - 1)</text>
-        <text x="900" y="202" fill="#5a6580" font-size="9" font-family="'Geist Mono', monospace">Turnover = 0.5 * |w_t - w_(t-1)|</text>
-        <text x="900" y="220" fill="#5a6580" font-size="9" font-family="'Geist Mono', monospace">R_net = R_gross - Turnover*(fee+slip)</text>
+        <rect x="876" y="96" width="304" height="144" rx="6" fill="#f5f5f5"/>
+        <rect x="876" y="96" width="304" height="144" rx="6" fill="#ffffff" stroke="rgba(45, 49, 66, 0.24)" stroke-width="1"/>
+        <rect x="888" y="106" width="124" height="14" rx="2" fill="rgba(45, 49, 66, 0.08)"/>
+        <text x="950" y="116" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">TIER 1 · VECTORIZED</text>
+        <text x="888" y="138" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">Friction-Aware Backtest</text>
+        <text x="888" y="158" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">close: w[t] * (C[t+1]/C[t] - 1)</text>
+        <text x="888" y="176" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">next_open: w[t] * (O[t+2]/O[t+1] - 1)</text>
+        <text x="888" y="194" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">Turnover = 0.5 * |w_t - w_(t-1)|</text>
+        <text x="888" y="212" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">R_net = R_gross - Turnover*(fee+slip)</text>
+        <text x="888" y="228" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace">+ Monte Carlo (Boot / Perturb / Perm)</text>
 
         <!-- N8: Tier 2 Order Execution (FOCAL 2) -->
-        <rect x="888" y="312" width="284" height="176" rx="6" fill="#f5f5f5"/>
-        <rect x="888" y="312" width="284" height="176" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.4" fill-opacity="0.06"/>
-        <rect x="900" y="322" width="136" height="14" rx="2" fill="#bf4520" fill-opacity="0.14"/>
-        <text x="968" y="332" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">TIER 2 · ORDER ENGINE</text>
-        <text x="900" y="354" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">Market Order Execution</text>
-        <text x="900" y="374" fill="#2d3142" font-size="9" font-family="'Geist Mono', monospace">Compare target vs current pos</text>
-        <text x="900" y="392" fill="#2d3142" font-size="9" font-family="'Geist Mono', monospace">target != current -&gt; position.close()</text>
-        <text x="900" y="410" fill="#bf4520" font-size="9" font-family="'Geist Mono', monospace">+1 -&gt; buy()  ·  -1 -&gt; sell()</text>
-        <text x="900" y="432" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">Fill: Open[t+1] (trade_on_close=False)</text>
-        <text x="900" y="452" fill="#5a6580" font-size="9" font-family="'Geist Mono', monospace">size: auto | start_cash | units | frac</text>
-        <text x="900" y="470" fill="#5a6580" font-size="9" font-family="'Geist Mono', monospace">Engine: tempusonebt (strategy.py)</text>
+        <rect x="876" y="308" width="304" height="180" rx="6" fill="#f5f5f5"/>
+        <rect x="876" y="308" width="304" height="180" rx="6" fill="rgba(191, 69, 32, 0.06)" stroke="#bf4520" stroke-width="1.4"/>
+        <rect x="888" y="318" width="136" height="14" rx="2" fill="rgba(191, 69, 32, 0.14)"/>
+        <text x="956" y="328" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">TIER 2 · ORDER ENGINE</text>
+        <text x="888" y="350" fill="#111111" font-size="13" font-family="'Geist', sans-serif" font-weight="600">Market Order Execution</text>
+        <text x="888" y="370" fill="#2d3142" font-size="8.5" font-family="'Geist Mono', monospace">Compare target w_t vs current pos</text>
+        <text x="888" y="388" fill="#2d3142" font-size="8.5" font-family="'Geist Mono', monospace">target != current -&gt; position.close()</text>
+        <text x="888" y="406" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" font-weight="600">+w -&gt; buy()  ·  -w -&gt; sell()</text>
+        <text x="888" y="428" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">Fill: Open[t+1] (trade_on_close=False)</text>
+        <text x="888" y="448" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">size: auto | start_cash | units | frac</text>
+        <text x="888" y="468" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">Engine: tempusonebt (strategy.py)</text>
 
         <!-- 6. Bottom Legend Strip -->
-        <line x1="36" y1="556" x2="1204" y2="556" stroke="#2d3142" stroke-width="1" stroke-opacity="0.14"/>
+        <line x1="36" y1="556" x2="1204" y2="556" stroke="rgba(45, 49, 66, 0.14)" stroke-width="1"/>
 
-        <rect x="44" y="576" width="14" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="44" y="576" width="14" height="10" rx="2" fill="#ffffff" stroke="rgba(45, 49, 66, 0.24)" stroke-width="1"/>
         <text x="66" y="584" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">Standard Stage</text>
 
-        <rect x="196" y="576" width="14" height="10" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1.4" fill-opacity="0.08"/>
-        <text x="218" y="584" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">Focal Decision Gate (Hysteresis &amp; Orders)</text>
+        <rect x="196" y="576" width="14" height="10" rx="2" fill="rgba(191, 69, 32, 0.08)" stroke="#bf4520" stroke-width="1.4"/>
+        <text x="218" y="584" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">Focal Engine (ExecutionPipeline / Orders)</text>
 
-        <line x1="504" y1="581" x2="532" y2="581" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#predict-to-order-arrow)"/>
-        <text x="542" y="584" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">Standard Data Flow</text>
+        <line x1="516" y1="581" x2="544" y2="581" stroke="#bf4520" stroke-width="1.4" marker-end="url(#predict-to-order-arrow-accent)"/>
+        <text x="554" y="584" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">Primary Predict-to-Order</text>
 
-        <line x1="696" y1="581" x2="724" y2="581" stroke="#bf4520" stroke-width="1.4" marker-end="url(#predict-to-order-arrow-accent)"/>
-        <text x="734" y="584" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">Critical Signal-to-Order Path</text>
+        <line x1="744" y1="581" x2="772" y2="581" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#predict-to-order-arrow)"/>
+        <text x="782" y="584" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">Hysteresis Fallback</text>
 
-        <text x="1196" y="584" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="end">ZERO LOOK-AHEAD · CAUSAL EXECUTION</text>
+        <text x="1196" y="584" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="end">ZERO LOOK-AHEAD · BATCH == STREAMING</text>
       </svg>
