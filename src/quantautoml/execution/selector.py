@@ -20,13 +20,10 @@ from quantautoml.execution.contracts import (
 )
 from quantautoml.execution.edge import ExpectedReturnEdge, entropy_confidence
 from quantautoml.execution.engine import ComposedOrderEngine
-from quantautoml.execution.evolutionary import EvolvedGenome, NSGA2PolicyOptimizer
 from quantautoml.execution.policies import (
     BaseOrderPolicy,
     ContinuousConvictionPolicy,
     CostAwareDeadzonePolicy,
-    NeutralCrossHysteresisPolicy,
-    RiskAdjustedEVPolicy,
 )
 from quantautoml.execution.risk import (
     BaseRiskOverlay,
@@ -451,20 +448,6 @@ class PolicySelector:
             debias_options = [(0.0, self.cfg.edge_center_window)]
 
         periods = _periods_per_year(val_ctx.timestamps)
-        if self.cfg.module == "nsga2":
-            return self._select_nsga2(
-                edge_est=edge_est,
-                finite_raw_edges=finite_raw_edges,
-                cal_contexts=cal_contexts,
-                cal_warmups=cal_warmups,
-                val_name=val_name,
-                val_ctx=val_ctx,
-                val_warmup=val_warmup,
-                debias_options=debias_options,
-                periods=periods,
-                ref_ann_vol=ref_ann_vol,
-            )
-
         ml_active = self.cfg.meta_label_enabled or self.cfg.module == "boosted_tree_kelly"
         use_prune_quantiles = ml_active and self.cfg.meta_label_prune_quantiles is not None
         raw_meta_thresholds = (
@@ -890,32 +873,11 @@ class PolicySelector:
             vol_scales = [max(5.0, mult * 6.0) for mult in cfg.cost_multiplier_grid]
             deadzone_bps = list(cfg.deadzone_bps_grid)
 
-        if "risk_adjusted_ev" in cfg.candidates:
-            deltas = sorted({0.0, float(cfg.rebalance_delta_grid[0])})
-            for z_enter, z_exit in itertools.product(cfg.ev_z_enter_grid, cfg.ev_z_exit_grid):
-                if z_exit < z_enter:
-                    for delta in deltas:
-                        specs.append(
-                            (RiskAdjustedEVPolicy(z_enter=z_enter, z_exit=z_exit), delta)
-                        )
         if "cost_aware_deadzone" in cfg.candidates:
             for mult, exit_m in itertools.product(deadzone_mults, exit_mults):
                 if -mult <= exit_m <= mult:
                     specs.append(
                         (CostAwareDeadzonePolicy(cost_multiplier=mult, exit_multiplier=exit_m), 0.0)
-                    )
-        if "neutral_cross" in cfg.candidates:
-            for enter_p, exit_p in itertools.product(cfg.enter_pct_grid, cfg.exit_pct_grid):
-                if exit_p >= enter_p:
-                    specs.append(
-                        (
-                            NeutralCrossHysteresisPolicy(
-                                enter_pct=enter_p,
-                                exit_pct=exit_p,
-                                rank_window=cfg.rank_window,
-                            ),
-                            0.0,
-                        )
                     )
         if "continuous_vol_target" in cfg.candidates:
             for scale_bps, delta, dz in itertools.product(
@@ -928,244 +890,6 @@ class PolicySelector:
                     )
                 )
         return specs
-
-    def _select_nsga2(
-        self,
-        *,
-        edge_est: ExpectedReturnEdge,
-        finite_raw_edges: NDArray[np.float64],
-        cal_contexts: Sequence[tuple[str, ExecutionContext, NDArray[np.int64]]],
-        cal_warmups: Sequence[ExecutionContext | None],
-        val_name: str,
-        val_ctx: ExecutionContext,
-        val_warmup: ExecutionContext | None,
-        debias_options: Sequence[tuple[float, int]],
-        periods: float,
-        ref_ann_vol: float | None,
-    ) -> PolicySelectionResult:
-        """Module 3: Multi-objective NSGA-II evolution on Cal + Pareto selection & hurdle on Val."""
-        cal_abs_edges: NDArray[np.float64] | None = (
-            np.abs(finite_raw_edges) if finite_raw_edges.size >= 10 else None
-        )
-        optimizer = NSGA2PolicyOptimizer(self.cfg)
-
-        def _evaluate_cal(
-            policy: BaseOrderPolicy,
-            delta: float,
-            edge_bias_bps: float,
-            center_window: int,
-        ) -> tuple[
-            tuple[float, float, float, float],
-            float,
-            float,
-            dict[str, ExecutionMetricsSummary],
-        ]:
-            engine = self._compose(
-                edge_est,
-                policy,
-                delta,
-                periods,
-                edge_bias_bps=edge_bias_bps,
-                edge_center_window=center_window,
-                meta_label_stage=None,
-            )
-            cal_metrics: dict[str, ExecutionMetricsSummary] = {}
-            cal_sharpes: list[float] = []
-            cal_wrs: list[float] = []
-            cal_rets: list[float] = []
-            cal_mdds: list[float] = []
-            cal_drags: list[float] = []
-            cal_hard_pens: list[float] = []
-            cal_soft_pens: list[float] = []
-            cal_parity_pens: list[float] = []
-            min_side_ratio = 1.0
-
-            for seg_i, (seg_name, seg_ctx, _) in enumerate(cal_contexts):
-                seg_w = engine.generate_batch(
-                    seg_ctx, warmup_ctx=cal_warmups[seg_i]
-                ).target_weights
-                summary = evaluate_weights_summary(
-                    weights=seg_w,
-                    ctx=seg_ctx,
-                    execution_price=self.cfg.execution_price,
-                    lcb_z=self.cfg.selection_lcb_z,
-                )
-                cal_metrics[seg_name] = summary
-                cal_sharpes.append(_selection_sharpe(summary, self.cfg))
-                cal_wrs.append(summary.win_rate)
-                cal_rets.append(summary.net_return_pct)
-                cal_mdds.append(summary.max_drawdown)
-                cal_drags.append(_selection_drag(summary, self.cfg))
-                seg_vr = _seg_vol_ratio(summary.ann_vol, ref_ann_vol)
-                t_pen = _trade_floor_penalty(summary, self.cfg, vol_ratio=seg_vr)
-                if summary.n_trades < self.cfg.min_trades_per_segment:
-                    cal_hard_pens.append(t_pen)
-                else:
-                    cal_hard_pens.append(0.0)
-                    cal_soft_pens.append(t_pen)
-                cal_parity_pens.append(_side_parity_penalty(summary, self.cfg))
-                min_side_ratio = min(min_side_ratio, summary.side_balance_ratio)
-
-            mean_sr = float(np.mean(cal_sharpes))
-            obj_sr = 0.5 * mean_sr + 0.5 * float(np.min(cal_sharpes))
-            obj_wr = 0.5 * float(np.mean(cal_wrs)) + 0.5 * float(np.min(cal_wrs))
-            obj_ret = 0.5 * float(np.mean(cal_rets)) + 0.5 * float(np.min(cal_rets))
-            worst_mdd = float(np.max(cal_mdds))
-            worst_drag = float(np.max(cal_drags))
-            mdd_pen = self.cfg.mdd_penalty_weight * max(
-                0.0, worst_mdd - self.cfg.max_mdd_penalty_threshold
-            )
-            max_hard = float(np.max(cal_hard_pens))
-            if max_hard > 0.0:
-                trade_pen = max_hard
-            elif cal_soft_pens:
-                trade_pen = (
-                    float(np.mean(cal_soft_pens))
-                    if self.cfg.vol_adaptive_trade_floor
-                    else float(np.max(cal_soft_pens))
-                )
-            else:
-                trade_pen = 0.0
-            side_pen = (
-                1.5
-                if self.cfg.min_side_trade_ratio > 0.0
-                and min_side_ratio < self.cfg.min_side_trade_ratio
-                else 0.0
-            )
-            parity_pen = float(np.max(cal_parity_pens)) if cal_parity_pens else 0.0
-            drag_pen = _drag_penalty(worst_drag, self.cfg.max_sharpe_drag)
-            debias_comp = (
-                0.15 if center_window >= 2 else (0.05 if abs(edge_bias_bps) > 1e-9 else 0.0)
-            )
-            comp = policy.complexity + debias_comp
-            total_pen = (
-                mdd_pen + trade_pen + side_pen + parity_pen + drag_pen + self.cfg.complexity_penalty * comp
-            )
-            cal_score = obj_sr - total_pen
-            obj_risk_cost = -(worst_mdd + 0.25 * max(0.0, worst_drag) + total_pen)
-            return (obj_sr, obj_wr, obj_ret, obj_risk_cost), cal_score, mean_sr, cal_metrics
-
-        evolved_all: list[EvolvedGenome] = []
-        per_family_limit = max(
-            2, int(np.ceil(self.cfg.evo_pareto_val_limit / max(len(self.cfg.candidates), 1)))
-        )
-        for fam_i, fam_name in enumerate(self.cfg.candidates):
-            fam_genomes = optimizer.optimize_family(
-                policy_name=fam_name,
-                debias_options=debias_options,
-                cal_abs_edges=cal_abs_edges,
-                cost_bps=float(val_ctx.cost_bps),
-                evaluate_fn=_evaluate_cal,
-                seed_offset=fam_i * 997,
-            )
-            evolved_all.extend(fam_genomes[:per_family_limit])
-
-        if not evolved_all:
-            raise ExecutionError("NSGA-II optimizer produced no valid policy candidates")
-
-        pareto_pool = evolved_all[: self.cfg.evo_pareto_val_limit]
-        results: list[PolicyCandidateResult] = []
-        engines_by_id: dict[int, ComposedOrderEngine] = {}
-        for g in pareto_pool:
-            engine = self._compose(
-                edge_est,
-                g.policy,
-                g.rebalance_delta,
-                periods,
-                edge_bias_bps=g.edge_bias_bps,
-                edge_center_window=g.edge_center_window,
-                meta_label_stage=None,
-            )
-            val_plan = engine.generate_batch(val_ctx, warmup_ctx=val_warmup)
-            val_summary = evaluate_weights_summary(
-                weights=val_plan.target_weights,
-                ctx=val_ctx,
-                execution_price=self.cfg.execution_price,
-                lcb_z=self.cfg.selection_lcb_z,
-            )
-            cand = PolicyCandidateResult(
-                policy_name=g.policy_name,
-                policy_params=g.policy.params_dict(),
-                rebalance_delta=g.rebalance_delta,
-                edge_bias_bps=g.edge_bias_bps,
-                edge_center_window=g.edge_center_window,
-                meta_label_threshold=0.0,
-                cal_score=g.cal_score,
-                cal_net_sharpe=g.cal_net_sharpe,
-                val_net_sharpe=val_summary.net_sharpe,
-                val_net_return_pct=val_summary.net_return_pct,
-                val_mdd=val_summary.max_drawdown,
-                val_n_trades=val_summary.n_trades,
-                cal_metrics=g.cal_metrics,
-                val_metrics=val_summary,
-            )
-            results.append(cand)
-            engines_by_id[id(cand)] = engine
-
-        def _val_evo_score(c: PolicyCandidateResult) -> float:
-            base = _val_selection_score(c, self.cfg, ref_ann_vol=ref_ann_vol)
-            wr_bonus = self.cfg.evo_winrate_weight * (c.val_metrics.win_rate - 0.40)
-            ret_bonus = self.cfg.evo_return_weight * float(
-                np.clip(c.val_net_return_pct / 10.0, -2.0, 2.0)
-            )
-            return base + wr_bonus + ret_bonus
-
-        by_cal = sorted(results, key=lambda r: r.cal_score, reverse=True)
-        best_val = max(results, key=_val_evo_score)
-        baseline = min(
-            results,
-            key=lambda r: (
-                self._candidate_complexity(r),
-                not _is_eligible_baseline(r, self.cfg, ref_ann_vol=ref_ann_vol),
-                -r.cal_score,
-            ),
-        )
-        hurdle_applied = False
-        chosen = best_val
-        if (
-            _is_eligible_baseline(baseline, self.cfg, ref_ann_vol=ref_ann_vol)
-            and self._candidate_complexity(best_val) > self._candidate_complexity(baseline)
-        ):
-            base_metric = _selection_sharpe(baseline.val_metrics, self.cfg)
-            best_metric = _selection_sharpe(best_val.val_metrics, self.cfg)
-            if base_metric > 0 and best_metric < base_metric * (1.0 + self.cfg.hurdle_ratio):
-                chosen = baseline
-                hurdle_applied = True
-
-        chosen_engine = engines_by_id[id(chosen)]
-        artifact = PolicyArtifact(
-            policy_name=chosen.policy_name,
-            classes=[float(c) for c in val_ctx.classes],
-            class_means_bps=[float(x) for x in edge_est.class_means_bps],
-            class_vars_bps2=[float(v) for v in edge_est.class_vars_bps2],
-            edge_horizon=self.cfg.edge_horizon,
-            policy_params=dict(chosen.policy_params),
-            rebalance_delta=chosen.rebalance_delta,
-            vol_target_annual=self.cfg.vol_target_annual,
-            vol_lookback=self.cfg.vol_lookback,
-            vol_lock_on_entry=self.cfg.vol_lock_on_entry,
-            periods_per_year=periods,
-            min_confidence=self.cfg.min_confidence,
-            execution_price=self.cfg.execution_price,
-            session_flat_time=self.session_flat_time,
-            session_bar_minutes=self.cfg.session_bar_minutes,
-            session_scaling=self.cfg.session_scaling,
-            edge_center_window=chosen.edge_center_window,
-            edge_center_method=self.cfg.edge_center_method,
-            edge_center_min_warmup=self.cfg.edge_center_min_warmup,
-            edge_bias_bps=chosen.edge_bias_bps,
-            pipeline_preset=self.cfg.pipeline_preset,
-            stages=[s.model_dump() for s in chosen_engine.pipeline.stage_specs()],
-            fitted_on_segments=[name for name, _, _ in cal_contexts],
-            selected_on_segment=val_name,
-        )
-        return PolicySelectionResult(
-            artifact=artifact,
-            selected_candidate=chosen,
-            candidates=by_cal,
-            baseline_val_net_sharpe=baseline.val_net_sharpe,
-            hurdle_applied=hurdle_applied,
-        )
 
     def _make_meta_stage(self, *, periods: float) -> MetaLabelGateStage | BoostedTreeKellyStage:
         _ = periods
@@ -1384,8 +1108,6 @@ class PolicySelector:
     def _policy_complexity(name: str) -> float:
         return {
             "cost_aware_deadzone": 1.0,
-            "risk_adjusted_ev": 1.25,
-            "neutral_cross": 1.5,
             "continuous_vol_target": 2.0,
         }.get(name, 2.0)
 

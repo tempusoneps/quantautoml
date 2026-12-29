@@ -32,13 +32,8 @@ HORIZONS = (1, 5, 10, 21)
 SIGNAL_LOADING = 0.4045  # corr(s_i, r) = a / sqrt(5 a^2 + 1) = 0.30 with 5 signals
 STAGES = (
     "f1_triage",
-    "f2a_variance",
     "f2_stationarity",
-    "f3_ic_stability",
-    "f5_collinearity",
-    "f6_clustering",
-    "f7_regime_synergy",
-    "f8_jmi",
+    "f3_dual_gbdt",
 )
 
 
@@ -257,7 +252,8 @@ def test_bh_fdr_end_to_end_noise_rejected_signals_kept(
     Noise columns have |ICIR| ~ N(0, 0.084): rejected by the ICIR/BH gates.
     """
     case = _signal_case(tmp_path_factory.mktemp("bh"), 15_000, 300, seed=2026)
-    funnel = FeatureFunnel(case.features).fit(case.split, case.dataset)
+    cfg_f3 = case.features.model_copy(update={"max_features": 10})
+    funnel = FeatureFunnel(cfg_f3).fit(case.split, case.dataset)
     selected = set(funnel.selected_features_)
     noise_survivors = sorted(n for n in selected if n.startswith("noise"))
     signals_kept = sorted(n for n in selected if n.startswith("sig"))
@@ -294,6 +290,6 @@ def test_full_funnel_scales_to_20k_rows(tmp_path_factory: pytest.TempPathFactory
     print(f"\n[scale] N=20,000 x 60 funnel fit+transform: {elapsed:.2f}s; {counts}")
 
     assert elapsed < 120.0
-    assert funnel.reports_[4].n_in > 5  # F4 had real dCor work to do
+    assert funnel.reports_[2].n_in > 5  # f3_dual_gbdt had real dCor work to do
     assert out.X.dtype == np.float32
     assert out.X.shape == (len(case.split.oos.X), len(funnel.selected_features_))

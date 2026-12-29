@@ -31,20 +31,18 @@ selected = "target"
 horizon_h = 5
 
 [models]
-tournament_trials = 2
 tuning_trials = 2
 n_wf_folds = 2
 enabled_models = ["lightgbm"]
 {models_extra}
 [ensemble]
-n_bootstrap = 10
+hurdle_ratio = 0.05
 
 [packaging]
 """
 SCENARIOS = {
     "static": (12000, ""),
     "oof": (3000, ""),
-    "refit": (12000, "refit_on_train_cal = true\n"),
 }
 
 

@@ -1,13 +1,11 @@
-"""Convex ensemble optimization and probability calibration."""
+"""Nonparametric ensemble selection and probability calibration."""
 
-from quantautoml.ensemble.bootstrap import BootstrapShrinkageEngine, EnsembleWeightsResult
 from quantautoml.ensemble.calibration import CalibrationResult, TemperatureCalibrator
-from quantautoml.ensemble.slsqp import SmoothSLSQPOptimizer
+from quantautoml.ensemble.selector import EnsembleWeightsResult, SimpleEnsembleSelector
 
 __all__ = [
-    "BootstrapShrinkageEngine",
     "CalibrationResult",
     "EnsembleWeightsResult",
-    "SmoothSLSQPOptimizer",
+    "SimpleEnsembleSelector",
     "TemperatureCalibrator",
 ]

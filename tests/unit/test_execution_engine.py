@@ -11,7 +11,6 @@ from quantautoml.execution.engine import ComposedOrderEngine
 from quantautoml.execution.policies import (
     ContinuousConvictionPolicy,
     CostAwareDeadzonePolicy,
-    NeutralCrossHysteresisPolicy,
 )
 from quantautoml.execution.risk import EntropyGateOverlay, VolatilityTargetOverlay
 from quantautoml.execution.turnover import NoTradeBandController
@@ -70,17 +69,6 @@ def test_expected_return_edge_fit_and_transform() -> None:
     assert float(conf.min()) >= 0.0 and float(conf.max()) <= 1.0
 
 
-def test_neutral_cross_allows_exit_past_neutral() -> None:
-    """exit_pct=0.55 means Long holds until percentile < 0.45 (past neutral 0.50)."""
-    policy = NeutralCrossHysteresisPolicy(enter_pct=0.15, exit_pct=0.55, rank_window=30)
-    ctx = _make_context(200)
-    weights = policy.generate(ctx.scores, edge_bps=ctx.scores * 10.0, cost_bps=ctx.cost_bps)
-    assert weights.shape == (200,)
-    assert set(np.unique(weights)).issubset({-1.0, 0.0, 1.0})
-    # Should actually take positions
-    assert np.count_nonzero(weights) > 20
-
-
 def test_cost_aware_deadzone_zero_warmup_and_respects_cost() -> None:
     policy = CostAwareDeadzonePolicy(cost_multiplier=2.5, exit_multiplier=0.0)
     edge = np.array([1.0, 4.0, 8.0, 3.0, 1.0, -1.0, -7.0, -2.0, 0.5], dtype=np.float64)
@@ -104,7 +92,6 @@ def test_no_trade_band_suppresses_small_changes() -> None:
     "policy",
     [
         CostAwareDeadzonePolicy(cost_multiplier=2.0, exit_multiplier=0.0),
-        NeutralCrossHysteresisPolicy(enter_pct=0.15, exit_pct=0.50, rank_window=40),
         ContinuousConvictionPolicy(edge_scale_bps=15.0),
     ],
 )
@@ -151,7 +138,6 @@ def test_strict_causality_rule_01(policy: object) -> None:
     "policy",
     [
         CostAwareDeadzonePolicy(cost_multiplier=2.0, exit_multiplier=0.0),
-        NeutralCrossHysteresisPolicy(enter_pct=0.15, exit_pct=0.50, rank_window=40),
         ContinuousConvictionPolicy(edge_scale_bps=15.0),
     ],
 )

@@ -12,7 +12,7 @@ from numpy.typing import NDArray
 from quantautoml.common.exceptions import DataLeakageError
 from quantautoml.execution.contracts import ExecutionContext, OrderPlan
 from quantautoml.execution.edge import ExpectedReturnEdge, entropy_confidence
-from quantautoml.execution.policies import BaseOrderPolicy, NeutralCrossHysteresisPolicy
+from quantautoml.execution.policies import BaseOrderPolicy
 from quantautoml.execution.risk import (
     BaseRiskOverlay,
     EntropyGateOverlay,
@@ -117,10 +117,6 @@ class StreamingExecutionPipeline:
         for stage in self._stages:
             if isinstance(stage, EdgeCenterStage) and stage.window >= 2:
                 max_k = max(max_k, stage.window)
-            elif isinstance(stage, PolicyStage) and isinstance(
-                stage.policy, NeutralCrossHysteresisPolicy
-            ):
-                max_k = max(max_k, stage.policy.rank_window)
             elif isinstance(stage, VolatilityTargetStage):
                 max_k = max(max_k, stage.overlay.lookback + 1)
         return max_k

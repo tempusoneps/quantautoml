@@ -35,7 +35,6 @@ from quantautoml.features.base import FitContext
 from quantautoml.features.funnel import FeatureFunnel
 from quantautoml.features.funnel_8.dual_gbdt import DualHeadGBDTFilter
 from quantautoml.models.candidates import create_candidate
-from quantautoml.models.tournament import ModelTournament
 from quantautoml.models.tuner import DeepOptunaTuner, TunedCandidate
 from quantautoml.packaging.bundle import ONNXBundleExporter
 from quantautoml.packaging.predictor_loader import load_predictor
@@ -73,7 +72,6 @@ def test_dual_head_models_config_defaults_and_validation() -> None:
         regime_tuning_trials=30,
         regime_complexity_penalty=0.02,
         direction_logloss_weight=0.25,
-        tournament_logloss_weight=0.25,
     )
     assert cfg.tuning_objective == "dual_head"
     assert cfg.regime_tuning_trials == 30
@@ -392,34 +390,6 @@ def test_factorized_candidate_decoupled_heads_and_bounds() -> None:
         bad.fit(X_tr, y_tr)
 
 
-def test_tournament_dual_head_logloss_and_feature_routing_contract() -> None:
-    split, _ = _tiny_multiclass_split(n=80, p=6)
-    X_tr, y_tr = split.train.X, split.train.y
-    assert y_tr is not None
-
-    cfg = ModelsConfig(
-        enabled_models=["lightgbm"],
-        tournament_trials=1,
-        n_wf_folds=2,
-        multiclass_mode="factorized",
-        tuning_objective="dual_head",
-        tournament_logloss_weight=0.25,
-        random_state=42,
-    )
-    res = ModelTournament(cfg=cfg, task_type=TaskType.MULTICLASS_CLASSIFICATION).run(
-        X_tr,
-        y_tr,
-        embargo_bars=1,
-        regime_feature_idx=(0, 1, 2),
-        direction_feature_idx=(3, 4, 5),
-    )
-    assert len(res.rankings) == 1
-    score = res.rankings[0]
-    assert score.mean_logloss is not None
-    assert np.isfinite(score.mean_logloss) and score.mean_logloss > 0.0
-    assert len(res.oof_predictions["lightgbm"]) == len(res.test_indices)
-
-
 def test_deep_optuna_tuner_dual_head_contract() -> None:
     split, _ = _tiny_multiclass_split(n=80, p=6)
     X_tr, y_tr = split.train.X, split.train.y
@@ -523,9 +493,6 @@ def test_onnx_bundle_dual_head_feature_routing_precision_and_rule2(tmp_path: Pat
     )
     ens = EnsembleWeightsResult(
         weights=[1.0],
-        raw_weights=[1.0],
-        shrunk_weights=[1.0],
-        bootstrap_std=[0.0],
         is_ensemble_accepted=True,
         ensemble_ic_sharpe=0.5,
         best_single_ic_sharpe=0.5,
@@ -727,7 +694,7 @@ def test_ensemble_and_packaging_stages_forward_dual_head_indices(
     pipe_cfg = PipelineConfig(
         data=DataConfig(features_path=tmp_path / "dummy.parquet"),
         split=SplitConfig(horizon_h=1),
-        models=ModelsConfig(multiclass_mode="factorized", refit_on_train_cal=True),
+        models=ModelsConfig(multiclass_mode="factorized"),
         ensemble=EnsembleConfig(),
         packaging=PackagingConfig(),
     )
@@ -747,7 +714,6 @@ def test_ensemble_and_packaging_stages_forward_dual_head_indices(
     ens_stage.prepare_calibration_inputs(ctx, ds, split_5way, funnel_stub, tuning_res)  # type: ignore[arg-type]
     ens_stage.prepare_calibration_inputs(ctx, ds, split_oof, funnel_stub, tuning_res)  # type: ignore[arg-type]
 
-    monkeypatch.setattr(pkg_stage, "fit_oof_candidates", _spy_fit_oof("packaging"))
     monkeypatch.setattr(
         pkg_stage.ONNXBundleExporter,
         "export",
@@ -755,9 +721,6 @@ def test_ensemble_and_packaging_stages_forward_dual_head_indices(
     )
     ens_res = EnsembleWeightsResult(
         weights=[1.0],
-        raw_weights=[1.0],
-        shrunk_weights=[1.0],
-        bootstrap_std=[0.0],
         is_ensemble_accepted=True,
         ensemble_ic_sharpe=0.5,
         best_single_ic_sharpe=0.5,
@@ -777,6 +740,4 @@ def test_ensemble_and_packaging_stages_forward_dual_head_indices(
     assert calls == [
         ("ensemble", (0, 1, 2), (2, 3, 4, 5)),
         ("ensemble", (0, 1, 2), (2, 3, 4, 5)),
-        ("ensemble", (0, 1, 2), (2, 3, 4, 5)),
-        ("packaging", (0, 1, 2), (2, 3, 4, 5)),
     ]

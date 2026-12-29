@@ -34,7 +34,6 @@ from quantautoml.execution.stages import (
     extract_meta_features,
 )
 from quantautoml.models.factorized import compute_direction_sample_weights
-from quantautoml.models.tournament import calc_tail_inversion_penalty
 
 
 def _make_chronological_ctx(
@@ -101,7 +100,6 @@ def test_p0_p1_config_schemas_and_example_toml_validation() -> None:
 
     mcfg = ModelsConfig()
     assert mcfg.balance_direction_prior is True
-    assert mcfg.tail_inversion_penalty == 0.0
 
     fcfg = FeaturesConfig(mode="dual_gbdt")
     assert fcfg.dual_direction_balance_prior is True
@@ -112,13 +110,10 @@ def test_p0_p1_config_schemas_and_example_toml_validation() -> None:
         ExecutionConfig(side_parity_penalty=-0.1)
     with pytest.raises(ValidationError):
         ExecutionConfig(meta_label_min_oos_auc=1.5)
-    with pytest.raises(ValidationError):
-        ModelsConfig(tail_inversion_penalty=-0.1)
 
     example_path = Path(__file__).resolve().parents[2] / "examples" / "config.dual_gbdt.toml"
     loaded = load_config(example_path)
     assert loaded.models is not None and loaded.models.balance_direction_prior is True
-    assert loaded.models.tail_inversion_penalty > 0.0
     assert loaded.execution is not None
     assert loaded.execution.edge_center_method == "median"
     assert loaded.execution.causal_warmup is True
@@ -386,7 +381,7 @@ def test_selector_per_side_decomposition_vol_adaptive_floor_and_meta_oos_auc_gat
     assert all(c.meta_label_threshold == 0.0 for c in res.candidates)
 
 
-def test_p1_direction_prior_balancing_and_tail_inversion_penalty() -> None:
+def test_p1_direction_prior_balancing() -> None:
     # Heavily skewed tiers: z=1 has 80 neg / 20 pos; z=2 has 70 neg / 30 pos
     z_dir = np.array([1] * 100 + [2] * 100, dtype=np.int32)
     y_dir = np.array([0] * 80 + [1] * 20 + [0] * 70 + [1] * 30, dtype=np.int32)
@@ -400,16 +395,3 @@ def test_p1_direction_prior_balancing_and_tail_inversion_penalty() -> None:
         assert pos_w == pytest.approx(neg_w, rel=1e-5)
     # Tier 2 total mass is 2x tier 1 total mass (tier_power=1.0 preserved)
     assert float(np.sum(w[z_dir == 2])) == pytest.approx(2.0 * float(np.sum(w[z_dir == 1])), rel=1e-5)
-
-    # Tail inversion penalty: 0 on monotonic, > 0 on inverted D9/D0 tails, 0 on tiny/constant
-    p = np.linspace(-1.0, 1.0, 100, dtype=np.float32)
-    y_mono = p.copy()
-    assert calc_tail_inversion_penalty(p, y_mono) == pytest.approx(0.0)
-
-    y_inv = p.copy()
-    y_inv[90:] = -1.0  # D9 crashes below D7-D8
-    y_inv[:10] = 1.0  # D0 spikes above D1-D2
-    assert calc_tail_inversion_penalty(p, y_inv) > 1.0
-
-    assert calc_tail_inversion_penalty(p[:20], y_inv[:20]) == pytest.approx(0.0)
-    assert calc_tail_inversion_penalty(np.ones(100, dtype=np.float32), y_mono) == pytest.approx(0.0)

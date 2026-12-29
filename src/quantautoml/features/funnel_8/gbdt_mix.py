@@ -39,6 +39,17 @@ def _fit_model_importances(
 ) -> NDArray[np.float64]:
     """Fit a lightweight regularized GBDT on ``(X, y)`` and return normalized importances."""
     p = X.shape[1]
+    if p == 0:
+        return np.zeros(0, dtype=np.float64)
+    finite_mask = np.isfinite(X)
+    has_var = False
+    for j in range(p):
+        col = X[finite_mask[:, j], j]
+        if col.size >= 2 and float(np.max(col) - np.min(col)) > 1e-12:
+            has_var = True
+            break
+    if not has_var:
+        return np.zeros(p, dtype=np.float64)
     resolved = _resolve_device(device)
     sw = None if sample_weight is None else np.asarray(sample_weight, dtype=np.float32)
     fit_kwargs: dict[str, object] = {} if sw is None else {"sample_weight": sw}

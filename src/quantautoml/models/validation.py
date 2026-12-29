@@ -1,4 +1,6 @@
-"""Walk-forward time-series validation with expanding window and embargo."""
+"""Walk-forward time-series validation with expanding window, embargo, and fold scoring helpers."""
+
+from __future__ import annotations
 
 from collections.abc import Iterator
 
@@ -6,6 +8,48 @@ import numpy as np
 from numpy.typing import NDArray
 
 from quantautoml.common.exceptions import InvalidDataError
+from quantautoml.metrics.ic import calc_rank_ic, calc_rolling_ic
+
+_MIN_FOLD_FOR_SUBWINDOWS = 40
+_MIN_SUBWINDOW = 20
+_MAX_SUBWINDOW = 500
+
+
+def fold_subwindow_ics(
+    pred: NDArray[np.float32],
+    y_fold: NDArray[np.float32 | np.int32],
+    *,
+    ic_window: int | None = None,
+) -> list[float]:
+    """Compute non-overlapping sub-window Rank ICs within a fold test block."""
+    if ic_window is not None and ic_window < 3:
+        raise InvalidDataError(f"ic_window must be >= 3, got {ic_window}")
+    n = len(y_fold)
+    if n >= _MIN_FOLD_FOR_SUBWINDOWS:
+        if ic_window is not None:
+            sub_w = min(ic_window, max(_MIN_SUBWINDOW, n // 4))
+        else:
+            sub_w = max(_MIN_SUBWINDOW, min(_MAX_SUBWINDOW, n // 4))
+        if n // sub_w >= 2:
+            roll = calc_rolling_ic(pred, y_fold, window=sub_w)
+            valid = roll[~np.isnan(roll)]
+            if valid.size >= 2:
+                return [float(v) for v in valid]
+    return [float(calc_rank_ic(pred, y_fold)[0])]
+
+
+def adaptive_leaf_bounds(n_samples: int) -> tuple[int, int]:
+    """Sample-size-aware LightGBM ``min_child_samples`` bounds (prevents tiny overfit leaves)."""
+    lo = max(10, n_samples // 1000)
+    hi = max(30, min(300, n_samples // 200))
+    return (lo, max(lo, hi))
+
+
+def adaptive_child_weight_bounds(n_samples: int) -> tuple[int, int]:
+    """Sample-size-aware XGBoost ``min_child_weight`` bounds."""
+    lo = max(2, n_samples // 5000)
+    hi = max(15, min(60, n_samples // 1000))
+    return (lo, max(lo, hi))
 
 
 class ExpandingWalkForwardSplitter:

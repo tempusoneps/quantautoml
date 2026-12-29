@@ -15,8 +15,6 @@ from quantautoml.execution.policies import (
     BaseOrderPolicy,
     ContinuousConvictionPolicy,
     CostAwareDeadzonePolicy,
-    NeutralCrossHysteresisPolicy,
-    RiskAdjustedEVPolicy,
 )
 from quantautoml.execution.risk import (
     EntropyGateOverlay,
@@ -279,21 +277,10 @@ def _build_policy_from_params(
     policy_name: str,
     policy_params: dict[str, float | int | str | bool | None],
 ) -> BaseOrderPolicy:
-    if policy_name == "risk_adjusted_ev":
-        return RiskAdjustedEVPolicy(
-            z_enter=float(policy_params["z_enter"]),  # type: ignore[arg-type]
-            z_exit=float(policy_params.get("z_exit", 0.0)),  # type: ignore[arg-type]
-        )
     if policy_name == "cost_aware_deadzone":
         return CostAwareDeadzonePolicy(
             cost_multiplier=float(policy_params["cost_multiplier"]),  # type: ignore[arg-type]
             exit_multiplier=float(policy_params.get("exit_multiplier", 0.0)),  # type: ignore[arg-type]
-        )
-    if policy_name == "neutral_cross":
-        return NeutralCrossHysteresisPolicy(
-            enter_pct=float(policy_params["enter_pct"]),  # type: ignore[arg-type]
-            exit_pct=float(policy_params["exit_pct"]),  # type: ignore[arg-type]
-            rank_window=int(policy_params["rank_window"]),  # type: ignore[arg-type]
         )
     if policy_name == "continuous_vol_target":
         return ContinuousConvictionPolicy(

@@ -36,6 +36,15 @@ def _gbdt_mix_rank_and_dcor(
     n, p = X.shape
     if p == 0:
         return [], {}
+    finite_mask = np.isfinite(X)
+    has_var = False
+    for j in range(p):
+        col = X[finite_mask[:, j], j]
+        if col.size >= 2 and float(np.max(col) - np.min(col)) > 1e-12:
+            has_var = True
+            break
+    if not has_var:
+        return [], {}
 
     models = list(dict.fromkeys(cfg.gbdt_mix_models))
     top_k = min(cfg.gbdt_mix_top_k_per_model, p)

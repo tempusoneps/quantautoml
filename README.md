@@ -274,7 +274,7 @@ dual_direction_balance_prior = true
 
 | Khóa | Mặc định | Ràng buộc | Tầng lọc | Ý nghĩa chi tiết |
 | :--- | :--- | :--- | :--- | :--- |
-| `features.mode` | `"funnel_stat"` | `"funnel_stat"`, `"funnel_gbdt"`, `"dual_gbdt"` | **Funnel** | Chọn chế độ phễu lọc: `"funnel_stat"` (8 tầng thuần thống kê), `"funnel_gbdt"` (8 tầng kèm F4 GBDT Mix), hoặc `"dual_gbdt"` (`F1 -> F2 -> f3_dual_gbdt`: tách song song nhánh Regime & Direction bằng GBDT Mix + RRF-dCor, xuất hợp có thứ tự kèm `regime_feature_indices_` / `direction_feature_indices_`). |
+| `features.mode` | `"dual_gbdt"` | `"dual_gbdt"` | **Funnel** | Phễu lọc duy nhất (`F1 -> F2 -> f3_dual_gbdt`): tách song song nhánh Regime & Direction bằng GBDT Mix + RRF-dCor, xuất hợp có thứ tự kèm `regime_feature_indices_` / `direction_feature_indices_`. |
 | `features.ic_horizons` | `{}` | Bắt buộc (trừ `dual_gbdt` khi `dual_direction_use_f3 = false`) | **F3** | Từ điển ánh xạ kỳ hạn (số nến $h$) sang tên cột lợi suất tương lai. Nếu cột chưa có trong `labels_aux`, `DataIngestion` tự động tính `fwd_ret_h = Close[t+h]/Close[t] - 1` từ cột `price_col`. |
 | `features.target_horizon` | `None` | Thuộc `ic_horizons` (nếu có) | **F3–F5** | Kỳ hạn mục tiêu chính ($h_{\text{target}}$) để chấm điểm IC và ICIR. |
 | `features.price_col` | `"Close"` | Tên cột trong `X` | Ingestion | Tên cột giá đóng cửa trong file features dùng để tự suy `fwd_ret_*`. |
@@ -320,91 +320,71 @@ dual_direction_balance_prior = true
 
 ---
 
-## Phase 3 — Modern GBDT Tournament & Deep Optuna Tuning (`[models]`)
+## Phase 3 — Direct Deep Optuna TPE Tuning (`[models]`)
 
 ```toml
 [models]
-tournament_trials        = 30
-tuning_trials            = 50
-n_wf_folds               = 5
-diversity_threshold      = 0.88
-marginal_gain_threshold  = 0.015
-wf_consistency_threshold = 0.60
-complexity_penalty       = 0.25
-# ic_window              = 500             # tùy chọn (mặc định None = thích ứng tối đa 500 nến)
-random_state             = 42
-device                   = "auto"        # "auto" (GPU cho XGBoost/CatBoost nếu có CUDA), "cpu", hoặc "cuda"
-refit_on_train_cal       = false         # true: refit model cuối trên Train+Cal-A+Cal-B sau khi khóa trọng số & T
-enabled_models            = ["lightgbm", "xgboost", "catboost"]
+model                     = "catboost"    # "catboost" (mặc định) | "lightgbm" | "xgboost"
+# enabled_models          = ["catboost"]  # tùy chọn nâng cao: danh sách 1 hoặc nhiều họ GBDT đưa thẳng sang Tuning + Phase 04
+tuning_trials             = 30
+n_wf_folds                = 5
+complexity_penalty        = 0.25
+# ic_window               = 500           # tùy chọn (mặc định None = thích ứng tối đa 500 nến)
+random_state              = 42
+device                    = "auto"        # "auto" (GPU cho XGBoost/CatBoost nếu có CUDA), "cpu", hoặc "cuda"
 multiclass_mode           = "factorized"  # "factorized" (Regime x Direction) hoặc "flat"
 regime_balance_power      = 0.5
 direction_tier_power      = 1.0
 balance_direction_prior   = true
 tuning_objective          = "ic_sharpe"   # "ic_sharpe" (mặc định) | "dual_head" (2 Optuna study tách riêng Regime & Direction)
-regime_tuning_trials      = 40
+regime_tuning_trials      = 25
 regime_complexity_penalty = 0.02
 direction_logloss_weight  = 0.25
-tournament_logloss_weight = 0.25
-tail_inversion_penalty    = 0.0
 ```
 
 | Khóa | Mặc định | Ràng buộc | Mô tả chi tiết |
 | :--- | :--- | :--- | :--- |
-| `models.tournament_trials` | `30` | `>= 1` | Ngân sách số lượt thử `RandomSampler` đồng nhất cấp cho **mỗi** họ mô hình ở vòng đấu loại. |
-| `models.tuning_trials` | `50` | `>= 1` | Số lượt tối ưu hóa siêu tham số sâu bằng `TPESampler(multivariate=True)` + `HyperbandPruner` cho các mô hình được chọn (hoặc cho nhánh Direction khi `tuning_objective = "dual_head"`). |
+| `models.model` | `None` (dùng `enabled_models = ["catboost"]`) | `"catboost"` \| `"lightgbm"` \| `"xgboost"` \| `None` | Khóa tắt chọn 1 trong 3 họ GBDT (mặc định hệ thống chạy `catboost`). Tự động ánh xạ sang `enabled_models = [model]`. |
+| `models.enabled_models` | `["catboost"]` | Tập con hợp lệ không rỗng | Danh sách các họ mô hình GBDT đưa thẳng vào Deep Optuna Tuning (và Phase 04 nếu > 1 mô hình). |
+| `models.tuning_trials` | `30` | `>= 1` | Số lượt tối ưu hóa siêu tham số sâu bằng `TPESampler(multivariate=True)` đánh giá đủ mọi fold Walk-Forward (`NopPruner`) cho mỗi mô hình (hoặc cho nhánh Direction khi `tuning_objective = "dual_head"`). |
 | `models.n_wf_folds` | `5` | `>= 2` | Số fold Expanding Window Walk-Forward trên tập Train (mỗi fold đều áp dụng embargo `horizon_h` nến). |
-| `models.diversity_threshold` | `0.88` | `(0.0, 1.0]` | Ngưỡng tương quan dự đoán tối đa cho phép giữa các mô hình trong Ensemble. Nếu $\max \text{corr} \ge 0.88$ $\to$ tự động fallback về Single Best Model. |
-| `models.marginal_gain_threshold` | `0.015` | `>= 0.0` | Mức cải thiện Rank IC tối thiểu ($+1.5\%$) của tổ hợp so với mô hình đơn tốt nhất để chấp nhận Ensemble. |
-| `models.wf_consistency_threshold` | `0.60` | `(0.0, 1.0]` | Tỷ lệ số fold Walk-Forward tối thiểu ($\ge 60\%$, tức $\ge 3/5$ folds) mà tổ hợp phải thắng mô hình đơn tốt nhất. |
 | `models.complexity_penalty` | `0.25` | `>= 0.0` | Hệ số phạt độ phức tạp cây trong hàm mục tiêu Optuna: $\text{Score} = \text{IC Sharpe}_{\text{WF}} - \lambda \times \text{Complexity}$ (áp dụng cho nhánh Direction khi `tuning_objective = "dual_head"`). |
 | `models.ic_window` | `None` | `>= 20` hoặc `None` | Cửa sổ rolling IC không chồng lấn trong từng fold Walk-Forward (`fold_subwindow_ics`). Khi `None`, tự động thích ứng theo cỡ fold `max(20, min(500, n // 4))`; khi chỉ định tường minh, clamp theo `n // 4` trên fold nhỏ. |
 | `models.random_state` | `42` | `int` | Hạt giống ngẫu nhiên đảm bảo tính tái lập 100%. |
 | `models.device` | `"auto"` | `"auto"` \| `"cpu"` \| `"cuda"` | Thiết bị huấn luyện GBDT: `"auto"` tự động bật GPU CUDA cho XGBoost & CatBoost nếu có GPU NVIDIA (giữ LightGBM trên CPU); `"cpu"` ép chạy 100% CPU. |
-| `models.refit_on_train_cal` | `false` | `bool` | Tùy chọn opt-in (`STATIC_5WAY`): sau khi khóa siêu tham số, trọng số SLSQP và Temperature $T$, refit lại bản sao model cuối trên `Train + Cal-A + Cal-B` (giữ nguyên `FeatureFunnel` trên `Train`, tuyệt đối không chạm `Val`/`OOS`). |
-| `models.enabled_models` | `["lightgbm", "xgboost", "catboost"]` | Tập con hợp lệ | Danh sách các họ mô hình GBDT tham gia đấu loại. |
 | `models.multiclass_mode` | `"factorized"` | `"factorized"` \| `"flat"` | Kiến trúc phân loại đa lớp: `"factorized"` tách 2 đầu Regime + Direction (`FactorizedGBDCandidate`), `"flat"` huấn luyện 1 mô hình đa lớp phẳng. |
 | `models.regime_balance_power` | `0.5` | `[0.0, 1.0]` | Số mũ cân bằng tần suất $w_z \propto \pi_z^{-\alpha}$ cho đầu Regime (khi suy luận tự động Bayes-invert về $q_{\text{obs}}$). |
 | `models.direction_tier_power` | `1.0` | `[0.0, 2.0]` | Số mũ trọng số cường độ $w_{\text{dir}} \propto z^{\gamma}$ trên $\{z \ge 1\}$ cho đầu Direction. |
 | `models.balance_direction_prior` | `true` | `bool` | Cân bằng trọng số 50/50 dương/âm trong từng tầng độ lớn $z \ge 1$ của Direction Head nhằm triệt tiêu thiên kiến xu hướng bull/bear lịch sử của tập Train. |
-| `models.tuning_objective` | `"ic_sharpe"` | `"ic_sharpe"` \| `"dual_head"` | Chế độ hàm mục tiêu Optuna: `"ic_sharpe"` (1 study chung) hoặc `"dual_head"` (tách 2 study độc lập: Study 1 Regime tối ưu $-\text{LogLoss}(q_{\text{obs}}, z)$, Study 2 Direction tối ưu $\text{IC Sharpe} - \alpha_{\text{dir}}(\text{LL}_{\text{dir}} - \ln 2)$). |
-| `models.regime_tuning_trials` | `40` | `>= 1` | Số lượng trial Optuna TPE dành cho **Study 1 (Regime Head)** khi `tuning_objective = "dual_head"`. |
+| `models.tuning_objective` | `"ic_sharpe"` | `"ic_sharpe"` \| `"dual_head"` | Chế độ hàm mục tiêu Optuna: `"ic_sharpe"` (1 study chung) hoặc `"dual_head"` (tách 2 study độc lập: Study 1 Regime tối ưu $-\text{LogLoss}(q_{\text{obs}}, z)$, Study 2 Direction tối ưu $\text{IC Sharpe} - \alpha_{\text{dir}}(\text{LL}_{\text{dir}} - \ln 2) - \lambda C$). |
+| `models.regime_tuning_trials` | `25` | `>= 1` | Số lượng trial Optuna TPE dành cho **Study 1 (Regime Head)** khi `tuning_objective = "dual_head"`. |
 | `models.regime_complexity_penalty` | `0.02` | `>= 0.0` | Hệ số phạt độ phức tạp cho đầu Regime khi `tuning_objective = "dual_head"` (nhẹ hơn `complexity_penalty` để tránh underfit lớp biên). |
 | `models.direction_logloss_weight` | `0.25` | `>= 0.0` | Trọng số phạt vượt chuẩn Binary LogLoss $\alpha_{\text{dir}}$ trong **Study 2 (Direction Head)** khi `tuning_objective = "dual_head"`. |
-| `models.tournament_logloss_weight` | `0.25` | `>= 0.0` | Trọng số phạt vượt chuẩn Multiclass LogLoss $(\text{mean\_logloss} - \ln C)$ trong `ModelTournament` khi `tuning_objective = "dual_head"`. |
-| `models.turnover_penalty` | `0.0` | `>= 0.0` | Hệ số phạt độ giật tín hiệu dự báo (`1 - lag1_autocorr`) trên fold Walk-Forward trong `DeepOptunaTuner` nhằm ưu tiên mô hình mượt, ít vòng quay sau phí. |
-| `models.symmetry_penalty` | `0.0` | `>= 0.0` | Hệ số phạt lệch hiệu năng giữa chiều tăng và chiều giảm (`|Recall_+ - Recall_-|`) trên fold Walk-Forward trong `DeepOptunaTuner`. |
-| `models.tail_inversion_penalty` | `0.0` | `>= 0.0` | Hệ số phạt đảo chiều đuôi cực đoan (`D9 < D7-D8` hoặc `D0 > D1-D2`, chuẩn hóa theo $\sigma_y$) trong `ModelTournament` và `DeepOptunaTuner`. |
 
 ---
 
-## Phase 4 — Convex SLSQP Ensemble & Temperature Calibration (`[ensemble]`)
+## Phase 4 — Nonparametric Ensemble Selection & Temperature Calibration (`[ensemble]`)
 
 ```toml
 [ensemble]
-min_weight             = 0.05
-max_weight             = 0.60
-n_bootstrap            = 200
-bootstrap_sample_ratio = 0.80
-bootstrap_block_size   = 20
-shrinkage_factor       = 0.10
 hurdle_ratio           = 0.05
 max_ece_threshold      = 0.05
+min_temperature        = 0.01
 # ic_window            = 500               # tùy chọn (mặc định None = thích ứng tối đa 500 nến)
 random_state           = 42
+tune_class_multipliers = true
+max_accuracy_drop      = 0.02
 ```
 
 | Khóa | Mặc định | Ràng buộc | Mô tả chi tiết |
 | :--- | :--- | :--- | :--- |
-| `ensemble.min_weight` | `0.05` | `[0.0, 1.0]` | Cận dưới trọng số $w_i$ của mỗi mô hình trong bài toán tối ưu lồi SLSQP trên tập `Cal-A` (`min_weight < max_weight`). |
-| `ensemble.max_weight` | `0.60` | `(0.0, 1.0]` | Cận trên trọng số $w_i$ của mỗi mô hình trong SLSQP, chống tập trung rủi ro vào một mô hình duy nhất. |
-| `ensemble.n_bootstrap` | `200` | `>= 10` | Số vòng Moving Block Bootstrap trên tập `Cal-A` để giải SLSQP và lấy vector trọng số trung vị (median weights). |
-| `ensemble.bootstrap_sample_ratio` | `0.80` | `(0.0, 1.0]` | Tỷ lệ kích thước mẫu trong mỗi lần lấy mẫu Moving Block Bootstrap trên `Cal-A` (80% số dòng). |
-| `ensemble.bootstrap_block_size` | `20` | `>= 1` | Độ dài khối liên tiếp (bars) cho Moving Block Bootstrap nhằm bảo toàn cấu trúc tự tương quan thời gian. |
-| `ensemble.shrinkage_factor` | `0.10` | `[0.0, 1.0]` | Hệ số co cụm $\lambda$ kéo trọng số trung vị về trọng số đều $1/K$: $w_{\text{shrunk}} = (1-\lambda)w_{\text{med}} + \lambda (1/K)$. |
-| `ensemble.hurdle_ratio` | `0.05` | `>= 0.0` | **Hurdle Gate (Out-of-Bag):** Dự đoán OOB của SLSQP phải vượt qua cả Single Best Model và Equal Weights ($1/K$) ít nhất $+5\%$ IC Sharpe; nếu không đạt sẽ tự động fallback. |
+| `ensemble.hurdle_ratio` | `0.05` | `>= 0.0` | **Hurdle Gate (`Cal-A`):** Khi $K \ge 2$, tổ hợp trọng số đều `Equal Weights (1/K)` phải vượt `Best Single` tối thiểu $+5\%$ rolling IC Sharpe; nếu không đạt sẽ tự động fallback về `Best Single`. |
 | `ensemble.max_ece_threshold` | `0.05` | `(0.0, 1.0]` | Ngưỡng sai số hiệu chuẩn kỳ vọng tối đa (Expected Calibration Error $< 0.05$) sau khi tối ưu Temperature Scaling ($T > 0$) trên tập `Cal-B`. |
-| `ensemble.ic_window` | `None` | `>= 20` hoặc `None` | Cửa sổ rolling IC không chồng lấn khi chấm `IC Sharpe` và kiểm tra cổng hurdle trong `BootstrapShrinkageEngine` (`Cal-A` / OOF). Khi `None`, tự động thích ứng `max(10, min(500, n // 10))`; khi chỉ định tường minh, clamp theo `n // 4` trên lát cắt nhỏ. |
-| `ensemble.random_state` | `42` | `int` | Hạt giống ngẫu nhiên cho quá trình lấy mẫu Bootstrap. |
+| `ensemble.min_temperature` | `0.01` | `(0.0, 1.0]` | Cận dưới nhiệt độ $T$ khi hiệu chuẩn trên `Cal-B` (giúp tránh over-sharpening xác suất). |
+| `ensemble.ic_window` | `None` | `>= 20` hoặc `None` | Cửa sổ rolling IC không chồng lấn khi chấm `IC Sharpe` và kiểm tra cổng hurdle trong `SimpleEnsembleSelector` (`Cal-A` / OOF). Khi `None`, tự động thích ứng `max(10, min(500, n // 10))`; khi chỉ định tường minh, clamp theo `n // 4` trên lát cắt nhỏ. |
+| `ensemble.random_state` | `42` | `int` | Hạt giống ngẫu nhiên cho bộ hiệu chuẩn. |
+| `ensemble.tune_class_multipliers` | `true` | `bool` | Bật/tắt giải mã prior-power $m_c(\beta) \propto \pi_c^{-\beta}$ trên `Cal-A + Cal-B` (chỉ tác động `predict_class`, bảo toàn 100% `predict_proba` và `Rank IC`). |
+| `ensemble.max_accuracy_drop` | `0.02` | `[0.0, 0.20]` | Mức giảm Accuracy tối đa cho phép khi tối ưu hệ số prior-power $\beta$. |
 
 ---
 
@@ -555,21 +535,18 @@ runs/default/
 │   ├── 03_split_report.json                 # Báo cáo chia tập dữ liệu (Static 5-way hoặc OOF) & số dòng Purging/Embargo
 │   └── segments/
 │       ├── train.npz                        # Dữ liệu phân đoạn Train (X, y, timestamps, index)
-│       ├── cal_a.npz                        # Dữ liệu phân đoạn Cal-A (SLSQP Ensemble Optimization)
+│       ├── cal_a.npz                        # Dữ liệu phân đoạn Cal-A (Nonparametric Ensemble Selection)
 │       ├── cal_b.npz                        # Dữ liệu phân đoạn Cal-B (Temperature Calibration)
 │       ├── val.npz                          # Dữ liệu phân đoạn Validation (kiểm tra sai số số học ONNX < 1e-4)
 │       └── oos.npz                          # Dữ liệu phân đoạn Out-of-Sample (chỉ đọc bởi OOSBacktestRunner)
 ├── 02_features/
-│   ├── 01_funnel_report.json                # Nhật ký chi tiết 8 tầng lọc đặc trưng (F1 -> F8): số cột vào/ra & lý do loại
+│   ├── 01_funnel_report.json                # Nhật ký chi tiết 3 tầng lọc đặc trưng (F1 -> F2 -> F3_dual_gbdt): số cột vào/ra & lý do loại
 │   └── 02_selected_features.json            # Danh sách các đặc trưng tinh tuyển cuối cùng (Golden Feature Set)
 ├── 03_models/
-│   ├── 01_tournament_report.json            # Kết quả đấu loại 30 trials x 3 mô hình (LightGBM, CatBoost, XGBoost)
-│   ├── 02_decision_report.json              # Quyết định chọn Single Best Model hay Ensemble (Diversity, Marginal Gain, WF)
-│   └── 03_tuning_report.json                # Kết quả tối ưu siêu tham số chuyên sâu bằng Optuna TPE + Hyperband
+│   └── 03_tuning_report.json                # Kết quả tối ưu siêu tham số chuyên sâu bằng Optuna TPE (đánh giá đủ mọi fold WF)
 ├── 04_ensemble/
-│   ├── 01_ensemble_report.json              # Trọng số tối ưu SLSQP (Block Bootstrap + Shrinkage 1/K + OOB Hurdle 5%, ic_window_used)
-│   ├── 02_calibration_report.json           # Tham số nhiệt độ T > 0, ECE guard, prior-power class multipliers & Rank Invariance
-│   └── 03_cal_oos_predictions.npz           # Cache xác suất pre-refit trên Cal-A/Cal-B (chống refit leakage cho bước 06_execution)
+│   ├── 01_ensemble_report.json              # Trọng số tổ hợp (Equal Weights 1/K vs Best Single kèm Hurdle 5%, ic_window_used)
+│   └── 02_calibration_report.json           # Tham số nhiệt độ T > 0, ECE guard, prior-power class multipliers & Rank Invariance
 ├── 05_packaging/
 │   └── bundle/                              # Gói mô hình ONNX độc lập sẵn sàng triển khai Production
 │       ├── bundle_manifest.json             # Danh mục file trong bundle & sai số max_abs_diff thực tế trên tập Val
@@ -811,7 +788,7 @@ Bên cạnh 2 chế độ 8 tầng truyền thống (`funnel_stat` mặc định
 Quant AutoML Pipeline là hệ thống tự động hóa xây dựng mô hình dự báo alpha phục vụ giao dịch định lượng (Quantitative Trading). Kiến trúc hệ thống tuân thủ 4 nguyên tắc cốt lõi:
 
 1. **Zero Look-ahead Leakage:** Cô lập tuyệt đối dữ liệu tương lai trước khi thực hiện bất kỳ phép tính toán nào. `fit()` chỉ được gọi trên tập Train.
-2. **Metric Consistency & Mathematical Soundness:** Nhất quán tối ưu hóa theo Rank IC (Spearman), bảo toàn tính khả vi liên tục $C^2$ trong tối ưu hóa phi tuyến SLSQP và bảo toàn 100% thứ hạng (Rank Invariance) trong hiệu chuẩn xác suất Temperature Scaling.
+2. **Metric Consistency & Mathematical Soundness:** Nhất quán tối ưu hóa theo Rank IC (Spearman), chọn tổ hợp không tham số (`Equal Weights 1/K` vs `Best Single` kèm cổng Hurdle) và bảo toàn 100% thứ hạng (Rank Invariance) trong hiệu chuẩn xác suất Temperature Scaling.
 3. **Earn Its Place & Anti-Overfitting:** Tích hợp kiểm soát đa giả thuyết FDR (Benjamini-Hochberg $\le 0.05$), phạt độ phức tạp mô hình, và áp dụng quy tắc Hurdle Rule $+5\%$ IC Sharpe cho mô hình Ensemble.
 4. **Decoupled Low-Latency Inference:** Đóng gói độc lập sang chuẩn ONNX Model Bundle. File suy luận `predictor.py` không phụ thuộc vào framework huấn luyện nặng, đạt độ trễ suy luận $< 5.0\text{ ms/row}$.
 
@@ -833,18 +810,13 @@ flowchart TD
         OOFSplit -->|"Train only: fit()\nAll: transform()"| Funnel
     end
 
-    subgraph ModelStage["Giai đoạn 3: Tournament & Tuning"]
-        Funnel -->|"Train (5-fold WF)"| Tourn["30-Trial Budget Tournament\n(Modern GBDT Trio: LightGBM, CatBoost, XGBoost)"]
-        Tourn --> DecEng{"Decision Engine:\nDiversity < 0.88\nGain >= 1.5%\nWF Cons >= 60%?"}
-        DecEng -->|"Yes"| EnsemblePool["Candidate Ensemble Pool\n(K <= 3 models)"]
-        DecEng -->|"No"| SingleBest["Single Best Model"]
-        EnsemblePool --> FullOptuna["Deep Optuna Tuning\n(TPE Multivariate + Hyperband)"]
-        SingleBest --> FullOptuna
+    subgraph ModelStage["Giai đoạn 3: Direct Deep Optuna Tuning"]
+        Funnel -->|"Train (5-fold WF)"| FullOptuna["Deep Optuna Tuning\n(TPE Multivariate, full-fold evaluation)\nFactorized Regime x Direction"]
     end
 
-    subgraph OptimizationStage["Giai đoạn 4: Ensemble & Calibration"]
-        FullOptuna -->|"Cal-B (or OOF)"| SLSQP["Smooth SLSQP Optimization (N=200 Bootstrap)\nObjective: Pearson on Rank-Transformed Data (C2)\nBounds [0.05, 0.60] + Shrinkage 1/K"]
-        SLSQP -->|"Cal-A (or OOF)"| Calib["Temperature Scaling (T > 0)\n100% Rank Invariant, ECE < 0.05"]
+    subgraph OptimizationStage["Giai đoạn 4: Nonparametric Ensemble & Calibration"]
+        FullOptuna -->|"Cal-A (or OOF)"| EnsSel["SimpleEnsembleSelector\nEqual Weights (1/K) vs Best Single\n(Hurdle +5% IC Sharpe)"]
+        EnsSel -->|"Cal-B (or OOF)"| Calib["Temperature Scaling (T > 0)\n100% Rank Invariant, ECE guard"]
     end
 
     subgraph PackagingStage["Giai đoạn 5–7: ONNX Packaging, Modular Execution & Dual-Tier Acceptance"]
@@ -887,16 +859,16 @@ flowchart LR
     subgraph ProcessingPipelines["Downstream Consumer Stages"]
         FF["Feature Funnel (fit on Train)"]
         GB["GBDT Trio & Optuna (Train/WF)"]
-        OP["SLSQP Ensemble (Cal-B)"]
-        CL["Temperature Calibrator (Cal-A)"]
+        OP["SimpleEnsembleSelector (Cal-A)"]
+        CL["Temperature Calibrator (Cal-B)"]
         VD["Precision Validator (Val)"]
         BT["Friction Backtest (Blind OOS)"]
     end
 
     RF --> SP
     TR --> FF --> GB
-    CB --> OP
-    CA --> CL
+    CA --> OP
+    CB --> CL
     VL --> VD
     OS --> BT
 ```
@@ -905,14 +877,10 @@ flowchart LR
 
 ## 4. Mathematical Formulations & Optimization Engines
 
-### 4.1. Smooth SLSQP Objective ($C^2$ Differentiability)
-Để loại bỏ bế tắc đạo hàm (Zero-Gradient trap) do hàm bậc thang của Spearman Rank IC, ma trận dự đoán được chuẩn hóa thứ hạng sang thang liên tục:
-$$\tilde{Y}_i = \frac{\text{Rank}(\hat{Y}_i)}{N} \in [0, 1], \quad \tilde{Y}_{target} = \frac{\text{Rank}(Y_{true})}{N} \in [0, 1]$$
-Tổ hợp dự đoán ensemble: $\hat{Y}_{ens}(w) = \sum_{i=1}^K w_i \tilde{Y}_i$.  
-Hàm mục tiêu SLSQP được xây dựng qua hệ số tương quan Pearson khả vi liên tục cấp 2 ($C^2$):
-$$\min_{w} \quad f(w) = - \frac{\text{Cov}(\hat{Y}_{ens}(w), \tilde{Y}_{target})}{\sigma_{\hat{Y}_{ens}(w)} \cdot \sigma_{\tilde{Y}_{target}}}$$
-Thỏa mãn hệ ràng buộc:
-$$\sum_{i=1}^K w_i = 1, \quad 0.05 \le w_i \le 0.60 \quad (\forall i \in [1, K])$$
+### 4.1. Nonparametric Ensemble Hurdle Selection
+Trên lát cắt `Cal-A` (trước `Cal-B`), `SimpleEnsembleSelector` đánh giá rolling IC Sharpe của từng mô hình đơn lẻ và tổ hợp trọng số đều $w_{\text{eq}} = [1/K, \dots, 1/K]$:
+$$\text{hurdle} = \frac{\text{IC Sharpe}(w_{\text{eq}}) - \max_k \text{IC Sharpe}(m_k)}{|\max_k \text{IC Sharpe}(m_k)|}$$
+Chỉ chấp nhận `Equal Weights (1/K)` khi $\text{hurdle} \ge \text{hurdle\_ratio}$ (mặc định $+5\%$); ngược lại fallback về `Best Single` (one-hot) để tránh overfit trọng số.
 
 ### 4.2. Temperature Scaling & 100% Rank Invariance Contract
 Hiệu chuẩn xác suất thực hiện trên tập `Cal-A` qua tham số nhiệt độ duy nhất $T > 0$:
@@ -945,8 +913,8 @@ Trong đó $\text{Turnover}_t = \frac{1}{2} \sum_j |w_{j, t} - w_{j, t^-}|$.
 | **Data Ingestion** | `polars`, `numpy` (`np.float32`) | Đọc parquet siêu tốc, đồng bộ UTC ISO-8601 không tạo bản sao. |
 | **Feature Analytics** | `scipy.stats`, `scikit-learn` | Fast Distance Correlation, Benjamini-Hochberg FDR, Clustering. |
 | **GBDT Trio Pool** | `lightgbm`, `catboost`, `xgboost` | Huấn luyện tabular quant, kích thước model nhỏ, tối ưu Rank IC. |
-| **Hyperparameter Tuning** | `optuna` (TPE Multivariate) | Tối ưu hóa Bayesian đa biến kết hợp tỉa sớm Hyperband. |
-| **Convex Optimizer** | `scipy.optimize` (SLSQP) | Tối ưu hóa lồi có ràng buộc hộp với hàm Pearson Rank $C^2$. |
+| **Hyperparameter Tuning** | `optuna` (TPE Multivariate) | Tối ưu hóa Bayesian đa biến đánh giá đủ mọi fold Walk-Forward (`NopPruner`). |
+| **Ensemble & Calibration** | `SimpleEnsembleSelector`, `scipy.optimize` | Chọn `Equal Weights (1/K)` vs `Best Single` (Hurdle $+5\%$) trên `Cal-A` và Temperature Scaling trên `Cal-B`. |
 | **Inference Packaging** | `onnx`, `onnxruntime` | Xuất Model Bundle siêu nhẹ, độc lập nền tảng, độ trễ $< 5.0\text{ ms}$. |
 | **Execution Pipeline** | `numpy`, `pydantic` (`execution/pipeline.py`, `execution/stages/`) | Lắp ghép chuỗi `BaseExecutionStage` nhân quả (`ExecutionPipeline`, `EXECUTION_STAGE_REGISTRY`), chọn policy trên Cal/Val và xuất `order_engine.py` thuần stdlib + `numpy` (`RULE-2`). |
 | **Testing & CI Gates** | `pytest`, `pytest-cov` | Kiểm thử TDD, bảo đảm không rò rỉ dữ liệu và sai số số học $< 10^{-4}$. |
@@ -1019,38 +987,31 @@ quantautoml/
 │       │   ├── fdr.py                # Kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (FDR)
 │       │   ├── calibration.py        # Đánh giá sai số hiệu chuẩn xác suất (ECE - Expected Calibration Error)
 │       │   └── classification.py     # OOS classification metrics (Accuracy, Macro/Weighted F1, AUC, ECE, class_multipliers)
-│       ├── features/                 # Tầng phễu lọc tính năng thông minh chống rò rỉ (funnel_8: F1 -> F8)
+│       ├── features/                 # Tầng phễu lọc tính năng chống rò rỉ (dual_gbdt: F1 -> F2 -> F3_dual_gbdt)
 │       │   ├── __init__.py
-│       │   ├── funnel.py             # FeatureFunnel điều phối 8 tầng lọc tuần tự (F1 -> F8) không rò rỉ
+│       │   ├── funnel.py             # FeatureFunnel điều phối 3 tầng lọc tuần tự (F1 -> F2 -> F3_dual_gbdt) không rò rỉ
 │       │   ├── base/                 # Nền tảng & tiền xử lý F1/F2
 │       │   │   ├── __init__.py
 │       │   │   ├── filter.py         # BaseFeatureFilter & FitContext (fit trên Train, transform trên all)
-│       │   │   ├── _binning.py       # Hàm rời rạc hóa quantile dùng chung cho MI/JMI & barrier-regime
-│       │   │   ├── triage.py         # F1: NaN/Inf Triage, MCAR/MAR/MNAR indicator, MI score
-│       │   │   ├── variance.py       # (tạm gỡ khỏi funnel) Multi-Metric Variance Check (CV, PeakVar, UniqueRatio)
-│       │   │   └── stationarity.py   # F2: Stationarity Check (lag-1 autocorrelation & temporal drift)
-│       │   └── funnel_8/             # Các tầng lọc chuyên sâu của funnel_8 (F3 -> F8) & dual_gbdt
+│       │   │   ├── _binning.py       # Hàm rời rạc hóa quantile dùng chung cho MI & barrier-regime
+│       │   │   ├── triage.py         # F1: NaN/Inf Triage, MCAR/MAR/MNAR indicator, winsorization
+│       │   │   └── stationarity.py   # F2: Stationarity Check (lag-1 autocorrelation, drift, eta2, adjacent-equal)
+│       │   └── funnel_8/             # DualHeadGBDTFilter & các primitive hỗ trợ (dCor, GBDT importance, F3 IC)
 │       │       ├── __init__.py
 │       │       ├── barrier_regime.py # Dual-gate barrier-regime track (debiased MI-IR & G-test FDR)
-│       │       ├── ic_stability.py   # F3: Rolling IC Stability, Multi-Horizon Term Structure, FDR & regime_f3_top_k
-│       │       ├── gbdt_mix.py       # F4: GBDTImportanceMixFilter (gộp top-K importance XGBoost/CatBoost/LightGBM)
-│       │       ├── dual_gbdt.py      # DualHeadGBDTFilter (mode="dual_gbdt": tách nhánh Regime & Direction + RRF-dCor)
-│       │       ├── collinearity.py   # F5: Fast Distance Correlation (dCor O(N log N))
-│       │       ├── clustering.py     # F6: IC-Behavior Hierarchical Clustering với Max-MI
-│       │       ├── regime_synergy.py # F7: Regime-Aware MI & Synergistic Pairs Detection
-│       │       └── jmi.py            # F8: Joint Mutual Information feature selection (kèm regime quota)
-│       ├── models/                   # Tầng đấu loại mô hình & tối ưu siêu tham số
+│       │       ├── ic_stability.py   # F3 tùy chọn (dual_direction_use_f3): Rolling IC Stability, Term Structure & FDR
+│       │       ├── gbdt_mix.py       # Helper chấm điểm importance 3 họ GBDT cho DualHeadGBDTFilter
+│       │       ├── dual_gbdt.py      # DualHeadGBDTFilter (F3_dual_gbdt: tách nhánh Regime & Direction + RRF-dCor)
+│       │       └── collinearity.py   # Fast Distance Correlation (dCor O(N log N))
+│       ├── models/                   # Tầng huấn luyện & tối ưu siêu tham số GBDT
 │       │   ├── __init__.py
-│       │   ├── candidates.py         # Modern GBDT Trio wrappers (LightGBM, CatBoost, XGBoost) hỗ trợ sample_weight
+│       │   ├── candidates.py         # Modern GBDT wrappers (CatBoost mặc định, LightGBM, XGBoost) hỗ trợ sample_weight
 │       │   ├── factorized.py         # FactorizedGBDCandidate (multi-head Direction + Regime, binary K_z=2 guard)
-│       │   ├── validation.py         # Purged Walk-Forward CV & fold sub-window IC Sharpe scoring
-│       │   ├── tournament.py         # 30-trials budget tournament trên Walk-Forward CV
-│       │   ├── decision_engine.py    # Quyết định Single vs Ensemble (Diversity, Greedy Pruning, Marginal Gain, WF)
-│       │   └── tuner.py              # Full Optuna TPE Multivariate + HyperbandPruner
-│       ├── ensemble/                 # Tầng tối ưu hóa trọng số lồi & hiệu chuẩn xác suất
+│       │   ├── validation.py         # Purged Walk-Forward CV & fold sub-window IC Sharpe helpers
+│       │   └── tuner.py              # Direct Deep Optuna TPE Multivariate (đánh giá đủ mọi fold WF)
+│       ├── ensemble/                 # Tầng chọn tổ hợp không tham số & hiệu chuẩn xác suất
 │       │   ├── __init__.py
-│       │   ├── slsqp.py              # Tối ưu lồi SLSQP trên Cal-A/Cal-B (Rank-Transformed Pearson C^2 objective)
-│       │   ├── bootstrap.py          # Block Bootstrap SLSQP (N=200), Median weight, Shrinkage 1/K & OOB Hurdle
+│       │   ├── selector.py           # SimpleEnsembleSelector (Equal Weights 1/K vs Best Single kèm cổng Hurdle trên Cal-A)
 │       │   └── calibration.py        # Temperature Scaling (kèm ECE guard) & Prior-Power class decoder
 │       ├── packaging/                # Tầng đóng gói phân phối chuẩn ONNX Model Bundle
 │       │   ├── __init__.py
@@ -1066,7 +1027,7 @@ quantautoml/
 │       │   ├── __init__.py
 │       │   ├── contracts.py          # ExecutionContext, OrderPlan, PolicyArtifact, ExecutionMetricsSummary
 │       │   ├── edge.py               # ExpectedReturnEdge (moment bậc 1 & 2, diffusion session scaling)
-│       │   ├── policies.py           # Các chính sách vị thế (Deadzone, NeutralCross, RiskAdjustedEVPolicy...)
+│       │   ├── policies.py           # Các chính sách vị thế (CostAwareDeadzone, ContinuousConviction)
 │       │   ├── risk.py               # Quản trị rủi ro vị thế (vol targeting, EOD flat, leverage/caps)
 │       │   ├── turnover.py           # Rebalance deadband & cost-aware turnover governor
 │       │   ├── stages/               # Kiến trúc stage lắp ghép nhân quả (BaseExecutionStage + Registry)
@@ -1078,10 +1039,9 @@ quantautoml/
 │       │   │   └── registry.py       # EXECUTION_STAGE_REGISTRY, register_execution_stage(), build_stage_from_spec()
 │       │   ├── pipeline.py           # ExecutionPipeline & StreamingExecutionPipeline (fit chống leakage, Batch == Streaming)
 │       │   ├── engine.py             # ComposedOrderEngine (ủy quyền cho ExecutionPipeline) & StreamingOrderEngine
-│       │   ├── evolutionary.py       # Module 3: NSGA2PolicyOptimizer (tiến hóa đa mục tiêu Pareto thuần numpy trên Cal)
-│       │   ├── selector.py           # PolicySelector (1-of-3 module: meta_label | boosted_tree_kelly | nsga2 + Val hurdle)
+│       │   ├── selector.py           # PolicySelector (1-of-2 module: meta_label | boosted_tree_kelly + Val hurdle)
 │       │   ├── exporter.py           # Xuất order_engine.py độc lập thuần numpy & build_engine_from_artifact()
-│       │   ├── runner.py             # ExecutionRunner nạp pre-refit OOS cal cache chống refit leakage
+│       │   ├── runner.py             # ExecutionRunner suy luận trực tiếp trên các segment đã đóng băng (không refit)
 │       │   └── templates/
 │       │       └── order_engine_template.py # Mã nguồn order_engine.py độc lập thuần numpy
 │       └── backtest/                 # Tầng nghiệm thu chiến lược mù độc lập trên tập OOS (Step 07)
@@ -1112,8 +1072,8 @@ Hệ thống được thiết kế theo mô hình luồng đơn hướng (Unidir
 ```mermaid
 flowchart TD
     L1["1. Data Ingestion & Adaptive Splitting Layer\n(src/quantautoml/data/)"] --> L2["2. Feature Engineering & Filtering Layer\n(src/quantautoml/features/)"]
-    L2 --> L3["3. Model Tournament & Optuna Tuning Layer\n(src/quantautoml/models/)"]
-    L3 --> L4["4. Convex Ensemble & Calibration Layer\n(src/quantautoml/ensemble/)"]
+    L2 --> L3["3. Direct Optuna Tuning Layer\n(src/quantautoml/models/)"]
+    L3 --> L4["4. Nonparametric Ensemble & Calibration Layer\n(src/quantautoml/ensemble/)"]
     L4 --> L5["5. ONNX Bundle Packaging Layer\n(src/quantautoml/packaging/)"]
     L5 --> L6["6. Predict-to-Order Execution Layer\n(src/quantautoml/execution/)"]
     L6 --> L7["7. Friction-Aware OOS Backtesting Layer\n(src/quantautoml/backtest/)"]
@@ -1137,8 +1097,8 @@ flowchart TD
 | `metrics` | Cung cấp các hàm toán học đo lường hiệu năng định lượng, kiểm định giả thuyết, đo sai số calibration và chỉ số phân lớp OOS. | `calc_rank_ic()`, `calc_ic_sharpe()`, `apply_fdr_correction()`, `calc_ece()`, `calc_classification_metrics()` | `numpy`, `scipy.stats`, `scikit-learn` |
 | `data` | Đọc dữ liệu, đồng bộ hóa chuỗi thời gian, suy luận bài toán và chia dữ liệu chống rò rỉ. | `DataIngestion`, `infer_task_type()`, `AdaptiveTimeSeriesSplitter` | `polars`, `pandas`, `numpy`, `common` |
 | `features` | Triển khai 8 tầng lọc tính năng thông minh (`funnel_stat`, `funnel_gbdt`, dual-gate barrier-regime) và chế độ tách 2 đầu `dual_gbdt`, cam kết chỉ `fit()` trên Train và `transform()` trên các tập còn lại. | `BaseFeatureFilter`, `FeatureFunnel`, `BarrierRegimeScorer`, `DualHeadGBDTFilter`, các bộ lọc `triage`, `variance`, `stationarity`, `collinearity`... | `numpy`, `scipy`, `sklearn`, `common`, `metrics` |
-| `models` | Quản lý pool mô hình GBDT Trio (và `FactorizedGBDCandidate`), tổ chức đấu loại 30 trials và tối ưu siêu tham số bằng Optuna. | `GBDTTrioPool`, `FactorizedGBDCandidate`, `ModelTournament`, `EnsembleDecisionEngine`, `DeepOptunaTuner` | `lightgbm`, `catboost`, `xgboost`, `optuna`, `common`, `metrics` |
-| `ensemble` | Tối ưu hóa trọng số lồi SLSQP khả vi $C^2$, hiệu chuẩn xác suất Temperature Scaling (kèm ECE guard) và prior-power class decoding. | `SmoothSLSQPOptimizer`, `BootstrapShrinkageEnsemble`, `TemperatureCalibrator` | `scipy.optimize`, `numpy`, `common`, `metrics` |
+| `models` | Quản lý các họ GBDT (và `FactorizedGBDCandidate`), Purged Walk-Forward CV và tối ưu siêu tham số trực tiếp bằng Optuna TPE. | `CatBoostCandidate`, `LightGBMCandidate`, `XGBoostCandidate`, `FactorizedGBDCandidate`, `DeepOptunaTuner` | `lightgbm`, `catboost`, `xgboost`, `optuna`, `common`, `metrics` |
+| `ensemble` | Chọn tổ hợp không tham số (`Equal Weights 1/K` vs `Best Single` kèm cổng Hurdle), hiệu chuẩn xác suất Temperature Scaling (kèm ECE guard) và prior-power class decoding. | `SimpleEnsembleSelector`, `EnsembleWeightsResult`, `TemperatureCalibrator`, `CalibrationResult` | `scipy.optimize`, `numpy`, `common`, `metrics` |
 | `packaging` | Xuất toàn bộ mô hình (đơn/đa đầu factorized) và tiền xử lý thành ONNX Model Bundle độc lập, kiểm tra sai số số học $< 10^{-4}$. | `ONNXBundleExporter`, `validate_numerical_precision()`, `FeatureSchemaContract` | `onnx`, `onnxruntime`, `common` |
 | `execution` | Chuyển xác suất dự báo thành kế hoạch tỷ trọng vị thế (Predict-to-Order) qua `ExecutionPipeline` dạng stage lắp ghép nhân quả, chọn policy trên Cal/Val chống refit leakage và xuất `order_engine.py` độc lập. | `ExecutionPipeline`, `StreamingExecutionPipeline`, `BaseExecutionStage`, `EXECUTION_STAGE_REGISTRY`, `register_execution_stage()`, `ComposedOrderEngine`, `ExpectedReturnEdge`, `PolicySelector`, `export_order_engine()` | `numpy`, `common`, `packaging` |
 | `backtest` | Mô phỏng danh mục thực tế có tính phí giao dịch, trượt giá và dải đệm trễ (Tier 1 & Tier 2 `tempusonebt`) để nghiệm thu độc lập trên OOS. | `FrictionCostModel`, `HysteresisBuffer`, `evaluate_oos_performance()`, `OOSBacktestRunner`, `RealWorldBacktestRunner` | `numpy`, `pandas`, `tempusonebt`, `common`, `metrics`, `packaging` |

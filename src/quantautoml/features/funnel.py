@@ -1,4 +1,4 @@
-"""FeatureFunnel: chain the leakage-free filters F1 -> F2 -> F3 -> F4 -> F5 -> F6 -> F7 -> F8."""
+"""FeatureFunnel: chain the leakage-free filters F1 -> F2 -> F3_dual_gbdt."""
 
 from __future__ import annotations
 
@@ -23,43 +23,14 @@ from quantautoml.common.types import (
 from quantautoml.features.base import (
     BaseFeatureFilter,
     FitContext,
-    MultiMetricVarianceFilter,
     NaNInfTriage,
     StationarityFilter,
 )
-from quantautoml.features.funnel_8 import (
-    DualHeadGBDTFilter,
-    FastNonlinearCollinearityFilter,
-    GBDTImportanceMixFilter,
-    ICBehaviorClusterFilter,
-    ICStabilityFilter,
-    JMIFeatureSelector,
-    RegimeSynergyFilter,
-)
+from quantautoml.features.funnel_8 import DualHeadGBDTFilter
 
 StageFactory = Callable[[FeaturesConfig], BaseFeatureFilter]
 
 FUNNEL_STAGE_FACTORIES: dict[str, tuple[StageFactory, ...]] = {
-    "funnel_stat": (
-        NaNInfTriage,
-        MultiMetricVarianceFilter,
-        StationarityFilter,
-        ICStabilityFilter,
-        FastNonlinearCollinearityFilter,
-        ICBehaviorClusterFilter,
-        RegimeSynergyFilter,
-        JMIFeatureSelector,
-    ),
-    "funnel_gbdt": (
-        NaNInfTriage,
-        StationarityFilter,
-        ICStabilityFilter,
-        GBDTImportanceMixFilter,
-        FastNonlinearCollinearityFilter,
-        ICBehaviorClusterFilter,
-        RegimeSynergyFilter,
-        JMIFeatureSelector,
-    ),
     "dual_gbdt": (
         NaNInfTriage,
         StationarityFilter,
@@ -67,7 +38,7 @@ FUNNEL_STAGE_FACTORIES: dict[str, tuple[StageFactory, ...]] = {
     ),
 }
 
-STAGE_FACTORIES: tuple[StageFactory, ...] = FUNNEL_STAGE_FACTORIES["funnel_stat"]
+STAGE_FACTORIES: tuple[StageFactory, ...] = FUNNEL_STAGE_FACTORIES["dual_gbdt"]
 
 SKIPPED_NOTE = "skipped: no features left"
 
@@ -166,9 +137,6 @@ class FeatureFunnel:
             )
             # Columns a stage adds (only F1's is_nan_* indicators) are 0/1 flags.
             discrete |= set(stage.output_names_) - set(names)
-            if isinstance(stage, ICStabilityFilter):
-                regime_only = set(stage.regime_only_features_)
-                regime_mi = dict(stage.regime_mi_)
             if isinstance(stage, DualHeadGBDTFilter):
                 self.regime_feature_indices_ = stage.regime_feature_indices_
                 self.direction_feature_indices_ = stage.direction_feature_indices_

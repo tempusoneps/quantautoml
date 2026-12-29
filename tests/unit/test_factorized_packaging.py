@@ -71,9 +71,6 @@ def test_factorized_onnx_bundle_precision_predict_class_and_rule07(tmp_path: Pat
     ]
     ens = EnsembleWeightsResult(
         weights=[0.55, 0.45],
-        raw_weights=[0.55, 0.45],
-        shrunk_weights=[0.55, 0.45],
-        bootstrap_std=[0.01, 0.01],
         is_ensemble_accepted=True,
         ensemble_ic_sharpe=1.0,
         best_single_ic_sharpe=0.9,

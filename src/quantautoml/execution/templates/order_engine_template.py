@@ -147,8 +147,6 @@ class OrderEngine:
         max_k = 0
         if self._edge_center_window >= 2:
             max_k = max(max_k, self._edge_center_window)
-        if self._policy_name == "neutral_cross":
-            max_k = max(max_k, self._rank_window)
         if self._vol_target is not None:
             max_k = max(max_k, self._vol_lookback + 1)
         n_wu = len(close_px)
@@ -197,35 +195,7 @@ class OrderEngine:
         std_bps_t: float,
         tau_rem: float,
     ) -> float:
-        if self._policy_name == "risk_adjusted_ev":
-            if (
-                not np.isfinite(edge_bps_t)
-                or not np.isfinite(std_bps_t)
-                or not np.isfinite(tau_rem)
-                or tau_rem <= 0.0
-            ):
-                self._policy_state = 0.0
-                return 0.0
-            edge_rem = float(tau_rem) * float(edge_bps_t)
-            std_rem = math.sqrt(float(tau_rem)) * float(std_bps_t)
-            if not np.isfinite(edge_rem) or not np.isfinite(std_rem) or std_rem <= 1e-6:
-                self._policy_state = 0.0
-                return 0.0
-            c_rt = 2.0 * max(cost_bps, 0.5)
-            z_enter = float(self._params["z_enter"])
-            z_exit = float(self._params.get("z_exit", 0.0))
-            hold_ratio = edge_rem / std_rem
-            if self._policy_state == 1.0 and hold_ratio <= z_exit:
-                self._policy_state = 0.0
-            elif self._policy_state == -1.0 and -hold_ratio <= z_exit:
-                self._policy_state = 0.0
-            if self._policy_state == 0.0:
-                if (edge_rem - c_rt) / std_rem >= z_enter:
-                    self._policy_state = 1.0
-                elif (-edge_rem - c_rt) / std_rem >= z_enter:
-                    self._policy_state = -1.0
-            return self._policy_state
-
+        _ = (score_t, std_bps_t, tau_rem)
         if self._policy_name == "cost_aware_deadzone":
             if not np.isfinite(edge_bps_t):
                 self._policy_state = 0.0
@@ -240,39 +210,6 @@ class OrderEngine:
                 if edge_bps_t >= enter_thr:
                     self._policy_state = 1.0
                 elif edge_bps_t <= -enter_thr:
-                    self._policy_state = -1.0
-            return self._policy_state
-
-        if self._policy_name == "neutral_cross":
-            if len(self._score_buf) == self._rank_window:
-                old = self._score_buf.popleft()
-                if np.isfinite(old):
-                    idx = bisect_left(self._score_sorted, old)
-                    if idx < len(self._score_sorted) and self._score_sorted[idx] == old:
-                        self._score_sorted.pop(idx)
-            self._score_buf.append(score_t)
-            if np.isfinite(score_t):
-                insort(self._score_sorted, score_t)
-            if not np.isfinite(score_t) or len(self._score_buf) < self._rank_window:
-                self._policy_state = 0.0
-                return 0.0
-            n_fin = len(self._score_sorted)
-            if n_fin < 2:
-                self._policy_state = 0.0
-                return 0.0
-            less = bisect_left(self._score_sorted, score_t)
-            equal = bisect_right(self._score_sorted, score_t) - less
-            pct = (less + 0.5 * (equal - 1)) / (n_fin - 1)
-            enter_p = float(self._params["enter_pct"])
-            exit_p = float(self._params["exit_pct"])
-            if self._policy_state == 1.0 and pct < 1.0 - exit_p:
-                self._policy_state = 0.0
-            elif self._policy_state == -1.0 and pct > exit_p:
-                self._policy_state = 0.0
-            if self._policy_state == 0.0:
-                if pct >= 1.0 - enter_p:
-                    self._policy_state = 1.0
-                elif pct <= enter_p:
                     self._policy_state = -1.0
             return self._policy_state
 

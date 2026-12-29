@@ -80,49 +80,15 @@ def test_tuner_empty_models_rejected(tuning_data) -> None:
         tuner.tune(models_to_tune=[], X=X, y=y)
 
 
-def test_tuner_hyperband_prunes_weak_trials() -> None:
-    rng = np.random.default_rng(0)
-    n = 600
-    X = rng.normal(size=(n, 5)).astype(np.float32)
-    y = (rng.normal(size=n) > 0).astype(np.int32)  # pure noise -> unstable fold ICs
-    cfg = ModelsConfig(tuning_trials=25, n_wf_folds=5, random_state=0)
+def test_tuner_completes_all_trials_without_early_pruning(tuning_data) -> None:
+    X, y = tuning_data
+    cfg = ModelsConfig(tuning_trials=2, n_wf_folds=2, random_state=0)
     result = DeepOptunaTuner(cfg=cfg, task_type=TaskType.BINARY_CLASSIFICATION).tune(
         models_to_tune=["lightgbm"], X=X, y=y
     )
     summary = result.study_summaries["lightgbm"]
-    assert summary["n_trials"] == 25
-    assert summary["n_pruned"] >= 1
-
-
-def test_tuner_reports_aligned_objective_to_pruner(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Audit #4: Intermediate values reported to HyperbandPruner must use the same
-    objective scale (ic_sharpe - complexity_penalty * complexity) as the final return value.
-    """
-    import optuna
-
-    reported: list[tuple[int, float]] = []
-    orig_report = optuna.Trial.report
-
-    def spy_report(self, value: float, step: int) -> None:
-        reported.append((step, float(value)))
-        return orig_report(self, value, step)
-
-    monkeypatch.setattr(optuna.Trial, "report", spy_report)
-
-    rng = np.random.default_rng(11)
-    n = 1000
-    X = rng.standard_normal((n, 4)).astype(np.float32)
-    y = (X[:, 0] * 0.9 + rng.standard_normal(n) * 0.4 > 0.0).astype(np.int32)
-    cfg = ModelsConfig(tuning_trials=1, n_wf_folds=2, complexity_penalty=0.05, random_state=42)
-    res = DeepOptunaTuner(cfg=cfg, task_type=TaskType.BINARY_CLASSIFICATION).tune(
-        models_to_tune=["lightgbm"], X=X, y=y
-    )
-    cand = res.tuned_candidates[0]
-    # The final step's reported value must equal the final objective score
-    final_step_val = reported[-1][1]
-    assert final_step_val == pytest.approx(cand.best_score, abs=1e-5)
+    assert summary["n_trials"] == 2
+    assert summary["n_pruned"] == 0
 
 
 def test_tuner_search_space_respects_regularization_caps(tuning_data) -> None:
@@ -179,25 +145,9 @@ def test_tuner_forwards_explicit_ic_window(
     assert seen_windows and all(w == 120 for w in seen_windows)
 
 
-def test_persistence_and_symmetry_helpers_and_config_contract() -> None:
+def test_removed_tuner_penalty_fields_rejected() -> None:
     from pydantic import ValidationError
-    from quantautoml.models.tuner import _directional_asymmetry, _prediction_churn
 
-    cfg = ModelsConfig(turnover_penalty=0.2, symmetry_penalty=0.25)
-    assert cfg.turnover_penalty == pytest.approx(0.2)
-    assert cfg.symmetry_penalty == pytest.approx(0.25)
-    with pytest.raises(ValidationError):
-        ModelsConfig(turnover_penalty=-0.1)
-    with pytest.raises(ValidationError):
-        ModelsConfig(symmetry_penalty=-0.1)
-
-    smooth = np.linspace(-1.0, 1.0, 50, dtype=np.float32)
-    choppy = np.where(np.arange(50) % 2 == 0, 1.0, -1.0).astype(np.float32)
-    assert _prediction_churn(smooth) < 0.05
-    assert _prediction_churn(choppy) > 1.5
-
-    y_bin = np.array([0, 0, 0, 0, 1, 1, 1, 1], dtype=np.int32)
-    p_sym = np.array([0.2, 0.3, 0.2, 0.3, 0.8, 0.7, 0.8, 0.7], dtype=np.float32)
-    p_asym = np.array([0.2, 0.3, 0.2, 0.3, 0.2, 0.3, 0.2, 0.3], dtype=np.float32)
-    assert _directional_asymmetry(p_sym, y_bin, is_binary_prob=True) == pytest.approx(0.0)
-    assert _directional_asymmetry(p_asym, y_bin, is_binary_prob=True) == pytest.approx(1.0)
+    for field in ("turnover_penalty", "symmetry_penalty", "tail_inversion_penalty"):
+        with pytest.raises(ValidationError):
+            ModelsConfig(**{field: 0.1})  # type: ignore[arg-type]

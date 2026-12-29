@@ -21,23 +21,21 @@ def test_execution_config_defaults() -> None:
     cfg = ExecutionConfig()
     assert cfg.enabled is True
     assert cfg.mode == "select"
+    assert cfg.module == "meta_label"
     assert cfg.candidates == [
-        "risk_adjusted_ev",
         "cost_aware_deadzone",
-        "neutral_cross",
         "continuous_vol_target",
     ]
-    assert cfg.ev_z_enter_grid == [0.03, 0.06, 0.10, 0.15]
-    assert cfg.ev_z_exit_grid == [0.0, 0.02, 0.05]
     assert cfg.session_bar_minutes == 5
     assert cfg.edge_horizon == 21
     assert cfg.execution_price == "next_open"
     assert cfg.hurdle_ratio == pytest.approx(0.05)
 
 
-def test_execution_config_rejects_unknown_candidate() -> None:
-    with pytest.raises(ValidationError, match="Unknown execution policy"):
-        ExecutionConfig(candidates=["cost_aware_deadzone", "magic_policy"])
+def test_execution_config_rejects_removed_and_unknown_candidates() -> None:
+    for bad in ("magic_policy", "neutral_cross", "risk_adjusted_ev"):
+        with pytest.raises(ValidationError, match="Unknown execution policy"):
+            ExecutionConfig(candidates=["cost_aware_deadzone", bad])
 
 
 def test_execution_config_rejects_empty_candidates() -> None:
@@ -92,7 +90,7 @@ horizon_h = 52
 [execution]
 enabled = true
 mode = "select"
-candidates = ["cost_aware_deadzone", "neutral_cross"]
+candidates = ["cost_aware_deadzone", "continuous_vol_target"]
 edge_horizon = 21
 execution_price = "next_open"
 """,
@@ -102,4 +100,4 @@ execution_price = "next_open"
     assert isinstance(loaded, PipelineConfig)
     assert loaded.execution is not None
     assert loaded.execution.edge_horizon == 21
-    assert loaded.execution.candidates == ["cost_aware_deadzone", "neutral_cross"]
+    assert loaded.execution.candidates == ["cost_aware_deadzone", "continuous_vol_target"]

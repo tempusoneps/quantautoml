@@ -16,7 +16,7 @@ from quantautoml.common.exceptions import DataLeakageError
 from quantautoml.execution.contracts import ExecutionContext, OrderPlan
 from quantautoml.execution.edge import ExpectedReturnEdge, entropy_confidence
 from quantautoml.execution.pipeline import ExecutionPipeline
-from quantautoml.execution.policies import BaseOrderPolicy, NeutralCrossHysteresisPolicy
+from quantautoml.execution.policies import BaseOrderPolicy
 from quantautoml.execution.risk import BaseRiskOverlay, VolatilityTargetOverlay
 from quantautoml.execution.stages.meta_label import MetaLabelGateStage
 from quantautoml.execution.stages.tree_kelly import BoostedTreeKellyStage
@@ -131,8 +131,6 @@ class StreamingOrderEngine:
         max_k = 0
         if self._edge_center_window >= 2:
             max_k = max(max_k, self._edge_center_window)
-        if isinstance(self._policy, NeutralCrossHysteresisPolicy):
-            max_k = max(max_k, self._policy.rank_window)
         for ov in self._vol_overlays:
             max_k = max(max_k, ov.lookback + 1)
         n_wu = len(warmup_ctx.close_px)

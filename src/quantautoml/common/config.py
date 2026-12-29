@@ -91,7 +91,7 @@ _ALLOWED_MODELS = {"lightgbm", "xgboost", "catboost"}
 
 
 class FeaturesConfig(_Strict):
-    mode: Literal["funnel_stat", "funnel_gbdt", "dual_gbdt"] = "funnel_stat"
+    mode: Literal["dual_gbdt"] = "dual_gbdt"
     ic_horizons: dict[int, str] = Field(default_factory=dict)
     target_horizon: int | None = None
     # Ingestion derives any ic_horizons column missing from the labels file as
@@ -101,12 +101,7 @@ class FeaturesConfig(_Strict):
     fdr_alpha: float = Field(default=0.05, gt=0.0, le=0.05)
     rolling_window: int = Field(default=63, ge=2)
     dcor_threshold: float = Field(default=0.85, gt=0.0, le=1.0)
-    cluster_distance: float = Field(default=0.30, gt=0.0, lt=1.0)
     max_nan_ratio: float = Field(default=0.6, gt=0.0, le=1.0)
-    min_unique_ratio: float = Field(default=0.0, ge=0.0, le=1.0)
-    max_top_freq_ratio: float = Field(default=0.995, gt=0.0, le=1.0)
-    min_cv: float = Field(default=1e-6, ge=0.0)
-    max_peak_var_ratio: float | None = Field(default=None, gt=0.0)
     max_temporal_drift: float | None = Field(default=1.5, gt=0.0)
     max_unconditional_drift: float | None = Field(default=None, gt=0.0)
     max_block_std_ratio: float | None = Field(default=None, gt=1.0)
@@ -120,25 +115,22 @@ class FeaturesConfig(_Strict):
     exclude_patterns: list[str] = Field(default_factory=list)
     max_features: int = Field(default=30, ge=1)
     monotonic_tolerance: float = Field(default=0.05, ge=0.0)
-    mi_floor: float = Field(default=0.0, ge=0.0)
-    synergy_delta: float = Field(default=0.01, ge=0.0)
     regime_max_features: int = Field(default=20, ge=0)
     regime_mi_ir_min: float = Field(default=0.5, ge=0.0)
     regime_f3_top_k: int | None = Field(default=None, ge=0)
-    # F4: 3-model GBDT importance mix (before collinearity/clustering/regime/JMI)
+    # GBDT importance mix settings used by DualHeadGBDTFilter
     gbdt_mix_models: list[str] = Field(
         default_factory=lambda: ["xgboost", "catboost", "lightgbm"]
     )
     gbdt_mix_top_k_per_model: int = Field(default=100, ge=1)
     gbdt_mix_strategy: Literal["union", "rrf", "vote"] = "union"
     gbdt_mix_min_votes: int = Field(default=2, ge=1)
-    gbdt_mix_max_features: int | None = Field(default=None, ge=1)
     gbdt_mix_n_folds: int = Field(default=1, ge=1)
     gbdt_mix_n_estimators: int = Field(default=150, ge=10)
     gbdt_mix_max_depth: int = Field(default=5, ge=2, le=12)
     gbdt_mix_device: Literal["auto", "cpu", "cuda"] = "cpu"
     gbdt_mix_random_state: int = Field(default=42)
-    # Dual-head GBDT feature selection (mode == "dual_gbdt")
+    # Dual-head GBDT feature selection (F1 -> F2 -> F3_dual_gbdt)
     dual_regime_max_features: int = Field(default=25, ge=1)
     dual_direction_max_features: int = Field(default=25, ge=1)
     dual_direction_use_f3: bool = False
@@ -174,21 +166,16 @@ class FeaturesConfig(_Strict):
 
     @model_validator(mode="after")
     def _validate_mode_requirements(self) -> Self:
-        needs_ic = self.mode != "dual_gbdt" or self.dual_direction_use_f3
-        if needs_ic:
+        if self.dual_direction_use_f3:
             if not self.ic_horizons or self.target_horizon is None:
                 raise ValueError(
-                    f"features.ic_horizons and features.target_horizon are required for {self.mode}"
+                    "features.ic_horizons and features.target_horizon are required when dual_direction_use_f3=true"
                 )
             if self.target_horizon not in self.ic_horizons:
                 raise ValueError("features.target_horizon must be a key of features.ic_horizons")
         elif self.target_horizon is not None and self.ic_horizons and self.target_horizon not in self.ic_horizons:
             raise ValueError("features.target_horizon must be a key of features.ic_horizons")
-        if (
-            self.mode in ("funnel_gbdt", "dual_gbdt")
-            and self.gbdt_mix_strategy == "vote"
-            and self.gbdt_mix_min_votes > len(self.gbdt_mix_models)
-        ):
+        if self.gbdt_mix_strategy == "vote" and self.gbdt_mix_min_votes > len(self.gbdt_mix_models):
             raise ValueError(
                 "features.gbdt_mix_min_votes cannot exceed len(features.gbdt_mix_models)"
             )
@@ -196,31 +183,31 @@ class FeaturesConfig(_Strict):
 
 
 class ModelsConfig(_Strict):
-    tournament_trials: int = Field(default=30, ge=1)
-    tuning_trials: int = Field(default=50, ge=1)
+    model: Literal["catboost", "lightgbm", "xgboost"] | None = None
+    enabled_models: list[str] = Field(default_factory=lambda: ["catboost"])
+    tuning_trials: int = Field(default=30, ge=1)
     n_wf_folds: int = Field(default=5, ge=2)
-    diversity_threshold: float = Field(default=0.88, gt=0.0, le=1.0)
-    marginal_gain_metric: Literal["rank_ic", "ic_sharpe"] = "rank_ic"
-    marginal_gain_threshold: float = Field(default=0.015, ge=0.0)
-    wf_consistency_threshold: float = Field(default=0.60, gt=0.0, le=1.0)
     complexity_penalty: float = Field(default=0.25, ge=0.0)
     ic_window: int | None = Field(default=None, ge=20)
     random_state: int = Field(default=42)
     device: Literal["auto", "cpu", "cuda"] = "auto"
-    refit_on_train_cal: bool = False
-    enabled_models: list[str] = Field(default_factory=lambda: ["lightgbm", "xgboost", "catboost"])
     multiclass_mode: Literal["flat", "factorized"] = "factorized"
     regime_balance_power: float = Field(default=0.5, ge=0.0, le=1.0)
     direction_tier_power: float = Field(default=1.0, ge=0.0, le=2.0)
     balance_direction_prior: bool = True
     tuning_objective: Literal["ic_sharpe", "dual_head"] = "ic_sharpe"
-    regime_tuning_trials: int = Field(default=40, ge=1)
+    regime_tuning_trials: int = Field(default=25, ge=1)
     regime_complexity_penalty: float = Field(default=0.02, ge=0.0)
     direction_logloss_weight: float = Field(default=0.25, ge=0.0)
-    tournament_logloss_weight: float = Field(default=0.25, ge=0.0)
-    turnover_penalty: float = Field(default=0.0, ge=0.0)
-    symmetry_penalty: float = Field(default=0.0, ge=0.0)
-    tail_inversion_penalty: float = Field(default=0.0, ge=0.0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _sync_single_model(cls, data: object) -> object:
+        if isinstance(data, dict):
+            m = data.get("model")
+            if m is not None and "enabled_models" not in data:
+                return {**data, "enabled_models": [m]}
+        return data
 
     @field_validator("enabled_models")
     @classmethod
@@ -232,14 +219,16 @@ class ModelsConfig(_Strict):
                 raise ValueError(f"Unknown model '{m}', must be one of {_ALLOWED_MODELS}")
         return v
 
+    @model_validator(mode="after")
+    def _validate_model_vs_enabled(self) -> Self:
+        if self.model is not None and self.enabled_models != [self.model]:
+            raise ValueError(
+                f"models.model={self.model!r} conflicts with models.enabled_models={self.enabled_models!r}"
+            )
+        return self
+
 
 class EnsembleConfig(_Strict):
-    min_weight: float = Field(default=0.05, ge=0.0, le=1.0)
-    max_weight: float = Field(default=0.60, gt=0.0, le=1.0)
-    n_bootstrap: int = Field(default=200, ge=10)
-    bootstrap_sample_ratio: float = Field(default=0.80, gt=0.0, le=1.0)
-    bootstrap_block_size: int = Field(default=20, ge=1)
-    shrinkage_factor: float = Field(default=0.10, ge=0.0, le=1.0)
     hurdle_ratio: float = Field(default=0.05, ge=0.0)
     max_ece_threshold: float = Field(default=0.05, gt=0.0, le=1.0)
     min_temperature: float = Field(default=0.01, gt=0.0, le=1.0)
@@ -247,12 +236,6 @@ class EnsembleConfig(_Strict):
     random_state: int = Field(default=42)
     tune_class_multipliers: bool = True
     max_accuracy_drop: float = Field(default=0.02, ge=0.0, le=0.20)
-
-    @model_validator(mode="after")
-    def _weights_consistency(self) -> Self:
-        if self.min_weight >= self.max_weight:
-            raise ValueError("ensemble.min_weight must be strictly less than ensemble.max_weight")
-        return self
 
 
 class PackagingConfig(_Strict):
@@ -358,9 +341,7 @@ class RealWorldConfig(_Strict):
 
 
 _ALLOWED_EXECUTION_POLICIES = {
-    "risk_adjusted_ev",
     "cost_aware_deadzone",
-    "neutral_cross",
     "continuous_vol_target",
 }
 
@@ -368,28 +349,21 @@ _ALLOWED_EXECUTION_POLICIES = {
 class ExecutionConfig(_Strict):
     enabled: bool = True
     mode: Literal["select", "fixed"] = "select"
-    module: Literal["meta_label", "boosted_tree_kelly", "nsga2"] = "meta_label"
+    module: Literal["meta_label", "boosted_tree_kelly"] = "meta_label"
     candidates: list[str] = Field(
         default_factory=lambda: [
-            "risk_adjusted_ev",
             "cost_aware_deadzone",
-            "neutral_cross",
             "continuous_vol_target",
         ]
     )
     edge_horizon: int = Field(default=21, ge=1)
     execution_price: Literal["close", "next_open"] = "next_open"
-    cost_multiplier_grid: list[float] = Field(default_factory=lambda: [1.5, 2.5, 3.5])
+    cost_multiplier_grid: list[float] = Field(default_factory=lambda: [2.0, 3.0])
     exit_multiplier_grid: list[float] = Field(default_factory=lambda: [0.0])
     deadzone_bps_grid: list[float] = Field(default_factory=lambda: [0.0])
-    rebalance_delta_grid: list[float] = Field(default_factory=lambda: [0.20, 0.35, 0.50])
-    enter_pct_grid: list[float] = Field(default_factory=lambda: [0.10, 0.15, 0.20])
-    exit_pct_grid: list[float] = Field(default_factory=lambda: [0.30, 0.40, 0.50, 0.55])
-    ev_z_enter_grid: list[float] = Field(default_factory=lambda: [0.03, 0.06, 0.10, 0.15])
-    ev_z_exit_grid: list[float] = Field(default_factory=lambda: [0.0, 0.02, 0.05])
+    rebalance_delta_grid: list[float] = Field(default_factory=lambda: [0.35, 0.50])
     session_bar_minutes: int = Field(default=5, ge=1)
     session_scaling: bool = True
-    rank_window: int = Field(default=500, ge=20)
     vol_target_annual: float | None = Field(default=0.15, gt=0.0)
     vol_lookback: int = Field(default=42, ge=5)
     vol_lock_on_entry: bool = False
@@ -419,7 +393,7 @@ class ExecutionConfig(_Strict):
     meta_label_mode: Literal["entry_gate", "scale"] = "entry_gate"
     meta_label_target: Literal["bar_horizon", "trade_event"] = "trade_event"
     meta_label_l2_alpha: float = Field(default=1.0, gt=0.0)
-    meta_label_threshold_grid: list[float] = Field(default_factory=lambda: [0.0, 0.45, 0.50, 0.55])
+    meta_label_threshold_grid: list[float] = Field(default_factory=lambda: [0.0, 0.50])
     meta_label_prune_quantiles: list[float] | None = Field(default=None)
     meta_label_scale_full_prob: float = Field(default=0.65, gt=0.0, le=1.0)
     meta_label_min_edge_cost_mult: float = Field(default=1.0, ge=0.0)
@@ -433,15 +407,6 @@ class ExecutionConfig(_Strict):
     tree_kelly_min_child_samples: int = Field(default=15, ge=2)
     tree_kelly_fraction: float = Field(default=0.5, ge=0.0, le=2.0)
     tree_kelly_min_size: float = Field(default=0.25, gt=0.0, le=1.0)
-    # Module 3: NSGA2PolicyOptimizer (when module == "nsga2")
-    evo_population_size: int = Field(default=32, ge=8, le=200)
-    evo_generations: int = Field(default=15, ge=1, le=100)
-    evo_crossover_prob: float = Field(default=0.85, ge=0.0, le=1.0)
-    evo_mutation_prob: float = Field(default=0.20, ge=0.0, le=1.0)
-    evo_seed: int = Field(default=42, ge=0)
-    evo_pareto_val_limit: int = Field(default=12, ge=1, le=64)
-    evo_winrate_weight: float = Field(default=0.25, ge=0.0, le=5.0)
-    evo_return_weight: float = Field(default=0.15, ge=0.0, le=5.0)
 
     @field_validator("candidates")
     @classmethod
@@ -455,7 +420,7 @@ class ExecutionConfig(_Strict):
                 )
         return v
 
-    @field_validator("cost_multiplier_grid", "ev_z_enter_grid")
+    @field_validator("cost_multiplier_grid")
     @classmethod
     def _validate_positive_grid(cls, v: list[float]) -> list[float]:
         if not v:
@@ -464,7 +429,7 @@ class ExecutionConfig(_Strict):
             raise ValueError("grid values must be finite and > 0")
         return v
 
-    @field_validator("ev_z_exit_grid", "deadzone_bps_grid")
+    @field_validator("deadzone_bps_grid")
     @classmethod
     def _validate_nonneg_grid(cls, v: list[float]) -> list[float]:
         if not v:
@@ -489,20 +454,6 @@ class ExecutionConfig(_Strict):
             raise ValueError("rebalance_delta_grid must not be empty")
         if any(not math.isfinite(x) or x < 0.0 or x > 2.0 for x in v):
             raise ValueError("rebalance_delta_grid values must be in [0, 2]")
-        return v
-
-    @field_validator("enter_pct_grid")
-    @classmethod
-    def _validate_enter_pct_grid(cls, v: list[float]) -> list[float]:
-        if not v or any(not (0.0 < x < 0.5) for x in v):
-            raise ValueError("enter_pct_grid values must be in (0, 0.5)")
-        return v
-
-    @field_validator("exit_pct_grid")
-    @classmethod
-    def _validate_exit_pct_grid(cls, v: list[float]) -> list[float]:
-        if not v or any(not (0.0 < x <= 0.85) for x in v):
-            raise ValueError("exit_pct_grid values must be in (0, 0.85]")
         return v
 
     @field_validator("meta_label_threshold_grid")

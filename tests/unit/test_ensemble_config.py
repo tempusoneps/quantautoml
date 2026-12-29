@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from quantautoml.common.config import EnsembleConfig, PipelineConfig, load_config
+from quantautoml.common.config import EnsembleConfig, load_config
 from quantautoml.common.exceptions import (
     CalibrationError,
     EnsembleError,
@@ -21,75 +21,52 @@ def test_ensemble_exceptions_hierarchy() -> None:
 
 def test_ensemble_config_defaults() -> None:
     cfg = EnsembleConfig()
-    assert cfg.min_weight == 0.05
-    assert cfg.max_weight == 0.60
-    assert cfg.n_bootstrap == 200
-    assert cfg.bootstrap_sample_ratio == 0.80
-    assert cfg.shrinkage_factor == 0.10
     assert cfg.hurdle_ratio == 0.05
     assert cfg.max_ece_threshold == 0.05
+    assert cfg.min_temperature == 0.01
+    assert cfg.ic_window is None
     assert cfg.random_state == 42
+    assert cfg.tune_class_multipliers is True
+    assert cfg.max_accuracy_drop == 0.02
 
 
 def test_ensemble_config_custom_valid() -> None:
     cfg = EnsembleConfig(
-        min_weight=0.10,
-        max_weight=0.50,
-        n_bootstrap=100,
-        bootstrap_sample_ratio=0.75,
-        shrinkage_factor=0.20,
         hurdle_ratio=0.08,
         max_ece_threshold=0.03,
+        min_temperature=0.85,
+        tune_class_multipliers=False,
+        max_accuracy_drop=0.05,
         random_state=123,
     )
-    assert cfg.min_weight == 0.10
-    assert cfg.max_weight == 0.50
-    assert cfg.n_bootstrap == 100
-    assert cfg.bootstrap_sample_ratio == 0.75
-    assert cfg.shrinkage_factor == 0.20
     assert cfg.hurdle_ratio == 0.08
     assert cfg.max_ece_threshold == 0.03
+    assert cfg.min_temperature == 0.85
+    assert cfg.tune_class_multipliers is False
+    assert cfg.max_accuracy_drop == 0.05
     assert cfg.random_state == 123
 
 
-def test_ensemble_config_invalid_weights() -> None:
-    with pytest.raises(ValidationError):
-        # min_weight >= max_weight
-        EnsembleConfig(min_weight=0.60, max_weight=0.50)
+def test_ensemble_config_removed_slsqp_bootstrap_fields_rejected() -> None:
+    for field, val in (
+        ("min_weight", 0.05),
+        ("max_weight", 0.60),
+        ("n_bootstrap", 200),
+        ("bootstrap_sample_ratio", 0.80),
+        ("bootstrap_block_size", 20),
+        ("shrinkage_factor", 0.10),
+    ):
+        with pytest.raises(ValidationError):
+            EnsembleConfig(**{field: val})  # type: ignore[arg-type]
 
-    with pytest.raises(ValidationError):
-        # min_weight < 0
-        EnsembleConfig(min_weight=-0.01)
 
+def test_ensemble_config_invalid_values() -> None:
     with pytest.raises(ValidationError):
-        # max_weight > 1.0
-        EnsembleConfig(max_weight=1.5)
-
-
-def test_ensemble_config_invalid_bootstrap_and_shrinkage() -> None:
-    with pytest.raises(ValidationError):
-        # n_bootstrap < 10
-        EnsembleConfig(n_bootstrap=5)
-
-    with pytest.raises(ValidationError):
-        # bootstrap_sample_ratio <= 0
-        EnsembleConfig(bootstrap_sample_ratio=0.0)
-
-    with pytest.raises(ValidationError):
-        # bootstrap_sample_ratio > 1.0
-        EnsembleConfig(bootstrap_sample_ratio=1.2)
-
-    with pytest.raises(ValidationError):
-        # shrinkage_factor < 0
-        EnsembleConfig(shrinkage_factor=-0.1)
-
-    with pytest.raises(ValidationError):
-        # shrinkage_factor > 1.0
-        EnsembleConfig(shrinkage_factor=1.1)
-
-    with pytest.raises(ValidationError):
-        # hurdle_ratio < 0
         EnsembleConfig(hurdle_ratio=-0.05)
+    with pytest.raises(ValidationError):
+        EnsembleConfig(max_ece_threshold=0.0)
+    with pytest.raises(ValidationError):
+        EnsembleConfig(min_temperature=1.5)
 
 
 def test_pipeline_config_with_ensemble(tmp_path: Path) -> None:
@@ -105,11 +82,8 @@ def test_pipeline_config_with_ensemble(tmp_path: Path) -> None:
     horizon_h = 5
 
     [ensemble]
-    min_weight = 0.05
-    max_weight = 0.60
-    n_bootstrap = 200
-    shrinkage_factor = 0.10
     hurdle_ratio = 0.05
+    max_ece_threshold = 0.04
     """
     config_file = tmp_path / "config.toml"
     config_file.write_text(toml_content)
@@ -117,9 +91,8 @@ def test_pipeline_config_with_ensemble(tmp_path: Path) -> None:
     cfg = load_config(config_file)
     assert cfg.ensemble is not None
     assert isinstance(cfg.ensemble, EnsembleConfig)
-    assert cfg.ensemble.min_weight == 0.05
-    assert cfg.ensemble.max_weight == 0.60
-    assert cfg.ensemble.n_bootstrap == 200
+    assert cfg.ensemble.hurdle_ratio == 0.05
+    assert cfg.ensemble.max_ece_threshold == 0.04
 
 
 def test_ensemble_config_ic_window_default_and_custom(tmp_path: Path) -> None:
