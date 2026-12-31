@@ -91,7 +91,7 @@ Các ngưỡng, bộ lọc và cổng chất lượng khác (FDR, hurdle ensembl
 | **RULE-3** | **Nghiệm Thu Sau Chi Phí Ma Sát** | Nghiệm thu OOS (Giai đoạn 6) bắt buộc tính toán **Net Sharpe sau khi trừ chi phí giao dịch (Fees + Slippage)** và có cơ chế kiểm soát vòng quay danh mục (Hysteresis Buffer Bands hoặc turnover governor của tầng Execution). | Loại bỏ các chiến lược "lãi ảo trên giấy" nhưng lỗ nặng trong thực tế vì phí sàn. |
 | **RULE-4** | **Cấm Tự Chạy Pipeline Training** | AI Agent **không bao giờ được phép tự chạy** `.venv/bin/quantautoml run`, `uv run quantautoml run`, `quantautoml run` hay `python -m quantautoml run`. Chỉ chuẩn bị/kiểm duyệt config rồi đưa lệnh để người dùng tự chạy. | Tránh chiếm tài nguyên và tự ý kích hoạt các lượt chạy dài ngoài kiểm soát. |
 | **RULE-5** | **Test Case Nhanh, Chỉ Kiểm Tra Cú Pháp** | Các test case **chỉ nên kiểm tra cú pháp, import, schema và hợp đồng giao diện**, không viết test kiểm tra logic nặng. **Tuyệt đối không được phép có test case chạy lâu.** | Giữ tốc độ phản hồi và kiểm thử gần như tức thời. |
-| **RULE-6** | **Đồng Bộ Tài Liệu Khi Đổi Code** | Mọi thay đổi về hành vi, công thức, cấu hình, CLI/API, artifact đầu ra hoặc cấu trúc module **phải cập nhật tài liệu tương ứng ngay trong cùng task** (theo bảng ánh xạ tại `.agents/rules/keep-docs-in-sync.md`) và chạy lại `scripts/generate_readme.sh` / `scripts/generate_agents_markdown.sh` khi sửa file nguồn. | Tránh lệch tài liệu–mã nguồn; đảm bảo `docs/`, `README.md` và `AGENTS.md`/`GEMINI.md`/`CLAUDE.md` luôn phản ánh đúng code hiện tại. |
+| **RULE-6** | **Đồng Bộ Tài Liệu & Diagram Khi Đổi Code** | Mọi thay đổi về hành vi, công thức, cấu hình, CLI/API, artifact đầu ra, luồng giai đoạn hoặc cấu trúc module **phải cập nhật đồng thời tài liệu (`docs/`), sơ đồ kiến trúc/pha (`docs/diagrams/*.{svg,html}`)** theo bảng ánh xạ tại `.agents/rules/keep-docs-in-sync.md`, và chạy lại `scripts/generate_readme.sh` / `scripts/generate_agents_markdown.sh` khi sửa file nguồn. | Tránh lệch tài liệu/sơ đồ–mã nguồn; đảm bảo `docs/`, `docs/diagrams/`, `README.md` và `AGENTS.md`/`GEMINI.md`/`CLAUDE.md` luôn phản ánh đúng code hiện tại. |
 | **RULE-7** | **Cấm Chạy Python Inline** | Tuyệt đối **không chạy mã Python inline** qua `python -c`, `python3 -c`, `.venv/bin/python -c` hoặc heredoc (`python - << 'EOF'`, `.venv/bin/python - << 'EOF'`). Mọi script tạm/ad-hoc bắt buộc phải ghi thành file `.py` trong thư mục artifact/scratch hoặc `/tmp/` rồi mới thực thi. | Giữ lệnh shell minh bạch, dễ đọc/kiểm tra lại, dễ tái lập và tránh lỗi escape chuỗi trong terminal. |
 | **RULE-8** | **Tư Duy AutoML Tổng Quát (AutoML-First)** | Mọi đề xuất, ý tưởng hay nâng cấp phải hướng tới **hệ thống AutoML tổng quát** có khả năng **tự thích nghi trên mọi tài sản, mọi khung thời gian, mọi mức phí** (bất biến thang đo, tự học nhân quả trên `Train`/`Cal`). Cấm đề xuất giải pháp chính là chỉnh tay/hard-code theo 1 tập dữ liệu cụ thể. | Đảm bảo khả năng tổng quát hóa đa thị trường và tránh overfit cấu hình vào một tập dữ liệu đơn lẻ. |
 
@@ -167,26 +167,25 @@ quantautoml/
 │       │   ├── fdr.py                # Kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (FDR)
 │       │   ├── calibration.py        # Đánh giá sai số hiệu chuẩn xác suất (ECE - Expected Calibration Error)
 │       │   └── classification.py     # OOS classification metrics (Accuracy, Macro/Weighted F1, AUC, ECE, class_multipliers)
-│       ├── features/                 # Tầng phễu lọc tính năng thông minh chống rò rỉ (funnel_8: F1 -> F8)
+│       ├── features/                 # Tầng phễu lọc tính năng thống nhất 9 tầng chống rò rỉ (F1 -> F8)
 │       │   ├── __init__.py
-│       │   ├── funnel.py             # FeatureFunnel điều phối 8 tầng lọc tuần tự (F1 -> F8) không rò rỉ
-│       │   ├── base/                 # Nền tảng & tiền xử lý F1/F2
+│       │   ├── funnel.py             # FeatureFunnel điều phối 9 tầng lọc tuần tự (F1 -> F2a -> F2b -> F3 -> F4 -> F5 -> F6 -> F7 -> F8) + validate min_features
+│       │   ├── base/                 # Nền tảng & tiền xử lý F1/F2a/F2b
 │       │   │   ├── __init__.py
-│       │   │   ├── filter.py         # BaseFeatureFilter & FitContext (fit trên Train, transform trên all)
+│       │   │   ├── filter.py         # BaseFeatureFilter & FitContext (fit trên Train, transform trên all, n_initial_features)
 │       │   │   ├── _binning.py       # Hàm rời rạc hóa quantile dùng chung cho MI/JMI & barrier-regime
-│       │   │   ├── triage.py         # F1: NaN/Inf Triage, MCAR/MAR/MNAR indicator, MI score
-│       │   │   ├── variance.py       # (tạm gỡ khỏi funnel) Multi-Metric Variance Check (CV, PeakVar, UniqueRatio)
-│       │   │   └── stationarity.py   # F2: Stationarity Check (lag-1 autocorrelation & temporal drift)
-│       │   └── funnel_8/             # Các tầng lọc chuyên sâu của funnel_8 (F3 -> F8) & dual_gbdt
+│       │   │   ├── triage.py         # F1: NaN/Inf Triage, MCAR/MAR/MNAR indicator, winsorization Clip, MI score
+│       │   │   ├── variance.py       # F2a (tự động bật): Multi-Metric Variance Check (CV, PeakVar, top_freq_ratio, UniqueRatio)
+│       │   │   └── stationarity.py   # F2b: Stationarity Check (lag-1 autocorrelation, temporal drift, block_std, adj_eq, eta2)
+│       │   └── funnel_8/             # Các tầng lọc chuyên sâu (F3 -> F8) định mức theo % của n_initial
 │       │       ├── __init__.py
 │       │       ├── barrier_regime.py # Dual-gate barrier-regime track (debiased MI-IR & G-test FDR)
-│       │       ├── ic_stability.py   # F3: Rolling IC Stability, Multi-Horizon Term Structure, FDR & regime_f3_top_k
-│       │       ├── gbdt_mix.py       # F4: GBDTImportanceMixFilter (gộp top-K importance XGBoost/CatBoost/LightGBM)
-│       │       ├── dual_gbdt.py      # DualHeadGBDTFilter (mode="dual_gbdt": tách nhánh Regime & Direction + RRF-dCor)
+│       │       ├── ic_stability.py   # F3: Rolling IC Stability, Multi-Horizon Term Structure, FDR & regime_f3_max_ratio
+│       │       ├── gbdt_mix.py       # F4 (tự động bật): GBDTImportanceMixFilter (gộp top-% importance XGBoost/CatBoost/LightGBM)
 │       │       ├── collinearity.py   # F5: Fast Distance Correlation (dCor O(N log N))
 │       │       ├── clustering.py     # F6: IC-Behavior Hierarchical Clustering với Max-MI
-│       │       ├── regime_synergy.py # F7: Regime-Aware MI & Synergistic Pairs Detection
-│       │       └── jmi.py            # F8: Joint Mutual Information feature selection (kèm regime quota)
+│       │       ├── regime_synergy.py # F7: Regime-Aware MI & Synergistic Pairs Detection (synergy_top_ratio)
+│       │       └── jmi.py            # F8: Joint Mutual Information feature selection (max_features_ratio & regime_max_ratio)
 │       ├── models/                   # Tầng đấu loại mô hình & tối ưu siêu tham số
 │       │   ├── __init__.py
 │       │   ├── candidates.py         # Modern GBDT Trio wrappers (LightGBM, CatBoost, XGBoost) hỗ trợ sample_weight
@@ -248,7 +247,7 @@ quantautoml/
 │   ├── unit/                         # Unit tests cho từng module riêng lẻ
 │   └── integration/                  # Integration tests (Zero Leakage, End-to-End, Friction Backtest)
 ├── datasets/                         # Thư mục chứa dữ liệu mẫu local (được .gitignore bảo vệ)
-└── examples/                         # Ví dụ minh họa cách sử dụng pipeline từ file script hoặc notebook
+└── config.default.toml               # File cấu hình mặc định chuẩn cho toàn bộ pipeline
 ```
 
 ---

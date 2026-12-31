@@ -9,9 +9,10 @@ description: Use when planning the next QuantAutoML optimization run, proposing 
 
 Design the next **clean, falsifiable A/B optimization experiment** in Vietnamese (Tiếng Việt) by synthesizing the full experiment history in `insights/` via **progressive disclosure** — without flooding context with dozens of raw Markdown reports and without ever repeating confirmed dead ends or duplicate configs.
 
-**Symmetry with `get-insights`:**
+**Symmetry with `get-insights` & `get-lessons`:**
 - `plan-experiment` (**Pre-run**): `registry.jsonl` + `LESSONS.md` + top 1–2 reports → A/B optimization proposals → validated `config.*.toml` (`--check-config`).
-- `get-insights` (**Post-run**): `runs/<dir>` → `insights/<YYYYMmm>/<mmm><dd>_<NN>.md` + `registry.jsonl` + `LESSONS.md`.
+- `get-insights` (**Post-run report**): `runs/<dir>` → `insights/<YYYYMmm>/<mmm><dd>_<NN>.md` + `registry.jsonl` (then asks user whether to save lessons).
+- `get-lessons` (**Opt-in playbook distillation**): confirmed insight report(s) → `insights/LESSONS.md` (`< 150` lines).
 
 ## When to Use
 
