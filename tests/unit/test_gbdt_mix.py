@@ -353,10 +353,10 @@ def test_feature_funnel_f8_gbdt_mix_and_preprocessor_spec(tmp_path: Path) -> Non
         "f2a_variance",
         "f2_stationarity",
         "f3_ic_stability",
-        "f4_gbdt_mix",
-        "f5_collinearity",
         "f6_clustering",
         "f7_regime_synergy",
+        "f5_collinearity",
+        "f4_gbdt_mix",
         "f8_jmi",
     ]
     assert {"f0", "f1", "f2"}.issubset(set(funnel.selected_features_))

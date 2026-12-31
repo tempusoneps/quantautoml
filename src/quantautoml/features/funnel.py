@@ -1,4 +1,4 @@
-"""FeatureFunnel: chain the leakage-free 9-stage filters F1 -> F2a -> F2b -> F3 -> F4 -> F5 -> F6 -> F7 -> F8."""
+"""FeatureFunnel: chain the leakage-free 9-stage filters F1 -> F2a -> F2b -> F3 -> F6 -> F7 -> F5 -> F4 -> F8."""
 
 from __future__ import annotations
 
@@ -43,10 +43,10 @@ STAGE_FACTORIES: tuple[StageFactory, ...] = (
     MultiMetricVarianceFilter,
     StationarityFilter,
     ICStabilityFilter,
-    GBDTImportanceMixFilter,
-    FastNonlinearCollinearityFilter,
     ICBehaviorClusterFilter,
     RegimeSynergyFilter,
+    FastNonlinearCollinearityFilter,
+    GBDTImportanceMixFilter,
     JMIFeatureSelector,
 )
 

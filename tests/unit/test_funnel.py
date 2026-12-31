@@ -21,10 +21,10 @@ STAGES = (
     "f2a_variance",
     "f2_stationarity",
     "f3_ic_stability",
-    "f4_gbdt_mix",
-    "f5_collinearity",
     "f6_clustering",
     "f7_regime_synergy",
+    "f5_collinearity",
+    "f4_gbdt_mix",
     "f8_jmi",
 )
 H = 21
@@ -321,10 +321,12 @@ def test_f6_thresholds_passed_from_cfg(fitted) -> None:
     _, split, ds = fitted
     cfg = _cfg(mi_floor=10.0, synergy_delta=10.0)
     funnel = FeatureFunnel(cfg).fit(split, ds, enforce_min_features=False)
-    f7, f8 = funnel.reports_[7], funnel.reports_[8]
+    f7 = funnel.reports_[5]
+    assert f7.stage == "f7_regime_synergy"
     assert f7.n_in >= 1 and f7.n_out == 0
     assert all("mi_floor 10" in why for why in f7.dropped.values())
-    assert (f8.n_in, f8.n_out) == (0, 0) and f8.notes == ("skipped: no features left",)
+    for rem in funnel.reports_[6:]:
+        assert (rem.n_in, rem.n_out) == (0, 0) and rem.notes == ("skipped: no features left",)
     assert funnel.selected_features_ == ()
 
 
