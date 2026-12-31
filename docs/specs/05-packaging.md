@@ -121,11 +121,11 @@ Triển khai tại [`src/quantautoml/packaging/validator.py`](file:///mnt/Shares
 ### 4.5. Engine suy luận độc lập (`templates/predictor_template.py`)
 Triển khai tại [`src/quantautoml/packaging/templates/predictor_template.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/packaging/templates/predictor_template.py#L1-L78):
 - **Cấu hình ONNX Runtime:** `_session(path)` đặt `intra_op_num_threads = 1`, `inter_op_num_threads = 1`, `providers = ["CPUExecutionProvider"]` để suy luận đơn luồng ổn định, độ trễ thấp.
-- **`Predictor.__init__(bundle_dir)`:** Đọc `ensemble_meta.json`, `features_schema.json`, khởi tạo phiên cho `preprocessor.onnx` và từng `model_k.onnx`, kẹp nhiệt độ `self._temp = max(float(meta["temperature"]), 1e-4)`.
+- **`Predictor.__init__(bundle_dir, *, warn_on_drift=True)`:** Đọc `ensemble_meta.json`, `features_schema.json`, khởi tạo phiên cho `preprocessor.onnx` và từng `model_k.onnx`, kẹp nhiệt độ `self._temp = max(float(meta["temperature"]), 1e-4)`, khởi tạo `self.last_drift_report = None`.
 - **`Predictor.predict_proba(X, names=None)`:**
   1. Kiểm tra `names` (nếu có), `X.ndim == 2`, `X.shape[1] == self._n_in`, `X.dtype == np.float32` (sai ném `ValueError`).
   2. Chạy `xp = self._pre.run(None, {"X": np.ascontiguousarray(X)})[0]`.
-  3. Gọi `_check_drift(xp)`: tính $z = |(xp - \mu_{\text{train}}) / \sigma_{\text{train}}|$ trên các cột không phải nhị phân (`~is_binary`); nếu có phần tử $> \text{drift\_z\_threshold}$, phát `DistributionShiftWarning`.
+  3. Gọi `_check_drift(xp)`: tính $z = (xp - \mu_{\text{train}}) / \sigma_{\text{train}}$ trên các cột không phải nhị phân (`~is_binary`), ghi bản tóm tắt có cấu trúc vào `self.last_drift_report` (`drift_z_threshold`, `n_rows`, `n_features_checked`, `n_features_exceeded`, `n_features_mean_shifted`, `top_shifted_features` gồm top 10 đặc trưng với `mean_z_shift`, `exceed_ratio`, `max_abs_z`). Chỉ phát `DistributionShiftWarning` khi `warn_on_drift=True` (các runner `06_execution` và `07_backtest` tắt cảnh báo console bằng `warn_on_drift=False` và ghi `distribution_shift` vào báo cáo JSON).
   4. Chạy từng model ONNX lấy tensor `"probabilities"`.
   5. Tổ hợp trọng số và áp dụng Temperature Scaling (cùng công thức clip $10^{-7}$ và logit/softmax như `TemperatureCalibrator`), trả về mảng `[N, C]` kiểu `np.float32`.
 - **`Predictor.predict(X, names=None)`:**

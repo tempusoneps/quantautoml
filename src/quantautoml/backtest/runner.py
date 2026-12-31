@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import time
+import warnings
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
@@ -71,10 +72,17 @@ class OOSBacktestRunner:
         )
         schema.check_input(oos.X, names=feature_names)  # SchemaMismatchError on wrong order/width
 
-        predictor = load_predictor(Path(bundle_dir) / "predictor.py").Predictor(bundle_dir)
-        scores = np.asarray(predictor.predict(oos.X), dtype=np.float32)
-        latency_ms = _latency_ms(predictor, oos.X[:1], latency_repeats)
-        cls_metrics = _compute_classification_metrics(predictor, Path(bundle_dir), oos.X, oos.y)
+        predictor_cls = load_predictor(Path(bundle_dir) / "predictor.py").Predictor
+        try:
+            predictor = predictor_cls(bundle_dir, warn_on_drift=False)
+        except TypeError:
+            predictor = predictor_cls(bundle_dir)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            scores = np.asarray(predictor.predict(oos.X), dtype=np.float32)
+            oos_drift = getattr(predictor, "last_drift_report", None)
+            latency_ms = _latency_ms(predictor, oos.X[:1], latency_repeats)
+            cls_metrics = _compute_classification_metrics(predictor, Path(bundle_dir), oos.X, oos.y)
 
         if positions_override is not None:
             positions = np.asarray(positions_override, dtype=np.float64)
@@ -112,6 +120,8 @@ class OOSBacktestRunner:
                 "n_overnight_gaps": n_gaps,
                 "config": cfg.model_dump(),
             }
+            if oos_drift is not None:
+                report["distribution_shift"] = oos_drift
             Path(out_path).write_text(json.dumps(report, indent=2), encoding="utf-8")
 
         self.last_monte_carlo = None

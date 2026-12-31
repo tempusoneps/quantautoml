@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 import tomllib
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -107,8 +108,10 @@ def _build_context(
         proba = np.asarray(cached_proba, dtype=np.float32)
         scores = np.asarray(cached_scores, dtype=np.float32)
     else:
-        proba = np.asarray(predictor.predict_proba(X), dtype=np.float32)  # type: ignore[attr-defined]
-        scores = np.asarray(predictor.predict(X), dtype=np.float32)  # type: ignore[attr-defined]
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            proba = np.asarray(predictor.predict_proba(X), dtype=np.float32)  # type: ignore[attr-defined]
+            scores = np.asarray(predictor.predict(X), dtype=np.float32)  # type: ignore[attr-defined]
     ctx = _context_from_arrays(
         X=X,
         ts=ts,
@@ -119,6 +122,13 @@ def _build_context(
         bt_cfg=bt_cfg,
     )
     return ctx, y, idx
+
+
+def _instantiate_predictor(predictor_cls: type[object], bundle_dir: Path) -> object:
+    try:
+        return predictor_cls(bundle_dir, warn_on_drift=False)  # type: ignore[call-arg]
+    except TypeError:
+        return predictor_cls(bundle_dir)  # type: ignore[call-arg]
 
 
 def _col(X: np.ndarray, names: list[str], col: str) -> np.ndarray:
@@ -153,7 +163,9 @@ def run_execution_on_run_dir(
     meta = json.loads((bundle_dir / "ensemble_meta.json").read_text(encoding="utf-8"))
     feature_names = list(schema["input_features"])
     classes = tuple(float(c) for c in meta["classes"])
-    predictor = load_predictor(bundle_dir / "predictor.py").Predictor(bundle_dir)
+    predictor = _instantiate_predictor(
+        load_predictor(bundle_dir / "predictor.py").Predictor, bundle_dir
+    )
 
     cache_path = rdir / "04_ensemble" / "03_cal_oos_predictions.npz"
     cal_cache = np.load(cache_path) if cache_path.is_file() else None
@@ -204,6 +216,7 @@ def run_execution_on_run_dir(
     if not cal_contexts:
         raise ExecutionError(f"No calibration segments (cal_a.npz / cal_b.npz) found in {seg_dir}")
 
+    drift_reports: dict[str, object] = {}
     val_ctx, _, val_idx = _build_context(
         seg_path=seg_dir / "val.npz",
         predictor=predictor,
@@ -211,6 +224,9 @@ def run_execution_on_run_dir(
         classes=classes,
         bt_cfg=bt_cfg,
     )
+    val_drift = getattr(predictor, "last_drift_report", None)
+    if val_drift is not None:
+        drift_reports["val"] = val_drift
     oos_ctx, _, oos_idx = _build_context(
         seg_path=seg_dir / "oos.npz",
         predictor=predictor,
@@ -218,6 +234,9 @@ def run_execution_on_run_dir(
         classes=classes,
         bt_cfg=bt_cfg,
     )
+    oos_drift = getattr(predictor, "last_drift_report", None)
+    if oos_drift is not None:
+        drift_reports["oos"] = oos_drift
 
     # Fit class expected returns strictly on Train (or Cal-A if train.npz absent)
     train_path = seg_dir / "train.npz"
@@ -294,6 +313,8 @@ def run_execution_on_run_dir(
         "oos_metrics": oos_summary.model_dump(),
         "val_metrics": selection.selected_candidate.val_metrics.model_dump(),
     }
+    if drift_reports:
+        oos_report["distribution_shift"] = drift_reports
     (dest / "04_oos_execution_report.json").write_text(
         json.dumps(oos_report, indent=2), encoding="utf-8"
     )

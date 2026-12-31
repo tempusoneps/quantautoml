@@ -93,6 +93,33 @@ def test_drift_warning_when_z_gt_3(tmp_path: Path) -> None:
     X[1, 0] = 1e3
     with pytest.warns(mod.DistributionShiftWarning):
         p.predict(X)
+    rep = p.last_drift_report
+    assert rep is not None
+    assert rep["n_rows"] == 3
+    assert rep["n_features_exceeded"] >= 1
+    assert rep["top_shifted_features"][0]["feature"] == "f0"
+
+
+def test_warn_on_drift_false_suppresses_warning_and_records_report(tmp_path: Path) -> None:
+    fx = make_bundle(tmp_path)
+    mod = _load(fx.dir)
+    p = mod.Predictor(fx.dir, warn_on_drift=False)
+    X = np.zeros((4, 6), dtype=np.float32)
+    X[:, 0] = 50.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        p.predict(X)
+    rep = p.last_drift_report
+    assert rep is not None
+    assert rep["drift_z_threshold"] == 3.0
+    assert rep["n_rows"] == 4
+    assert rep["n_features_exceeded"] == 1
+    assert rep["n_features_mean_shifted"] == 1
+    top = rep["top_shifted_features"][0]
+    assert top["feature"] == "f0"
+    assert set(top) == {"feature", "mean_z_shift", "exceed_ratio", "max_abs_z"}
+    assert top["exceed_ratio"] == 1.0
+    assert abs(top["mean_z_shift"]) > 1.0
 
 
 def test_no_warning_in_distribution(tmp_path: Path) -> None:
