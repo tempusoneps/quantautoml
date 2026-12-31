@@ -115,6 +115,8 @@ def _base_cfg(**overrides) -> FeaturesConfig:
     params = dict(
         ic_horizons={1: "fwd_1"},
         target_horizon=1,
+        min_features=1,
+        max_features_ratio=1.0,
         gbdt_mix_n_estimators=30,
         gbdt_mix_device="cpu",
     )
@@ -122,28 +124,28 @@ def _base_cfg(**overrides) -> FeaturesConfig:
     return FeaturesConfig(**params)
 
 
-def test_features_config_defaults_and_funnel_modes() -> None:
-    cfg_funnel = FeaturesConfig(ic_horizons={1: "fwd_1"}, target_horizon=1)
-    assert cfg_funnel.mode == "funnel_stat"
-    cfg_gbdt = FeaturesConfig(mode="funnel_gbdt", ic_horizons={1: "fwd_1"}, target_horizon=1)
-    assert cfg_gbdt.mode == "funnel_gbdt"
-    assert cfg_funnel.max_features == 30
-    assert cfg_funnel.regime_max_features == 20
-    assert cfg_funnel.regime_f3_top_k is None
-    assert cfg_funnel.gbdt_mix_models == ["xgboost", "catboost", "lightgbm"]
-    assert cfg_funnel.gbdt_mix_strategy == "union"
-    assert cfg_funnel.gbdt_mix_top_k_per_model == 100
+def test_features_config_defaults_and_unified_ratios() -> None:
+    cfg = FeaturesConfig(ic_horizons={1: "fwd_1"}, target_horizon=1)
+    assert cfg.min_features == 20
+    assert cfg.max_features_ratio == pytest.approx(0.15)
+    assert cfg.regime_max_ratio == pytest.approx(0.05)
+    assert cfg.regime_f3_max_ratio == pytest.approx(0.25)
+    assert cfg.synergy_top_ratio == pytest.approx(0.15)
+    assert cfg.gbdt_mix_models == ["xgboost", "catboost", "lightgbm"]
+    assert cfg.gbdt_mix_strategy == "union"
+    assert cfg.gbdt_mix_top_ratio_per_model == pytest.approx(0.40)
+    assert cfg.gbdt_mix_max_ratio is None
 
 
 def test_features_config_validation_errors() -> None:
     with pytest.raises(ValidationError):
-        FeaturesConfig(mode="funnel_stat")  # missing ic_horizons & target_horizon
+        FeaturesConfig()  # missing ic_horizons & target_horizon
 
     with pytest.raises(ValidationError):
-        FeaturesConfig(mode="funnel_8", ic_horizons={1: "fwd_1"}, target_horizon=1)  # type: ignore[arg-type]
+        FeaturesConfig(mode="dual_gbdt", ic_horizons={1: "fwd_1"}, target_horizon=1)  # type: ignore[call-arg]
 
     with pytest.raises(ValidationError):
-        FeaturesConfig(mode="gbdt_mix", ic_horizons={1: "fwd_1"}, target_horizon=1)  # type: ignore[arg-type]
+        FeaturesConfig(ic_horizons={1: "fwd_1"}, target_horizon=1, max_features=30)  # type: ignore[call-arg]
 
     with pytest.raises(ValidationError):
         FeaturesConfig(ic_horizons={1: "fwd_1"}, target_horizon=1, gbdt_mix_keep_f2=True)  # type: ignore[call-arg]
@@ -157,6 +159,12 @@ def test_features_config_validation_errors() -> None:
     with pytest.raises(ValidationError):
         _base_cfg(gbdt_mix_strategy="invalid")
 
+    with pytest.raises(ValidationError):
+        _base_cfg(min_features=0)
+
+    with pytest.raises(ValidationError):
+        _base_cfg(max_features_ratio=0.10, regime_max_ratio=0.10)
+
 
 # --- GBDTImportanceMixFilter tests ---
 
@@ -165,7 +173,7 @@ def test_features_config_validation_errors() -> None:
 def test_gbdt_mix_recovers_signal_features_union(multiclass: bool) -> None:
     X, y, names = _synthetic_data(n=350, p=15, multiclass=multiclass, seed=1)
     cfg = _base_cfg(
-        gbdt_mix_top_k_per_model=5,
+        gbdt_mix_top_ratio_per_model=5 / 15,
         gbdt_mix_strategy="union",
         gbdt_mix_n_estimators=40,
     )
@@ -193,31 +201,31 @@ def test_gbdt_mix_strategies_rrf_vote_and_max_features_cap() -> None:
     X, y, names = _synthetic_data(n=350, p=18, multiclass=False, seed=2)
     ctx = FitContext(feature_names=names, labels_aux={}, task_type=TaskType.BINARY_CLASSIFICATION)
 
-    # union with max_features cap
+    # union with max_ratio cap (6/18 = 1/3)
     cfg_cap = _base_cfg(
-        gbdt_mix_top_k_per_model=8,
+        gbdt_mix_top_ratio_per_model=8 / 18,
         gbdt_mix_strategy="union",
-        gbdt_mix_max_features=6,
+        gbdt_mix_max_ratio=6 / 18,
         gbdt_mix_n_estimators=40,
     )
     f_cap = GBDTImportanceMixFilter(cfg_cap).fit(X, y, ctx)
     assert len(f_cap.output_names_) == 6
     assert {"f0", "f1", "f2"}.issubset(set(f_cap.output_names_))
 
-    # rrf
+    # rrf (5/18)
     cfg_rrf = _base_cfg(
-        gbdt_mix_top_k_per_model=8,
+        gbdt_mix_top_ratio_per_model=8 / 18,
         gbdt_mix_strategy="rrf",
-        gbdt_mix_max_features=5,
+        gbdt_mix_max_ratio=5 / 18,
         gbdt_mix_n_estimators=40,
     )
     f_rrf = GBDTImportanceMixFilter(cfg_rrf).fit(X, y, ctx)
     assert len(f_rrf.output_names_) == 5
     assert {"f0", "f1", "f2"}.issubset(set(f_rrf.output_names_))
 
-    # vote (min_votes=2)
+    # vote (min_votes=2, 6/18)
     cfg_vote = _base_cfg(
-        gbdt_mix_top_k_per_model=6,
+        gbdt_mix_top_ratio_per_model=6 / 18,
         gbdt_mix_strategy="vote",
         gbdt_mix_min_votes=2,
         gbdt_mix_n_estimators=40,
@@ -232,7 +240,7 @@ def test_gbdt_mix_temporal_folds_and_determinism() -> None:
     X, y, names = _synthetic_data(n=360, p=12, multiclass=False, seed=3)
     ctx = FitContext(feature_names=names, labels_aux={}, task_type=TaskType.BINARY_CLASSIFICATION)
     cfg = _base_cfg(
-        gbdt_mix_top_k_per_model=5,
+        gbdt_mix_top_ratio_per_model=5 / 12,
         gbdt_mix_n_folds=3,
         gbdt_mix_n_estimators=30,
         gbdt_mix_random_state=42,
@@ -331,17 +339,18 @@ def _make_funnel_split_and_dataset(
 def test_feature_funnel_f8_gbdt_mix_and_preprocessor_spec(tmp_path: Path) -> None:
     split, dataset = _make_funnel_split_and_dataset(n_train=400, n_val=60, p=12)
     cfg = _base_cfg(
-        mode="funnel_gbdt",
         rolling_window=40,
         icir_min=0.2,
-        max_features=8,
-        gbdt_mix_top_k_per_model=3,
+        min_features=1,
+        max_features_ratio=8 / 12,
+        gbdt_mix_top_ratio_per_model=3 / 12,
         gbdt_mix_n_estimators=25,
     )
     funnel = FeatureFunnel(cfg).fit(split, dataset)
     stage_names = [r.stage for r in funnel.reports_]
     assert stage_names == [
         "f1_triage",
+        "f2a_variance",
         "f2_stationarity",
         "f3_ic_stability",
         "f4_gbdt_mix",
@@ -373,8 +382,9 @@ def test_feature_funnel_f8_gbdt_mix_zero_leakage() -> None:
     cfg = _base_cfg(
         rolling_window=40,
         icir_min=0.2,
-        max_features=8,
-        gbdt_mix_top_k_per_model=3,
+        min_features=1,
+        max_features_ratio=8 / 12,
+        gbdt_mix_top_ratio_per_model=3 / 12,
         gbdt_mix_n_estimators=25,
     )
     f1 = FeatureFunnel(cfg).fit(split, dataset)

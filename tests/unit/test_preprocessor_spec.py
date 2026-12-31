@@ -66,6 +66,6 @@ def test_spec_before_fit_raises() -> None:
 
 def test_empty_selection_spec_has_no_output() -> None:
     ds = _dataset(constant=True)
-    funnel = FeatureFunnel(_cfg()).fit(_split(ds), ds)
+    funnel = FeatureFunnel(_cfg()).fit(_split(ds), ds, enforce_min_features=False)
     spec = funnel.preprocessor_spec()
     assert spec.final_idx == () and spec.output_names == ()

@@ -1,4 +1,4 @@
-"""Fast schema and interface contract tests for dual_gbdt + dual-head Optuna architecture."""
+"""Fast schema and interface contract tests for dual-head Optuna & factorized ONNX contracts."""
 
 from __future__ import annotations
 
@@ -31,40 +31,25 @@ from quantautoml.common.types import (
     TaskType,
 )
 from quantautoml.ensemble import CalibrationResult, EnsembleWeightsResult
-from quantautoml.features.base import FitContext
-from quantautoml.features.funnel import FeatureFunnel
-from quantautoml.features.funnel_8.dual_gbdt import DualHeadGBDTFilter
 from quantautoml.models.candidates import create_candidate
 from quantautoml.models.tournament import ModelTournament
 from quantautoml.models.tuner import DeepOptunaTuner, TunedCandidate
 from quantautoml.packaging.bundle import ONNXBundleExporter
 from quantautoml.packaging.predictor_loader import load_predictor
 from quantautoml.stages.candidates import fit_oof_candidates, unpack_head_params
-from quantautoml.stages.context import RunContext
-from quantautoml.stages.features import run_features_stage
 
 
-def test_dual_gbdt_features_config_defaults_and_validation() -> None:
-    cfg = FeaturesConfig(
-        mode="dual_gbdt",
-        dual_regime_max_features=20,
-        dual_direction_max_features=18,
-        dual_direction_use_f3=False,
-        dual_regime_balance_power=0.5,
-        dual_direction_tier_power=1.0,
-    )
-    assert cfg.mode == "dual_gbdt"
-    assert cfg.dual_regime_max_features == 20
-    assert cfg.dual_direction_max_features == 18
-    assert cfg.dual_direction_use_f3 is False
+def test_unified_features_config_rejects_removed_dual_gbdt_fields() -> None:
+    cfg = FeaturesConfig(ic_horizons={5: "fwd_ret_5"}, target_horizon=5)
+    assert cfg.min_features == 20
+    assert cfg.max_features_ratio == pytest.approx(0.15)
+    assert cfg.regime_max_ratio == pytest.approx(0.05)
 
-    # When dual_direction_use_f3=True, ic_horizons + target_horizon are required
     with pytest.raises(ValidationError):
-        FeaturesConfig(mode="dual_gbdt", dual_direction_use_f3=True)
+        FeaturesConfig(mode="dual_gbdt", ic_horizons={5: "fwd_ret_5"}, target_horizon=5)  # type: ignore[call-arg]
 
-    # Invalid bounds rejected
     with pytest.raises(ValidationError):
-        FeaturesConfig(mode="dual_gbdt", dual_regime_max_features=0)
+        FeaturesConfig(ic_horizons={5: "fwd_ret_5"}, target_horizon=5, dual_regime_max_features=20)  # type: ignore[call-arg]
 
 
 def test_dual_head_models_config_defaults_and_validation() -> None:
@@ -158,168 +143,6 @@ def _tiny_split(
 
 def _tiny_multiclass_split(n: int = 80, p: int = 6) -> tuple[SplitResult, Dataset]:
     return _tiny_split(n=n, p=p, multiclass=True)
-
-
-def test_feature_funnel_dual_gbdt_contract() -> None:
-    split, ds = _tiny_multiclass_split()
-    cfg = FeaturesConfig(
-        mode="dual_gbdt",
-        winsorize_quantiles=(0.01, 0.99),
-        max_block_std_ratio=10.0,
-        max_temporal_drift=5.0,
-        dcor_threshold=0.95,
-        dual_regime_max_features=3,
-        dual_direction_max_features=3,
-        gbdt_mix_models=["lightgbm"],
-        gbdt_mix_n_estimators=10,
-        gbdt_mix_max_depth=3,
-        gbdt_mix_top_k_per_model=4,
-    )
-    funnel = FeatureFunnel(cfg).fit(split, ds)
-    assert funnel.is_fitted_
-    assert len(funnel.selected_features_) >= 1
-    assert funnel.regime_feature_indices_ is not None
-    assert funnel.direction_feature_indices_ is not None
-    assert 1 <= len(funnel.regime_feature_indices_) <= 3
-    assert 1 <= len(funnel.direction_feature_indices_) <= 3
-    n_union = len(funnel.selected_features_)
-    assert all(0 <= i < n_union for i in funnel.regime_feature_indices_)
-    assert all(0 <= i < n_union for i in funnel.direction_feature_indices_)
-    spec = funnel.preprocessor_spec()
-    assert spec.output_names == funnel.selected_features_
-    assert len(spec.clip_bounds) > 0
-    val_out = funnel.transform(split.val)
-    assert val_out.X.shape == (len(split.val.X), n_union)
-    assert val_out.X.dtype == np.float32
-
-
-def test_feature_funnel_dual_gbdt_masks_unlabeled_rows() -> None:
-    split, ds = _tiny_multiclass_split()
-    assert split.train.y is not None
-    y_train_masked = split.train.y.copy()
-    y_train_masked[[0, 5, 10, 15, 20]] = -1
-    y_all_masked = ds.y.copy() if ds.y is not None else None
-    if y_all_masked is not None:
-        y_all_masked[[0, 5, 10, 15, 20]] = -1
-
-    masked_split = SplitResult(
-        mode=split.mode,
-        train=Segment(
-            X=split.train.X,
-            y=y_train_masked,
-            labels_aux=split.train.labels_aux,
-            timestamps=split.train.timestamps,
-            index=split.train.index,
-        ),
-        val=split.val,
-        oos=split.oos,
-        cal_a=split.cal_a,
-        cal_b=split.cal_b,
-        oof_folds=split.oof_folds,
-        report=split.report,
-    )
-    masked_ds = Dataset(
-        X=ds.X,
-        y=y_all_masked,
-        labels_aux=ds.labels_aux,
-        timestamps=ds.timestamps,
-        feature_names=ds.feature_names,
-        selected_label=ds.selected_label,
-        task_type=ds.task_type,
-        classes_=ds.classes_,
-        report=ds.report,
-    )
-    cfg = FeaturesConfig(
-        mode="dual_gbdt",
-        max_temporal_drift=5.0,
-        dcor_threshold=0.95,
-        dual_regime_max_features=3,
-        dual_direction_max_features=3,
-        gbdt_mix_models=["lightgbm"],
-        gbdt_mix_n_estimators=10,
-        gbdt_mix_max_depth=3,
-        gbdt_mix_top_k_per_model=4,
-    )
-    funnel = FeatureFunnel(cfg).fit(masked_split, masked_ds)
-    assert funnel.is_fitted_
-    assert funnel.regime_feature_indices_ is not None
-    assert funnel.direction_feature_indices_ is not None
-    n_union = len(funnel.selected_features_)
-    assert 1 <= len(funnel.regime_feature_indices_) <= 3
-    assert 1 <= len(funnel.direction_feature_indices_) <= 3
-    assert all(0 <= i < n_union for i in funnel.regime_feature_indices_)
-    assert all(0 <= i < n_union for i in funnel.direction_feature_indices_)
-    val_out = funnel.transform(masked_split.val)
-    assert val_out.X.shape == (len(masked_split.val.X), n_union)
-    assert val_out.X.dtype == np.float32
-
-    # All-unlabeled rows must raise InvalidDataError
-    ctx = FitContext(
-        feature_names=ds.feature_names,
-        labels_aux={},
-        task_type=TaskType.MULTICLASS_CLASSIFICATION,
-    )
-    with pytest.raises(InvalidDataError):
-        DualHeadGBDTFilter(cfg).fit(
-            split.train.X[:10], np.full(10, -1, dtype=np.int32), ctx
-        )
-
-
-def test_feature_funnel_dual_gbdt_binary_fallback_contract() -> None:
-    split, ds = _tiny_split(n=80, p=6, multiclass=False)
-    cfg = FeaturesConfig(
-        mode="dual_gbdt",
-        max_features=4,
-        max_temporal_drift=5.0,
-        dcor_threshold=0.95,
-        gbdt_mix_models=["lightgbm"],
-        gbdt_mix_n_estimators=10,
-        gbdt_mix_max_depth=3,
-        gbdt_mix_top_k_per_model=4,
-    )
-    funnel = FeatureFunnel(cfg).fit(split, ds)
-    assert funnel.is_fitted_
-    assert 1 <= len(funnel.selected_features_) <= 4
-    assert funnel.regime_feature_indices_ is None
-    assert funnel.direction_feature_indices_ is None
-    val_out = funnel.transform(split.val)
-    assert val_out.X.shape == (len(split.val.X), len(funnel.selected_features_))
-    assert val_out.X.dtype == np.float32
-
-
-def test_features_stage_writes_dual_head_selected_features(tmp_path: Path) -> None:
-    split, ds = _tiny_multiclass_split()
-    feat_cfg = FeaturesConfig(
-        mode="dual_gbdt",
-        max_temporal_drift=5.0,
-        dcor_threshold=0.95,
-        dual_regime_max_features=3,
-        dual_direction_max_features=3,
-        gbdt_mix_models=["lightgbm"],
-        gbdt_mix_n_estimators=10,
-        gbdt_mix_max_depth=3,
-        gbdt_mix_top_k_per_model=4,
-    )
-    pipe_cfg = PipelineConfig(
-        data=DataConfig(features_path=tmp_path / "dummy.parquet"),
-        split=SplitConfig(horizon_h=1),
-        features=feat_cfg,
-    )
-    outcome = run_features_stage(RunContext(cfg=pipe_cfg, out=tmp_path), ds, split)
-    assert outcome.funnel is not None
-    payload = json.loads((tmp_path / "02_features" / "02_selected_features.json").read_text())
-    assert payload["selected_features"] == list(outcome.funnel.selected_features_)
-    assert payload["regime_feature_indices"] == list(outcome.funnel.regime_feature_indices_ or ())
-    assert payload["direction_feature_indices"] == list(
-        outcome.funnel.direction_feature_indices_ or ()
-    )
-    assert payload["regime_features"] == [
-        outcome.funnel.selected_features_[i] for i in (outcome.funnel.regime_feature_indices_ or ())
-    ]
-    assert payload["direction_features"] == [
-        outcome.funnel.selected_features_[i]
-        for i in (outcome.funnel.direction_feature_indices_ or ())
-    ]
 
 
 def test_factorized_candidate_decoupled_heads_and_bounds() -> None:
@@ -642,141 +465,3 @@ def test_onnx_bundle_dual_head_feature_routing_precision_and_rule2(tmp_path: Pat
     legacy_pred = load_predictor(legacy_dir / "predictor.py").Predictor(legacy_dir)
     legacy_probs = legacy_pred.predict_proba(split.val.X)
     assert float(np.max(np.abs(legacy_probs - legacy_model.predict_proba(split.val.X)))) < 1e-4
-
-
-def test_ensemble_and_packaging_stages_forward_dual_head_indices(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from quantautoml.common.config import EnsembleConfig
-    from quantautoml.models.tuner import TuningResult
-    from quantautoml.stages import ensemble as ens_stage
-    from quantautoml.stages import packaging as pkg_stage
-
-    split, ds = _tiny_multiclass_split(n=80, p=6)
-    cal_a = Segment(
-        X=split.train.X[:10],
-        y=split.train.y[:10] if split.train.y is not None else None,
-        labels_aux={},
-        timestamps=split.train.timestamps[:10],
-        index=split.train.index[:10],
-    )
-    cal_b = Segment(
-        X=split.train.X[10:20],
-        y=split.train.y[10:20] if split.train.y is not None else None,
-        labels_aux={},
-        timestamps=split.train.timestamps[10:20],
-        index=split.train.index[10:20],
-    )
-    split_5way = SplitResult(
-        mode=SplitMode.STATIC_5WAY,
-        train=split.train,
-        val=split.val,
-        oos=split.oos,
-        cal_a=cal_a,
-        cal_b=cal_b,
-        oof_folds=None,
-        report=split.report,
-    )
-    split_oof = SplitResult(
-        mode=SplitMode.OOF_ASSISTED,
-        train=split.train,
-        val=split.val,
-        oos=split.oos,
-        cal_a=None,
-        cal_b=None,
-        oof_folds=(
-            (np.arange(0, 30, dtype=np.int64), np.arange(30, 45, dtype=np.int64)),
-            (np.arange(0, 45, dtype=np.int64), np.arange(45, 60, dtype=np.int64)),
-        ),
-        report=split.report,
-    )
-
-    class _StubFunnel:
-        regime_feature_indices_ = (0, 1, 2)
-        direction_feature_indices_ = (2, 3, 4, 5)
-
-        def transform(self, seg: Segment) -> Segment:
-            return seg
-
-        def preprocessor_spec(self) -> PreprocessorSpec:
-            return PreprocessorSpec(
-                n_in=6,
-                bool_fill=(),
-                indicator_idx=(),
-                keep_idx=(0, 1, 2, 3, 4, 5),
-                final_idx=(0, 1, 2, 3, 4, 5),
-                output_names=ds.feature_names,
-            )
-
-    stub_model = create_candidate(
-        "lightgbm",
-        TaskType.MULTICLASS_CLASSIFICATION,
-        multiclass_mode="factorized",
-    )
-    stub_model.classes_ = np.array([0, 1, 2, 3, 4], dtype=np.int32)
-
-    stub_cand = TunedCandidate(
-        model_name="lightgbm",
-        best_params={"regime": {"n_estimators": 4}, "direction": {"n_estimators": 4}},
-        best_score=0.5,
-        best_ic_sharpe=0.5,
-        complexity_score=0.1,
-        fitted_model=stub_model,
-    )
-    tuning_res = TuningResult(tuned_candidates=[stub_cand], study_summaries={})
-    pipe_cfg = PipelineConfig(
-        data=DataConfig(features_path=tmp_path / "dummy.parquet"),
-        split=SplitConfig(horizon_h=1),
-        models=ModelsConfig(multiclass_mode="factorized", refit_on_train_cal=True),
-        ensemble=EnsembleConfig(),
-        packaging=PackagingConfig(),
-    )
-    ctx = RunContext(cfg=pipe_cfg, out=tmp_path)
-    funnel_stub = _StubFunnel()
-
-    calls: list[tuple[str, object, object]] = []
-
-    def _spy_fit_oof(source: str):
-        def _inner(*args: object, **kwargs: object) -> list[TunedCandidate]:
-            calls.append((source, kwargs.get("regime_feature_idx"), kwargs.get("direction_feature_idx")))
-            return [stub_cand]
-
-        return _inner
-
-    monkeypatch.setattr(ens_stage, "fit_oof_candidates", _spy_fit_oof("ensemble"))
-    ens_stage.prepare_calibration_inputs(ctx, ds, split_5way, funnel_stub, tuning_res)  # type: ignore[arg-type]
-    ens_stage.prepare_calibration_inputs(ctx, ds, split_oof, funnel_stub, tuning_res)  # type: ignore[arg-type]
-
-    monkeypatch.setattr(pkg_stage, "fit_oof_candidates", _spy_fit_oof("packaging"))
-    monkeypatch.setattr(
-        pkg_stage.ONNXBundleExporter,
-        "export",
-        lambda self, **kw: None,  # type: ignore[return-value]
-    )
-    ens_res = EnsembleWeightsResult(
-        weights=[1.0],
-        raw_weights=[1.0],
-        shrunk_weights=[1.0],
-        bootstrap_std=[0.0],
-        is_ensemble_accepted=True,
-        ensemble_ic_sharpe=0.5,
-        best_single_ic_sharpe=0.5,
-        equal_weights_ic_sharpe=0.5,
-        hurdle_ratio_achieved=0.0,
-    )
-    cal_res = CalibrationResult(
-        temperature=1.0,
-        uncalibrated_ece=0.02,
-        calibrated_ece=0.02,
-        rank_ic_preserved=True,
-    )
-    pkg_stage.run_packaging_stage(
-        ctx, ds, split_5way, funnel_stub, tuning_res, ens_res, cal_res  # type: ignore[arg-type]
-    )
-
-    assert calls == [
-        ("ensemble", (0, 1, 2), (2, 3, 4, 5)),
-        ("ensemble", (0, 1, 2), (2, 3, 4, 5)),
-        ("ensemble", (0, 1, 2), (2, 3, 4, 5)),
-        ("packaging", (0, 1, 2), (2, 3, 4, 5)),
-    ]

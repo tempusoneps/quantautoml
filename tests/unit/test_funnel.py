@@ -14,13 +14,14 @@ from quantautoml.common.types import Dataset, IngestionReport, SplitResult, Task
 from quantautoml.data.splitter import AdaptiveTimeSeriesSplitter
 from quantautoml.features import FeatureFunnel
 from quantautoml.features.base import BaseFeatureFilter, FitContext
-from quantautoml.features.funnel import FUNNEL_STAGE_FACTORIES
+from quantautoml.features.funnel import STAGE_FACTORIES
 
 STAGES = (
     "f1_triage",
     "f2a_variance",
     "f2_stationarity",
     "f3_ic_stability",
+    "f4_gbdt_mix",
     "f5_collinearity",
     "f6_clustering",
     "f7_regime_synergy",
@@ -29,12 +30,18 @@ STAGES = (
 H = 21
 
 
-def _cfg() -> FeaturesConfig:
-    return FeaturesConfig(
+def _cfg(**overrides: object) -> FeaturesConfig:
+    params: dict[str, object] = dict(
         ic_horizons={1: "fwd_ret_1", 5: "fwd_ret_5", 21: "fwd_ret_21"},
         target_horizon=1,
+        min_features=1,
+        max_features_ratio=1.0,
+        gbdt_mix_models=["lightgbm"],
+        gbdt_mix_top_ratio_per_model=1.0,
         gbdt_mix_n_estimators=20,
     )
+    params.update(overrides)
+    return FeaturesConfig(**params)  # type: ignore[arg-type]
 
 
 def _report(
@@ -107,11 +114,10 @@ def test_reports_cover_seven_stages_in_order(fitted) -> None:
     assert funnel.reports_[0].n_in == len(ds.feature_names)
 
 
-def test_funnel_stage_factories_expose_stat_and_gbdt_modes() -> None:
-    assert set(FUNNEL_STAGE_FACTORIES) == {"funnel_stat", "funnel_gbdt", "dual_gbdt"}
-    assert len(FUNNEL_STAGE_FACTORIES["funnel_stat"]) == 8
-    assert len(FUNNEL_STAGE_FACTORIES["funnel_gbdt"]) == 8
-    assert len(FUNNEL_STAGE_FACTORIES["dual_gbdt"]) == 3
+def test_funnel_stage_factories_expose_unified_nine_stages() -> None:
+    assert len(STAGE_FACTORIES) == 9
+    names = tuple(factory(_cfg()).name for factory in STAGE_FACTORIES)
+    assert names == STAGES
 
 
 def test_report_counts_chain_including_f1_indicators(fitted) -> None:
@@ -188,16 +194,71 @@ def test_context_labels_sliced_to_train_and_discrete_propagated(monkeypatch) -> 
 def test_empty_stage_passes_through_remaining_stages() -> None:
     ds = _dataset(constant=True)
     split = _split(ds)
-    funnel = FeatureFunnel(_cfg()).fit(split, ds)
+    # With enforce_min_features=False, inspects full 9-stage pass-through report
+    funnel = FeatureFunnel(_cfg()).fit(split, ds, enforce_min_features=False)
     assert funnel.selected_features_ == ()
-    assert len(funnel.reports_) == 8
-    assert funnel.reports_[2].n_out == 0  # F3 drops every constant column
-    for r in funnel.reports_[3:]:
+    assert len(funnel.reports_) == 9
+    assert funnel.reports_[1].n_out == 0  # F2a drops every constant column
+    for r in funnel.reports_[2:]:
         assert (r.n_in, r.n_out) == (0, 0)
         assert r.notes == ("skipped: no features left",)
     out = funnel.transform(split.val)
     assert out.X.shape == (len(split.val.X), 0)
     assert out.X.dtype == np.float32
+    # Default enforce_min_features=True stops pipeline with FeatureSelectionError
+    with pytest.raises(FeatureSelectionError, match="min_features"):
+        FeatureFunnel(_cfg()).fit(split, ds)
+
+
+def test_min_features_validation_checkpoints(tmp_path) -> None:
+    from quantautoml.common.config import DataConfig, LabelsConfig, PipelineConfig, SplitConfig
+    from quantautoml.stages.context import RunContext
+    from quantautoml.stages.features import run_features_stage
+
+    ds = _dataset()
+    split = _split(ds)
+    # Checkpoint 1: initial dataset has 7 features < min_features=20 -> fails immediately
+    with pytest.raises(FeatureSelectionError, match="initial dataset has 7 features"):
+        FeatureFunnel(_cfg(min_features=20)).fit(split, ds)
+
+    # Checkpoint 1 (data stage): initial dataset has fewer features than min_features -> stops in 01_data
+    import polars as pl
+    from quantautoml.stages.data import run_data_stage
+
+    tiny_p = tmp_path / "tiny_feat.parquet"
+    tiny_l = tmp_path / "tiny_lab.parquet"
+    pl.DataFrame(
+        {
+            "timestamp": [f"2024-01-01T00:{i:02d}:00" for i in range(60)],
+            "Close": [100.0 + 0.1 * i for i in range(60)],
+            "f0": [float(i) for i in range(60)],
+        }
+    ).with_columns(pl.col("timestamp").str.to_datetime()).write_parquet(tiny_p)
+    pl.DataFrame(
+        {
+            "timestamp": [f"2024-01-01T00:{i:02d}:00" for i in range(60)],
+            "target": [i % 2 for i in range(60)],
+        }
+    ).with_columns(pl.col("timestamp").str.to_datetime()).write_parquet(tiny_l)
+    data_cfg = PipelineConfig(
+        data=DataConfig(features_path=tiny_p, labels_path=tiny_l),
+        labels=LabelsConfig(selected="target"),
+        split=SplitConfig(horizon_h=H),
+        features=_cfg(min_features=20),
+    )
+    with pytest.raises(FeatureSelectionError, match="01_data: dataset has 2 features < features.min_features=20"):
+        run_data_stage(RunContext(cfg=data_cfg, out=tmp_path / "data_fail"))
+
+    # Checkpoint 2: dataset passes initial check (7 >= 5), but funnel drops below 5 -> writes report then stops
+    cfg = _cfg(min_features=5)
+    pipe_cfg = PipelineConfig(
+        data=DataConfig(features_path=tmp_path / "dummy.parquet"),
+        split=SplitConfig(horizon_h=H),
+        features=cfg,
+    )
+    with pytest.raises(FeatureSelectionError, match="selected .* < min_features=5"):
+        run_features_stage(RunContext(cfg=pipe_cfg, out=tmp_path), ds, split)
+    assert (tmp_path / "02_features" / "01_funnel_report.json").is_file()
 
 
 def test_refit_rebuilds_state(fitted) -> None:
@@ -206,9 +267,9 @@ def test_refit_rebuilds_state(fitted) -> None:
     first = funnel.selected_features_
     assert first
     const = _dataset(constant=True)
-    funnel.fit(_split(const), const)
+    funnel.fit(_split(const), const, enforce_min_features=False)
     assert funnel.selected_features_ == ()
-    assert len(funnel.reports_) == 8
+    assert len(funnel.reports_) == 9
 
 
 def test_unsupervised_raises() -> None:
@@ -258,13 +319,11 @@ def test_transform_wrong_width_raises(fitted) -> None:
 
 def test_f6_thresholds_passed_from_cfg(fitted) -> None:
     _, split, ds = fitted
-    cfg = FeaturesConfig(
-        ic_horizons=_cfg().ic_horizons, target_horizon=1, mi_floor=10.0, synergy_delta=10.0
-    )
-    funnel = FeatureFunnel(cfg).fit(split, ds)
-    f6, f8 = funnel.reports_[6], funnel.reports_[7]
-    assert f6.n_in >= 1 and f6.n_out == 0
-    assert all("mi_floor 10" in why for why in f6.dropped.values())
+    cfg = _cfg(mi_floor=10.0, synergy_delta=10.0)
+    funnel = FeatureFunnel(cfg).fit(split, ds, enforce_min_features=False)
+    f7, f8 = funnel.reports_[7], funnel.reports_[8]
+    assert f7.n_in >= 1 and f7.n_out == 0
+    assert all("mi_floor 10" in why for why in f7.dropped.values())
     assert (f8.n_in, f8.n_out) == (0, 0) and f8.notes == ("skipped: no features left",)
     assert funnel.selected_features_ == ()
 

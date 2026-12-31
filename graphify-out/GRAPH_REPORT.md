@@ -1,16 +1,16 @@
-# Graph Report - quantautoml  (2026-12-26)
+# Graph Report - quantautoml  (2026-12-31)
 
 ## Corpus Check
-- 353 files · ~1,065,458 words
+- 352 files · ~1,066,090 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 5487 nodes · 15164 edges · 339 communities (242 shown, 97 thin omitted)
-- Extraction: 64% EXTRACTED · 36% INFERRED · 0% AMBIGUOUS · INFERRED: 5385 edges (avg confidence: 0.62)
+- 5454 nodes · 14919 edges · 330 communities (256 shown, 74 thin omitted)
+- Extraction: 66% EXTRACTED · 34% INFERRED · 0% AMBIGUOUS · INFERRED: 5076 edges (avg confidence: 0.62)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `9a15e20d`
+- Built from commit: `73c15b03`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -225,10 +225,37 @@
 - Requirement traceability
 - Project / Feature Scope — `v1.1-fix1` (Quant Audit Remediation)
 - PipelineConfig
+- make_bundle
+- WalkForwardOOSReport
+- ModelDecisionEngine
+- PrecisionValidationError
+- FitContext
 - fast-syntax-tests-only.md
 - Mở rộng pipeline (v1.2)
+- DeepOptunaTuner
+- Kanban Board
+- Báo Cáo Phân Tích Lần Chạy: `dec26_01` (`desc26_v1`)
+- ModelsConfig
+- ._tune_dual_head_model
+- test_packaging_bundle.py
+- .fit
+- .fit
+- fold_subwindow_ics
+- test_pipeline_packaging.py
+- test_zero_leakage_packaging.py
+- Terminal Window (CLI-chrome variant)
 - Kanban Board
 - 2. Thứ tự `Cal-A` và `Cal-B` (Audit #2)
+- test_zero_leakage_ensemble.py
+- Deployment
+- .params_dict
+- .reset
+- .step
+- .reset
+- .step
+- .last_ann_vol
+- .last_past_ret_z
+- .reset_position_state
 - examples/README.md
 - backtest/__init__.py
 - .load
@@ -241,7 +268,6 @@
 - .load
 - DataLeakageError
 - FeatureSelectionError
-- test_models_config.py
 - test_ensemble_config.py
 - SmoothSLSQPOptimizer
 - TunedCandidate
@@ -254,13 +280,10 @@
 - FitContext
 - _session
 - NaNInfTriage
-- ._fit
 - test_collinearity.py
 - ._fit
-- calc_icir
 - calc_classification_metrics
 - calc_ece
-- apply_fdr_correction
 - calc_rank_ic
 - calc_ic_sharpe
 - ModelsConfig
@@ -268,25 +291,15 @@
 - test_pipeline_packaging.py
 - Config: horizon_h Purge/Embargo
 - ExecutionConfig
-- test_zero_leakage_models.py
 - ExecutionPipeline
 - test_runner.py
 - test_runner_tier2_integration.py
-- Advance one bar starting at ``start_index`` with optional precomputed signals.
 - Return True only if a candidate satisfies Val trade-count and side-balance floor
-- Stability-aware selection score across Cal segments and Val.      Combines Val s
 - Return ``(annualized_sharpe, sharpe_lcb, dsr)`` adjusted for skew, kurtosis, and
-- Pure-numpy friction-aware summary aligned with one-way FrictionCostModel & Tier
-- Fits EdgeEstimator on Train/Cal, searches candidate policies on Cal, selects on
-- Collect causal upstream signals per Cal segment (strictly no cross-embargo mixin
-- Return ``(annualized_sharpe, sharpe_lcb, dsr)`` adjusted for skew, kurtosis, and
-- Gross-minus-net Sharpe drag on the same frequency as ``selection_metric``.
 - Stability-aware selection score across Cal segments and Val.      Combines Val s
 - Pure-numpy friction-aware summary aligned with one-way FrictionCostModel & Tier
 - Fits EdgeEstimator on Train/Cal, searches candidate policies on Cal, selects on
 - Collect causal upstream signals per Cal segment (strictly no cross-embargo mixin
-- Compound bar returns within each UTC calendar day.
-- Return the active selection Sharpe metric configured in ``ExecutionConfig``.
 - Gross-minus-net Sharpe drag on the same frequency as ``selection_metric``.
 - Pure-numpy friction-aware summary matching FrictionCostModel.
 - Pure-numpy friction-aware summary aligned with one-way FrictionCostModel & Tier
@@ -303,77 +316,55 @@
 - Fits EdgeEstimator on Train/Cal, searches candidate policies on Cal, selects on
 - Compound bar returns within each UTC calendar day.
 - Return ``(annualized_sharpe, sharpe_lcb, dsr)`` adjusted for skew, kurtosis, and
-- Supervised L2-Logistic Meta-Labeling gate/sizer predicting P(net profit > 0 | x_
 - Return a copy sharing fitted weights with a different gating threshold/mode.
 - Fit L2-Logistic weights strictly within each calibration segment (no cross-embar
-- Deep Bayesian hyperparameter tuner using Multivariate TPE and HyperbandPruner.
 - Keep up to ``per_policy`` Cal-ranked candidates per policy family (and meta-gate
-- Return True only if a candidate satisfies Val trade-count and side-balance floor
 - Fits EdgeEstimator on Train/Cal, searches candidate policies on Cal, selects on
 - Fit MetaLabelGateStage once strictly on Cal segments (no cross-embargo mixing).
-- Serializable, frozen policy contract exported to 06_execution/02_policy_artifact
 - Fit L2-regularized binary logistic regression via damped Newton-Raphson IRLS.
-- Return a copy sharing fitted weights with a different gating threshold/mode.
-- Fit L2-Logistic weights strictly within each calibration segment (no cross-embar
 - Advance one bar starting at ``start_index`` with optional precomputed signals.
-- Advance one bar through every stage causally.
-- Composable sequence of ``BaseExecutionStage`` components (Phase 06).
-- Fit stages sequentially strictly on calibration segments (RULE-1 enforced).
-- Create an isolated, reset streaming copy of this pipeline.
-- Run the pipeline over an ``ExecutionContext`` with exact streaming parity.
 - Build a standard or ``pure_proba`` execution pipeline from high-level components
-- Build a standard or ``pure_proba`` execution pipeline from high-level components
-- Stateful bar-by-bar execution engine (guaranteed identical to batch).
-- High-level 4-stage Predict-to-Order engine supporting batch & streaming executio
 - Keep up to ``per_policy`` Cal-ranked candidates per policy family so no single
 - Return True only if a candidate satisfies Val trade-count and side-balance floor
 - Fits EdgeEstimator on Train/Cal, searches candidate policies on Cal, selects on
-- Internal adapter wrapping arbitrary custom ``BaseRiskOverlay`` instances.
-- Stateful bar-by-bar execution pipeline (guaranteed identical to batch).
 - Advance one bar through every stage causally.
 - Composable sequence of ``BaseExecutionStage`` components (Phase 06).
 - Fit stages sequentially strictly on calibration segments (RULE-1 enforced).
 - Create an isolated, reset streaming copy of this pipeline.
 - Run the pipeline over an ``ExecutionContext`` with exact streaming parity.
-- Return ordered serialized specs for every stage in the pipeline.
 - Subtracts static Cal-prior ``edge_bias_bps`` and/or causal rolling mean over ``w
-- Wraps ``EntropyGateOverlay``.
-- Forces flat weight (``0.0``) and marks ``signals['forced_flat'] = 1.0`` at/after
-- Wraps ``NoTradeBandController``, honoring ``signals['forced_flat']``.
 - Stateful bar-by-bar execution engine (guaranteed identical to batch).
 - High-level 4-stage Predict-to-Order engine supporting batch & streaming executio
-- Write ``02_policy_artifact.json`` and standalone ``order_engine.py``.
 - High-level 4-stage Predict-to-Order engine supporting batch & streaming executio
 - Write ``02_policy_artifact.json`` and standalone ``order_engine.py``.
-- Run deep tuning for each model in models_to_tune.          Evaluates on walk-for
 - Stability-aware selection score across Cal segments and Val.      Combines Val N
 - Fits EdgeEstimator on Train/Cal, searches candidate policies on Cal, selects on
 - Git Conventions & Branching
 - Config: horizon_h Purge/Embargo
 
 ## God Nodes (most connected - your core abstractions)
-1. `InvalidDataError` - 314 edges
-2. `TaskType` - 199 edges
-3. `FeaturesConfig` - 162 edges
+1. `InvalidDataError` - 296 edges
+2. `TaskType` - 181 edges
+3. `FeaturesConfig` - 135 edges
 4. `ExecutionContext` - 134 edges
-5. `Segment` - 129 edges
-6. `DataLeakageError` - 127 edges
-7. `ModelsConfig` - 112 edges
-8. `ExpectedReturnEdge` - 112 edges
-9. `Dataset` - 109 edges
-10. `Models package: GBDT Trio tournament, decision engine, and deep tuning.` - 104 edges
+5. `Segment` - 119 edges
+6. `DataLeakageError` - 118 edges
+7. `ExpectedReturnEdge` - 112 edges
+8. `ModelsConfig` - 111 edges
+9. `Models package: GBDT Trio tournament, decision engine, and deep tuning.` - 103 edges
+10. `Dataset` - 98 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `dict_to_toml()` --calls--> `test_dict_to_toml_roundtrips_through_tomllib()`  [INFERRED]
-  src/quantautoml/artifacts.py → tests/unit/test_artifacts.py
 - `HysteresisBuffer` --calls--> `test_invalid_params_rejected()`  [INFERRED]
   src/quantautoml/backtest/buffer.py → tests/unit/test_buffer.py
-- `FeaturesConfig` --calls--> `test_features_config_defaults_and_funnel_modes()`  [INFERRED]
-  src/quantautoml/common/config.py → tests/unit/test_gbdt_mix.py
-- `ModelsConfig` --calls--> `test_dual_head_models_config_defaults_and_validation()`  [INFERRED]
-  src/quantautoml/common/config.py → tests/unit/test_dual_head_contracts.py
 - `ModelsConfig` --calls--> `test_models_config_factorized_defaults_and_validation()`  [INFERRED]
   src/quantautoml/common/config.py → tests/unit/test_factorized_candidates.py
+- `ModelsConfig` --calls--> `test_invalid_diversity_threshold_rejected()`  [INFERRED]
+  src/quantautoml/common/config.py → tests/unit/test_models_config.py
+- `ModelsConfig` --calls--> `test_invalid_enabled_models_rejected()`  [INFERRED]
+  src/quantautoml/common/config.py → tests/unit/test_models_config.py
+- `ModelsConfig` --calls--> `test_invalid_trials_rejected()`  [INFERRED]
+  src/quantautoml/common/config.py → tests/unit/test_models_config.py
 
 ## Import Cycles
 - None detected.
@@ -381,71 +372,71 @@
 ## Hyperedges (group relationships)
 - **Leakage and rank-safety gates** — claude_rule01, claude_rule03, claude_rule04, claude_rule08 [INFERRED 0.75]
 
-## Communities (339 total, 97 thin omitted)
+## Communities (330 total, 74 thin omitted)
 
 ### Community 0 - "InvalidDataError"
-Cohesion: 0.07
-Nodes (63): BaseExecutionStage, MetaGateMode, OrderPlan, Target positions and diagnostics emitted by the execution engine., from_preset(), datetime64, Composable, leakage-safe ExecutionPipeline with guaranteed Batch == Streaming pa, Reset active position/turnover state after warm-up while keeping rolling buffers (+55 more)
+Cohesion: 0.05
+Nodes (58): MetaGateMode, ExecutionError, Predict-to-order execution policy fitting, selection, or generation failed., Maps ``predict_proba`` to expected forward return in bps: ``sum_c p_c * mu_c``., ContinuousConvictionPolicy, Maps expected edge linearly to continuous conviction weight ``clip(edge / scale,, Session-aware risk-adjusted expected-value hysteresis policy (diffusion scaling), RiskAdjustedEVPolicy (+50 more)
 
 ### Community 2 - "types.py"
-Cohesion: 0.09
-Nodes (51): _sharpe(), FrictionCostModel, float64, NDArray, Friction cost model: R_net = R_gross - 2 * Turnover * (fee + slippage) = R_gross, One-way (per-side) taker fee + slippage in basis points.      ``turnover(positio, _auto_block_size(), _batch_sharpe_mdd_ret() (+43 more)
+Cohesion: 0.13
+Nodes (33): _sharpe(), FrictionCostModel, float64, NDArray, Friction cost model: R_net = R_gross - 2 * Turnover * (fee + slippage) = R_gross, One-way (per-side) taker fee + slippage in basis points.      ``turnover(positio, _auto_block_size(), _batch_sharpe_mdd_ret() (+25 more)
 
 ### Community 3 - ".fit"
-Cohesion: 0.04
-Nodes (127): BaseGBDCandidate, InvalidDataError, ModelError, Base class for model training, tournament, and tuning failures., Input data or configuration violates a pipeline data contract., TaskType, Infer the learning task (binary / multiclass / unsupervised) from the label vect, Infer the task. Missing labels (NaN / None) are unlabeled rows: they are     ign (+119 more)
+Cohesion: 0.07
+Nodes (37): BaseGBDCandidate, _clip01(), _complexity(), create_candidate(), _cuda_available(), ABC, Any, _quantize_booster_to_float32() (+29 more)
 
 ### Community 4 - "Core Hard Gates RULE-01..10"
-Cohesion: 0.06
-Nodes (101): Enum, IndexArray, Artifact writers shared by pipeline stages (JSON, segments, config snapshot, man, Persist the run's config.toml inside ``out_dir`` for reproducibility and compari, _aggregate_report(), generate_walkforward_windows(), BaseModel, Path (+93 more)
+Cohesion: 0.13
+Nodes (53): Enum, IndexArray, Multi-Window Walk-Forward OOS evaluator with strict Purging & Embargo., Evaluates a strategy across multiple sequential OOS windows with purging., Chronological boundaries for one expanding walk-forward OOS window.      ``train, Per-window OOS evaluation summary., Aggregated multi-window walk-forward OOS report., WalkForwardWindowSpec (+45 more)
 
 ### Community 5 - "calc_rank_ic"
-Cohesion: 0.10
-Nodes (46): build_preprocessor_onnx(), float32, NDArray, Path, Build ``preprocessor.onnx`` from a :class:`PreprocessorSpec` (export side only)., Write an ONNX graph ``X[N, n_in] float32 -> Xp[N, len(final_idx)] float32``., Run ``preprocessor.onnx`` (helper for tests and the precision validator)., run_preprocessor_onnx() (+38 more)
+Cohesion: 0.15
+Nodes (34): FeatureFunnel, Fit the eight feature filters in order on Train only, then transform any segment, _cfg(), _cfg(), _dataset(), fitted(), _fwd(), CaptureFixture (+26 more)
 
 ### Community 6 - "make_frames"
-Cohesion: 0.11
-Nodes (38): RealWorldConfig, bundle(), _ohlcv(), _oos(), DataFrame, Tier 2 (tempusonebt) end-to-end on a real bundle: HTML + trades.csv, gated by Ti, Tier 2 replays the same positions: it never trades while Tier 1 is flat for the, test_tier2_produces_html_and_csv_on_real_bundle() (+30 more)
+Cohesion: 0.09
+Nodes (46): Series, _metrics(), _num(), BaseModel, DataFrame, float64, NDArray, Tier 2 realistic execution: replays Tier 1 positions through tempusonebt.  ``tem (+38 more)
 
 ### Community 7 - "BaseGBDCandidate"
-Cohesion: 0.06
-Nodes (60): OptimizerFactory, EnsembleConfig, CalibrationError, Probability calibration failed or violated rank-invariance., BootstrapShrinkageEngine, EnsembleWeightsResult, BaseModel, Bootstrap weight distribution estimator with shrinkage and hurdle guard rail. (+52 more)
+Cohesion: 0.15
+Nodes (18): Probability calibration via Temperature Scaling.      Guarantees 100% preservati, Apply learned temperature scaling to input probabilities.          Parameters, Return the CalibrationResult summary., TemperatureCalibrator, ndarray, Unit tests for Task 4: ECE-guarded TemperatureCalibrator & prior-power class dec, Reproduces dec15_02 bug: raw_ece < 0.05 and T < 1 pushes cal_ece slightly higher, test_ece_guard_blocks_sharpening_even_when_cal_ece_below_threshold() (+10 more)
 
 ### Community 8 - "load_config"
 Cohesion: 0.10
 Nodes (21): active-directory, aws, azure, Brand, docker, gcp, gitea, github (+13 more)
 
 ### Community 9 - "test_regime_synergy.py"
-Cohesion: 0.05
-Nodes (81): PrecisionValidationError, Python vs ONNX outputs differ by >= the numerical precision tolerance., Input columns/dtype do not match the features_schema.json data contract., SchemaMismatchError, from_json(), from_train(), _is_binary(), float32 (+73 more)
+Cohesion: 0.16
+Nodes (23): Input columns/dtype do not match the features_schema.json data contract., SchemaMismatchError, FeatureSchemaContract, from_train(), _is_binary(), BaseModel, float32, float64 (+15 more)
 
 ### Community 10 - "7-Stage Feature Funnel (F1-F8)"
-Cohesion: 0.14
-Nodes (30): _cfg(), _ctx(), _fit(), _market(), float32, float64, int32, MonkeyPatch (+22 more)
+Cohesion: 0.19
+Nodes (25): _cfg(), _ctx(), _fit(), _market(), float32, float64, int32, MonkeyPatch (+17 more)
 
 ### Community 11 - ".transform"
 Cohesion: 0.05
-Nodes (107): verify_split(), int32, NDArray, Yield (train_indices, test_indices) for each expanding fold.          Both index, build_config(), make_frames(), DataFrame, Shared pytest fixtures for the quantautoml test-suite. (+99 more)
+Nodes (109): verify_split(), int32, NDArray, Yield (train_indices, test_indices) for each expanding fold.          Both index, build_config(), make_frames(), DataFrame, Shared pytest fixtures for the quantautoml test-suite. (+101 more)
 
 ### Community 12 - "test_clustering.py"
 Cohesion: 0.15
-Nodes (13): 1. Tham số Đóng gói ONNX (`[packaging]`), 2. Tham số Kiểm thử mù OOS & Chi phí ma sát (`[backtest]`), 3. Tham số Mô phỏng Khớp lệnh Thực chiến Tier 2 (`[realworld]` — `backtesting.py`), Configuration (`config.toml`), Nhãn có hướng (`[labels.mapping]`), Phase 1 — Ingestion, Labels & Adaptive Temporal Split (`[data]`, `[labels]`, `[split]`), Phase 2 — 8-Stage Leakage-Free Feature Funnel (`[features]`), Phase 3 — Modern GBDT Tournament & Deep Optuna Tuning (`[models]`) (+5 more)
+Nodes (13): 1. Tham số Đóng gói ONNX (`[packaging]`), 2. Tham số Kiểm thử mù OOS & Chi phí ma sát (`[backtest]`), 3. Tham số Mô phỏng Khớp lệnh Thực chiến Tier 2 (`[realworld]` — `backtesting.py`), Configuration (`config.toml`), Nhãn có hướng (`[labels.mapping]`), Phase 1 — Ingestion, Labels & Adaptive Temporal Split (`[data]`, `[labels]`, `[split]`), Phase 2 — Unified 9-Stage Leakage-Free Feature Funnel (`[features]`), Phase 3 — Modern GBDT Tournament & Deep Optuna Tuning (`[models]`) (+5 more)
 
 ### Community 13 - "test_collinearity.py"
 Cohesion: 0.04
-Nodes (42): 2. Tiêu Chuẩn Lập Trình & Chất Lượng Mã Nguồn (Code Quality Standards), 🚨 BẢNG QUY TẮC CỐT LÕI (CORE HARD GATES), Project Rules & Invariants — Quant AutoML Pipeline, 1. System Overview & Core Philosophy, 2. End-to-End Pipeline Architecture Diagram, 3. Data Flow & Temporal Isolation Architecture, 4.1. Smooth SLSQP Objective ($C^2$ Differentiability), 4.2. Temperature Scaling & 100% Rank Invariance Contract (+34 more)
+Nodes (41): 2. Tiêu Chuẩn Lập Trình & Chất Lượng Mã Nguồn (Code Quality Standards), 🚨 BẢNG QUY TẮC CỐT LÕI (CORE HARD GATES), Project Rules & Invariants — Quant AutoML Pipeline, 1. System Overview & Core Philosophy, 2. End-to-End Pipeline Architecture Diagram, 3. Data Flow & Temporal Isolation Architecture, 4.1. Smooth SLSQP Objective ($C^2$ Differentiability), 4.2. Temperature Scaling & 100% Rank Invariance Contract (+33 more)
 
 ### Community 14 - "test_jmi.py"
-Cohesion: 0.21
-Nodes (26): _cfg(), _ctx(), _fit(), _noise(), float32, float64, int32, MonkeyPatch (+18 more)
+Cohesion: 0.17
+Nodes (30): _cfg(), _ctx(), _fit(), _noise(), float32, float64, int32, MonkeyPatch (+22 more)
 
 ### Community 15 - "test_variance.py"
-Cohesion: 0.11
-Nodes (47): label_regimes(), float32, int8, NDArray, RegimeSynergyFilter, _cfg(), _ctx(), _fit() (+39 more)
+Cohesion: 0.12
+Nodes (44): label_regimes(), int8, Causal Bull (1) / Bear (-1) / Sideways (0) labels from forward 1-bar returns., Keep features informative in at least one regime or part of a synergistic pair., RegimeSynergyFilter, _cfg(), _ctx(), _fit() (+36 more)
 
 ### Community 16 - "infer_task_type"
-Cohesion: 0.27
-Nodes (26): _cfg(), _ctx(), _fit(), _label(), _loading(), _noise(), float32, float64 (+18 more)
+Cohesion: 0.23
+Nodes (29): _cfg(), _ctx(), _fit(), _label(), _loading(), _noise(), float32, float64 (+21 more)
 
 ### Community 17 - "test_ic_stability.py"
 Cohesion: 0.07
@@ -468,8 +459,8 @@ Cohesion: 0.20
 Nodes (25): _cfg(), _ctx(), _fit(), _normal(), float32, int32, NDArray, test_all_nan_column_dropped_no_warning() (+17 more)
 
 ### Community 22 - "TemperatureCalibrator"
-Cohesion: 0.08
-Nodes (9): Pipeline configuration loaded from a TOML file and validated with Pydantic., _base_cfg(), ndarray, _synthetic_data(), test_features_config_defaults_and_funnel_modes(), test_features_config_validation_errors(), test_gbdt_mix_recovers_signal_features_union(), test_gbdt_mix_strategies_rrf_vote_and_max_features_cap() (+1 more)
+Cohesion: 0.07
+Nodes (10): DataConfig, LabelsConfig, parse_iso_bound(), BaseModel, datetime, Pipeline configuration loaded from a TOML file and validated with Pydantic., Parse an ISO-8601 date or datetime string into a UTC-aware ``datetime``.      A, SplitConfig (+2 more)
 
 ### Community 23 - "exceptions.py"
 Cohesion: 0.08
@@ -576,8 +567,8 @@ Cohesion: 0.10
 Nodes (19): 1. Bảng Điểm Tổng Quan (Executive Scorecard), 2. Cấu Hình Chính (Configuration Snapshot), 3. Dữ Liệu & Phân Chia Thời Gian (Phase 01), 4. Phễu Lọc Tính Năng (Phase 02), 5. Đấu Loại Mô Hình, Quyết Định & Tối Ưu Siêu Tham Số (Phase 03), 6. Ensemble, Hiệu Chuẩn & Đóng Gói ONNX (Phase 04–05), 7. Đánh Giá Backtest (Phase 06), 8. Phân Tích Định Lượng & Hành Động Tiếp Theo (+11 more)
 
 ### Community 49 - "Step 06 — Scope: ONNX Model Bundle Packaging"
-Cohesion: 0.07
-Nodes (41): calc_binary_roc_auc(), extract_meta_features(), extract_trade_events(), _fit_l2_logistic_irls(), float32, float64, NDArray, Self (+33 more)
+Cohesion: 0.11
+Nodes (24): extract_tree_kelly_features(), _fit_boosted_trees(), _fit_shallow_newton_tree(), _minute_of_day(), Any, datetime64, float32, float64 (+16 more)
 
 ### Community 50 - "Self"
 Cohesion: 0.11
@@ -660,8 +651,8 @@ Cohesion: 0.18
 Nodes (9): _confidence(), OrderEngine, datetime64, ndarray, Path, Standalone Predict-to-Order engine (pure Python stdlib + numpy only)., Reset active position/turnover state after warm-up while keeping rolling buffers, Warm up causal rolling buffers from a strictly preceding chronological tail. (+1 more)
 
 ### Community 70 - "FeatureFunnel"
-Cohesion: 0.20
-Nodes (17): generic, infer_task_type(), NDArray, test_binary_minus_one_one_is_remapped_to_zero_one(), test_binary_string_labels(), test_binary_zero_one_float_labels(), test_empty_labels_are_rejected(), test_inf_labels_are_rejected() (+9 more)
+Cohesion: 0.16
+Nodes (20): generic, infer_task_type(), NDArray, Infer the learning task (binary / multiclass / unsupervised) from the label vect, Infer the task. Missing labels (NaN / None) are unlabeled rows: they are     ign, TaskInference, test_binary_minus_one_one_is_remapped_to_zero_one(), test_binary_string_labels() (+12 more)
 
 ### Community 71 - "contingency_mi"
 Cohesion: 0.12
@@ -788,36 +779,36 @@ Cohesion: 0.50
 Nodes (3): For --cluster-only, For --update (incremental re-extraction), graphify reference: incremental update and cluster-only
 
 ### Community 117 - "test_runner_tier2_integration.py"
-Cohesion: 0.18
-Nodes (33): test_transform_all_segments_same_columns_float32(), test_transform_wrong_width_raises(), _cfg(), _ctx(), _fit(), _labels(), float32, int32 (+25 more)
+Cohesion: 0.20
+Nodes (31): _cfg(), _ctx(), _fit(), _labels(), float32, int32, MonkeyPatch, NDArray (+23 more)
 
 ### Community 118 - "Import from PlantUML"
-Cohesion: 0.14
-Nodes (33): load_config(), Path, Path, write_toml(), Path, test_cluster_distance_open_unit_interval(), test_data_config_date_range_validation(), test_defaults_are_applied() (+25 more)
+Cohesion: 0.10
+Nodes (41): load_config(), Path, Path, write_toml(), Path, d = 1 - |corr| <= 1 always, so a cut at 1.0 would merge every feature., test_cluster_distance_open_unit_interval(), test_data_config_date_range_validation() (+33 more)
 
 ### Community 119 - "_rewrite_start_tags"
-Cohesion: 0.06
-Nodes (27): Critical rules, Grammar, Terminal Window (CLI-chrome variant), Titlebar dots, Typography, When not to use, When to use, Accessible SVG contract (+19 more)
+Cohesion: 0.25
+Nodes (8): Accessible SVG contract, Arrow labels — always mask, always with margin, Arrow markers (define all three, always), Background, Core SVG primitives, Legend — horizontal strip at the bottom, Mandatory connector rules, Node box — full pattern
 
 ### Community 120 - "Import from draw.io"
-Cohesion: 0.22
+Cohesion: 0.24
 Nodes (21): _ctx(), _data(), KeepFirstFilter, float32, int32, NDArray, test_filter_report_is_frozen(), test_fit_rejects_length_mismatch() (+13 more)
 
 ### Community 121 - "Import from Mermaid"
-Cohesion: 0.18
-Nodes (18): TempPathFactory, Case, _load(), _noise_segment(), float64, MonkeyPatch, NDArray, Path (+10 more)
+Cohesion: 0.14
+Nodes (22): TempPathFactory, Case, _load(), _noise_segment(), float64, MonkeyPatch, NDArray, Path (+14 more)
 
 ### Community 122 - "Data stack"
 Cohesion: 0.11
 Nodes (18): 1. Bảng Điểm Tổng Quan (Executive Scorecard), 2. Cấu Hình Chính (Configuration Snapshot), 3. Dữ Liệu & Phân Chia Thời Gian (Phase 01), 4. Phễu Lọc Tính Năng (Phase 02), 5. Đấu Loại Mô Hình, Quyết Định & Tối Ưu Siêu Tham Số (Phase 03), 6. Ensemble, Hiệu Chuẩn & Đóng Gói ONNX (Phase 04–05), 7. Đánh Giá Backtest (Phase 06), 8. Phân Tích Định Lượng & Hành Động Tiếp Theo (+10 more)
 
 ### Community 123 - "Semantic patterns"
-Cohesion: 0.27
-Nodes (6): Any, float32, int32, NDArray, Self, _quantize_booster_to_float32()
+Cohesion: 0.21
+Nodes (9): float32, int32, NDArray, Self, Map labels to contiguous 0..k-1 (required by XGBoost) and remember the originals, Quantize LightGBM tree thresholds and leaf values to float32 in-place., Fit model on training segment. Both X and y must be numpy arrays., Predict class probabilities of shape (n_samples, n_classes) as float32. (+1 more)
 
 ### Community 124 - "Exploded axonometric"
-Cohesion: 0.29
-Nodes (14): build_config_content(), detect_file_info(), Any, Path, _load_generate_config(), MonkeyPatch, Path, test_cli_main_generates_runnable_config_file() (+6 more)
+Cohesion: 0.12
+Nodes (25): adaptive_child_weight_bounds(), adaptive_leaf_bounds(), Any, Trial, Walk-forward GBDT tournament with uniform budget and random sampling., Sample-size-aware LightGBM ``min_child_samples`` bounds (prevents tiny overfit l, Sample-size-aware XGBoost ``min_child_weight`` bounds., Sample balanced, regularized hyperparameters using Optuna trial suggestions. (+17 more)
 
 ### Community 125 - "Polar Chart"
 Cohesion: 0.33
@@ -884,16 +875,16 @@ Cohesion: 0.18
 Nodes (11): 1. System Overview & Core Philosophy, 2. End-to-End Pipeline Architecture Diagram, 3. Data Flow & Temporal Isolation Architecture, 4.1. Smooth SLSQP Objective ($C^2$ Differentiability), 4.2. Temperature Scaling & 100% Rank Invariance Contract, 4.3. Multi-Horizon Term Structure & FDR Control, 4.4. Friction Cost Matrix & Hysteresis Buffer (RULE-3), 4. Mathematical Formulations & Optimization Engines (+3 more)
 
 ### Community 141 - "RegimeSynergyFilter"
-Cohesion: 0.11
-Nodes (35): _animation_component(), _animation_declarations(), _animation_property(), body_inherited_css(), css_escape(), css_id_token(), _css_segments(), _decoded_css_property_text() (+27 more)
+Cohesion: 0.14
+Nodes (26): _animation_component(), _animation_declarations(), _animation_property(), _css_segments(), _decoded_css_property_text(), _diagram_css_leaf(), extract_first_svg(), _has_animation_property() (+18 more)
 
 ### Community 142 - "Data"
 Cohesion: 0.11
 Nodes (22): assert_export_gate(), decode_xml_references(), ensure_viewbox(), ensure_xmlns(), export_svg_document(), find_defs_ids(), main(), namespace_defs_ids() (+14 more)
 
 ### Community 143 - "Network"
-Cohesion: 0.22
-Nodes (9): extract_first_svg(), html_tokens(), mask_opaque_html(), Match, Yield markup with its SVG context and any opaque text body boundaries.      HTML, Return the first top-level <svg> element, including nested <svg> icons., Rewrite valueless and unquoted HTML attributes as XML (`attr=""`)., _xml_start_tag() (+1 more)
+Cohesion: 0.15
+Nodes (25): _preprocessor_spec(), Return the composed, ONNX-exportable description of ``transform``., build_preprocessor_onnx(), float32, NDArray, Path, Write an ONNX graph ``X[N, n_in] float32 -> Xp[N, len(final_idx)] float32``., Run ``preprocessor.onnx`` (helper for tests and the precision validator). (+17 more)
 
 ### Community 144 - "Bar / Column Chart"
 Cohesion: 0.38
@@ -904,7 +895,7 @@ Cohesion: 0.20
 Nodes (9): Anti-patterns, Axonometric plan, Examples, Focal element, Layout conventions, Metadata contract, Optional motion, Projection (+1 more)
 
 ### Community 146 - "User Journey Map"
-Cohesion: 0.20
+Cohesion: 0.22
 Nodes (9): Anti-patterns, Bar / Column Chart, Bar element pattern, Dumbbell element pattern, Dumbbell honesty rules, Dumbbell layout, Examples, Layout conventions (+1 more)
 
 ### Community 147 - "Action"
@@ -940,35 +931,35 @@ Cohesion: 0.22
 Nodes (8): Anti-patterns, Complexity budget, Connector note, Examples, Focal rule, Geometry, Layout conventions, User Journey Map
 
 ### Community 155 - "Environment doctor"
-Cohesion: 0.22
+Cohesion: 0.25
 Nodes (8): Anti-patterns, Examples, Layout conventions, Math, Pre-computed reference (N=5, cx=500, cy=240, R=160, S=10, integer-rounded), Radar / Spider, Series palette, Worked example (N=5)
 
 ### Community 156 - "DevOps"
 Cohesion: 0.22
-Nodes (9): 2.1. Tầng F1: NaN/Inf Triage & MI Score (`triage.py`), 2.2. Tầng F2: Multi-Metric Variance Check (`variance.py`), 2.3. Tầng F3: IC Stability, FDR Gate & Term Structure (`ic_stability.py`), 2.4. Tầng F4: Fast Nonlinear Collinearity (`collinearity.py`), 2.5. Tầng F5: IC-Behavior Hierarchical Clustering (`clustering.py`), 2.6. Tầng F6: Regime-Aware MI & Synergy Detection (`regime_synergy.py`), 2.7. Tầng F7: Joint Mutual Information Selector (`jmi.py`), 2.8. Tầng F8: GBDT Importance Mix (`gbdt_mix.py`) (+1 more)
+Nodes (9): 2.1. Tầng F1: NaN/Inf Triage & MI Score (`triage.py`), 2.2. Tầng F2: Multi-Metric Variance Check (`variance.py`), 2.3. Tầng F3: IC Stability, FDR Gate & Term Structure (`ic_stability.py`), 2.4. Tầng F4: GBDT Importance Mix (`gbdt_mix.py` — tự động bật), 2.5. Tầng F5: Fast Nonlinear Collinearity (`collinearity.py`), 2.6. Tầng F6: IC-Behavior Hierarchical Clustering (`clustering.py`), 2.7. Tầng F7: Regime-Aware MI & Synergy Detection (`regime_synergy.py`), 2.8. Tầng F8: Joint Mutual Information Selector (`jmi.py`) (+1 more)
 
 ### Community 157 - "Compute"
-Cohesion: 0.31
-Nodes (6): Path, _segment(), test_dict_to_toml_roundtrips_through_tomllib(), test_dump_json_creates_parent_dirs(), test_rel_returns_posix_relative(), test_save_segment_roundtrip_keeps_X_y_timestamps_index()
+Cohesion: 0.21
+Nodes (9): dict_to_toml(), _toml_scalar(), Path, Artifact writers extracted from pipeline.py keep their behaviour and old private, _segment(), test_dict_to_toml_roundtrips_through_tomllib(), test_dump_json_creates_parent_dirs(), test_rel_returns_posix_relative() (+1 more)
 
 ### Community 158 - "Kubernetes"
 Cohesion: 0.25
 Nodes (8): Action, alert, api, key, lock, request, response, sync
 
 ### Community 159 - "Sketchy Filter (hand-drawn variant)"
-Cohesion: 0.05
-Nodes (10): _css_blocks(), Yield whole balanced rules without flattening nested conditional blocks., _parse_eod_minutes(), LabelsConfig, parse_iso_bound(), datetime, Self, Parse an ISO-8601 date or datetime string into a UTC-aware ``datetime``.      A (+2 more)
+Cohesion: 0.06
+Nodes (5): _css_blocks(), Yield whole balanced rules without flattening nested conditional blocks., _parse_eod_minutes(), Self, ValueError
 
 ### Community 160 - "Terminal Window (CLI-chrome variant)"
-Cohesion: 0.27
-Nodes (10): _css_rule_nodes(), _css_rule_tree(), _CssRule, diagram_css_from_html(), _diagram_css_rules(), _html_css_rules(), _keyframe_names(), Carry scoped diagram CSS while retaining its existing media conditions. (+2 more)
+Cohesion: 0.22
+Nodes (12): _css_rule_nodes(), _css_rule_tree(), _CssRule, diagram_css_from_html(), _diagram_css_rules(), escape_css_for_xml(), _html_css_rules(), _keyframe_names() (+4 more)
 
 ### Community 161 - "QuantAutoMLError"
 Cohesion: 0.25
 Nodes (8): Anti-patterns, Architecture, Connector style, Containment, Crossing arrows — bridge / hop, Examples, Layout conventions, Zone grouping
 
 ### Community 162 - "Heatmap"
-Cohesion: 0.25
+Cohesion: 0.29
 Nodes (7): Anti-patterns, Complexity budget, Examples, Fishbone / Ishikawa (root-cause), Layout conventions, Math, Pre-computed reference (5-bone layout, HEAD=1200, CY=320)
 
 ### Community 163 - "Segment"
@@ -976,7 +967,7 @@ Cohesion: 0.50
 Nodes (4): leading_accessibility_end(), merge_style_into_defs(), Keep leading title/desc and comments ahead of a newly inserted defs., Ensure one <defs> and place a <style> with fonts + diagram CSS first.      With
 
 ### Community 164 - "User Story Map"
-Cohesion: 0.25
+Cohesion: 0.29
 Nodes (7): Anti-patterns, Cell pattern, Declaring the values, Heatmap, Honest-data rule, Layout conventions, The fill ramp
 
 ### Community 165 - "UML Class Diagram"
@@ -992,8 +983,8 @@ Cohesion: 0.25
 Nodes (7): Anti-patterns, Complexity budget, Examples, Honest-data rule, Input contract, Layout conventions, Unit Grid
 
 ### Community 168 - "Node"
-Cohesion: 0.67
-Nodes (3): _css_paint_may_target_descendants(), Element, Exclude provably unrelated simple selectors; preserve unknown CSS cascades.
+Cohesion: 0.12
+Nodes (19): body_inherited_css(), css_escape(), css_id_token(), _css_paint_may_target_descendants(), decoded_css_url_fragment(), is_chrome_selector(), Element, Exclude provably unrelated simple selectors; preserve unknown CSS cascades. (+11 more)
 
 ### Community 169 - "CalibrationError"
 Cohesion: 0.29
@@ -1028,8 +1019,8 @@ Cohesion: 0.29
 Nodes (6): Anti-patterns, Examples, Layout conventions, Waterfall Chart, Waterfall element pattern, Waterfall honesty rules
 
 ### Community 177 - "._fit"
-Cohesion: 0.29
-Nodes (6): 1. Cấu Trúc Thư Mục Kết Quả (`runs/default/`), 2. File Nào Lưu Các Đặc Trưng Cuối Cùng Được Chọn?, 3. Cách Đọc Báo Cáo Nghiệm Thu `backtest_report.json`, Danh Mục Báo Cáo & Artifacts Đầu Ra (`OUTPUTS`), Quant AutoML Pipeline, Điểm Nổi Bật & Quy Tắc Bất Biến (Core Hard Gates)
+Cohesion: 0.20
+Nodes (9): 1. Cấu Trúc Thư Mục Kết Quả (`runs/default/`), 1. Kiến Trúc Tổng Thể & Luồng Dữ Liệu (Funnel Architecture), 2. File Nào Lưu Các Đặc Trưng Cuối Cùng Được Chọn?, 3. Báo Cáo Phễu Lọc & Kiểm Định `min_features`, 3. Cách Đọc Báo Cáo Nghiệm Thu `backtest_report.json`, Danh Mục Báo Cáo & Artifacts Đầu Ra (`OUTPUTS`), Feature Funnel Specification & Policies: Quant AutoML Pipeline, Quant AutoML Pipeline (+1 more)
 
 ### Community 178 - "Annotation Callout (italic-serif aside)"
 Cohesion: 0.33
@@ -1144,8 +1135,28 @@ Cohesion: 0.50
 Nodes (4): Anti-patterns, Examples, Layout conventions, Tree / Hierarchy
 
 ### Community 206 - "Repository & Codebase Structure: Quant AutoML Pipeline"
-Cohesion: 0.50
-Nodes (4): 1. Kiến Trúc Tổng Thể & Luồng Dữ Liệu (Funnel Architecture), 3. Báo Cáo Phễu Lọc (Funnel Reporting), 4. Chế Độ Tách 2 Đầu (`features.mode = "dual_gbdt"`, `dual_gbdt.py`), Feature Funnel Specification & Policies: Quant AutoML Pipeline
+Cohesion: 0.15
+Nodes (19): crowding_distance(), fast_non_dominated_sort(), NSGA2PolicyOptimizer, _poly_mutate(), float64, NDArray, Module 3: Pure-NumPy Multi-Objective NSGA-II Policy Optimizer (Zero-OOS-Leakage), Multi-objective NSGA-II optimizer on Cal segments (Sharpe, WinRate, Return, -Ris (+11 more)
+
+### Community 213 - "make_bundle"
+Cohesion: 0.22
+Nodes (21): bundle(), BundleFixture, make_bundle(), Path, Test-only helper: build a tiny but real model bundle (same file formats as the e, _load(), Path, Standalone predictor: numpy/onnxruntime only, matches Python reference, drift + (+13 more)
+
+### Community 214 - "WalkForwardOOSReport"
+Cohesion: 0.17
+Nodes (18): _aggregate_report(), generate_walkforward_windows(), BaseModel, Path, Slice ``dataset`` chronologically, enforce zero-leakage invariants, and aggregat, Generate sequential expanding walk-forward OOS windows with exact ``horizon_h``, _slice_dataset(), WalkForwardOOSReport (+10 more)
+
+### Community 215 - "ModelDecisionEngine"
+Cohesion: 0.26
+Nodes (19): ModelDecisionEngine, float32, int32, NDArray, Evaluates tournament candidates against 3 hurdle ensemble conditions., Evaluate whether to form an Ensemble Pool (K <= 3) or fallback to Single Best Mo, create_mock_tournament_result(), test_decision_engine_all_three_correlated_falls_back_to_single() (+11 more)
+
+### Community 216 - "PrecisionValidationError"
+Cohesion: 0.23
+Nodes (18): PrecisionValidationError, Python vs ONNX outputs differ by >= the numerical precision tolerance., float32, NDArray, Numerical Precision Contract: max|y_py - y_onnx| < tol on float32 outputs., Return ``max|y_py - y_onnx|``; raise ``PrecisionValidationError`` unless it is `, validate_numerical_precision(), _f32() (+10 more)
+
+### Community 217 - "FitContext"
+Cohesion: 0.22
+Nodes (13): FitContext, float32, int32, NDArray, _base_cfg(), _make_symmetric_regime_dataset(), ndarray, test_barrier_regime_handles_nans_unlabeled_and_3class() (+5 more)
 
 ### Community 218 - "fast-syntax-tests-only.md"
 Cohesion: 0.29
@@ -1155,21 +1166,77 @@ Nodes (5): Edge, _has_cycle(), Node, node_ref(), Name a node unambiguously: its 
 Cohesion: 0.19
 Nodes (19): analyze(), _block_summary(), digest(), _escape_markdown(), _escape_table(), _fragment_summary(), load_blocks(), main() (+11 more)
 
+### Community 220 - "DeepOptunaTuner"
+Cohesion: 0.22
+Nodes (14): DeepOptunaTuner, Deep Bayesian hyperparameter tuner using Multivariate TPE and HyperbandPruner., Run deep tuning for each model in models_to_tune.          Evaluates on walk-for, test_deep_optuna_tuner_dual_head_contract(), MonkeyPatch, Audit #4: Intermediate values reported to HyperbandPruner must use the same, test_tuner_empty_models_rejected(), test_tuner_forwards_explicit_ic_window() (+6 more)
+
 ### Community 221 - "Kanban Board"
 Cohesion: 0.05
 Nodes (51): BalanceParser, canonical_controller(), check_css_references(), check_document_completeness(), check_motion(), check_scripts(), check_svgs(), check_text_fit() (+43 more)
 
+### Community 222 - "Báo Cáo Phân Tích Lần Chạy: `dec26_01` (`desc26_v1`)"
+Cohesion: 0.12
+Nodes (16): 1. Bảng Điểm Tổng Quan (Executive Scorecard), 2. Cấu Hình Chính (Configuration Snapshot), 3. Dữ Liệu & Phân Chia Thời Gian (Phase 01), 4. Phễu Lọc Tính Năng (Phase 02), 5. Đấu Loại Mô Hình, Quyết Định & Tối Ưu Siêu Tham Số (Phase 03), 6. Ensemble, Hiệu Chuẩn & Đóng Gói ONNX (Phase 04–05), 7. Đánh Giá Backtest (Phase 06), 8. Phân Tích Định Lượng & Hành Động Tiếp Theo (+8 more)
+
+### Community 223 - "ModelsConfig"
+Cohesion: 0.28
+Nodes (13): ModelsConfig, ModelTournament, Executes a fair budget tournament between GBDT models on Walk-Forward folds., test_ensemble_ranks_are_normalised_per_fold(), test_dual_head_models_config_defaults_and_validation(), test_tournament_dual_head_logloss_and_feature_routing_contract(), run(), Audit #4: When fold test blocks are large enough, IC Sharpe must be computed ove (+5 more)
+
+### Community 224 - "._tune_dual_head_model"
+Cohesion: 0.21
+Nodes (15): _binary_logloss(), _directional_asymmetry(), _multiclass_logloss(), _prediction_churn(), float32, int32, int64, NDArray (+7 more)
+
+### Community 225 - "test_packaging_bundle.py"
+Cohesion: 0.32
+Nodes (15): _calib(), _ensemble(), _export(), fx(), Path, test_export_writes_required_files(), test_exporter_never_calls_fit(), test_failed_first_export_leaves_nothing_behind() (+7 more)
+
+### Community 226 - ".fit"
+Cohesion: 0.23
+Nodes (11): _macro_f1_bal_acc_acc(), float32, int32, NDArray, Self, Fit optimal temperature scalar T > 0 on Cal-B (chronologically after Ensemble)., Compute (macro_f1, balanced_accuracy, accuracy) on integer indices 0..C-1., Verify that temperature calibration strictly preserved 100% of ranking order. (+3 more)
+
+### Community 227 - ".fit"
+Cohesion: 0.17
+Nodes (10): _fit(), float32, int32, intp, NDArray, Self, Indices (into this stage's input columns) of the columns it keeps, in output ord, Set `output_names_` and `report_`. (+2 more)
+
+### Community 228 - "fold_subwindow_ics"
+Cohesion: 0.21
+Nodes (12): calc_tail_inversion_penalty(), fold_subwindow_ics(), float32, int32, NDArray, Run tournament across enabled models on X and y.          X and y must belong st, Scale-invariant penalty for extreme-tail monotonicity inversion (D9 < D7-D8 or D, Compute non-overlapping sub-window Rank ICs within a fold test block.      Provi (+4 more)
+
+### Community 229 - "test_pipeline_packaging.py"
+Cohesion: 0.29
+Nodes (7): Path, run_pipeline writes an ONNX bundle when [packaging] is configured., Audit #5: _get_candidate_scores must use actual fitted_model.classes_ (e.g. [-2,, test_get_candidate_scores_uses_actual_multiclass_labels(), test_pipeline_packaging_gets_train_and_val_only(), test_pipeline_skips_bundle_without_packaging_section(), _write_inputs()
+
+### Community 230 - "test_zero_leakage_packaging.py"
+Cohesion: 0.39
+Nodes (7): ndarray, Path, run_a(), test_oos_cannot_influence_bundle(), test_packaging_and_backtest_never_call_fit(), test_pipeline_passes_packaging_latency_knobs_to_runner(), _write()
+
+### Community 231 - "Terminal Window (CLI-chrome variant)"
+Cohesion: 0.29
+Nodes (7): Critical rules, Grammar, Terminal Window (CLI-chrome variant), Titlebar dots, Typography, When not to use, When to use
+
+### Community 232 - "Kanban Board"
+Cohesion: 0.29
+Nodes (7): Anti-patterns, Card states — the type's semantic vocabulary, Complexity budget, Examples, Kanban Board, Layout conventions, Over-limit column
+
 ### Community 233 - "2. Thứ tự `Cal-A` và `Cal-B` (Audit #2)"
 Cohesion: 0.08
 Nodes (44): arc(), attached(), attribute(), bezier(), bounds(), check(), check_connectors(), chord_count() (+36 more)
+
+### Community 234 - "test_zero_leakage_ensemble.py"
+Cohesion: 0.43
+Nodes (6): MonkeyPatch, Path, test_oof_assisted_phase4_uses_true_oof_not_refitted_in_sample(), test_pipeline_with_ensemble_and_calibration(), test_refit_on_train_cal_uses_train_cal_only_and_is_invariant_to_val_oos(), test_static_5way_ensemble_uses_cal_a_and_calibration_uses_cal_b()
+
+### Community 235 - "Deployment"
+Cohesion: 0.40
+Nodes (5): Anti-patterns, Complexity budget, Deployment, Examples, Layout conventions
 
 ### Community 246 - "examples/README.md"
 Cohesion: 0.15
 Nodes (44): _analyze_selected_features(), _badge(), build_registry_entry(), check_config_against_registry(), _config_hash(), _detect_failure_modes(), _diff_configs(), _extract_kpis() (+36 more)
 
 ### Community 253 - "backtest/__init__.py"
-Cohesion: 0.18
-Nodes (25): HysteresisBuffer, Hysteresis Buffer Bands: enter on the top/bottom ``top_pct`` of the signal, exit, diagnose_run_dir(), evaluate_bundle_segments(), ExecutionDiagnostic, _load_segment_npz(), BaseModel, Path (+17 more)
+Cohesion: 0.15
+Nodes (31): BaseModel, HysteresisBuffer, Hysteresis Buffer Bands: enter on the top/bottom ``top_pct`` of the signal, exit, diagnose_run_dir(), _eval_mode(), evaluate_bundle_segments(), ExecutionDiagnostic, _load_segment_npz() (+23 more)
 
 ### Community 255 - ".load"
 Cohesion: 0.13
@@ -1177,183 +1244,163 @@ Nodes (27): datetime64, float32, float64, NDArray, State machine over percentile
 
 ### Community 263 - "evaluate_oos_performance"
 Cohesion: 0.12
-Nodes (36): _daily_compounded_returns(), _deflated_sharpe_ratio(), evaluate_oos_performance(), _max_drawdown(), bool_, datetime64, float32, float64 (+28 more)
+Nodes (38): _daily_compounded_returns(), _deflated_sharpe_ratio(), evaluate_oos_performance(), _max_drawdown(), OOSMetrics, BaseModel, bool_, datetime64 (+30 more)
 
 ### Community 269 - "BacktestError"
-Cohesion: 0.12
-Nodes (39): Series, _eval_mode(), ndarray, OOSMetrics, BaseModel, _metrics(), _num(), BaseModel (+31 more)
+Cohesion: 0.24
+Nodes (16): _align_execution_series(), _compute_classification_metrics(), _count_gaps(), evaluate_segment_execution(), _latency_ms(), _periods_per_year(), _price_series(), DataFrame (+8 more)
 
 ### Community 276 - "BacktestingPyStrategy"
 Cohesion: 0.16
 Nodes (17): BacktestingPyStrategy, Thin tempusonebt adapter: replays pre-computed positions (Tier 2)., Issues Market orders following the pre-computed ``_position`` column.      The o, Strategy, _ohlcv(), DataFrame, Unit tests for BacktestingPyStrategy (adapter for pre-computed positions)., When size='auto' and equity * |weight| < 1 unit, skip placing the order (no brok (+9 more)
 
 ### Community 285 - "str"
-Cohesion: 0.24
-Nodes (19): ArgumentParser, main(), _build_parser(), _format_duration(), main(), Command-line entrypoint: ``quantautoml run --config config.toml --out out/``., str, MonkeyPatch (+11 more)
+Cohesion: 0.12
+Nodes (38): ArgumentParser, Exception, build_config_content(), detect_file_info(), main(), Any, Path, _build_parser() (+30 more)
 
 ### Community 288 - "FeaturesConfig"
-Cohesion: 0.08
-Nodes (44): BaseFeatureFilter, FeaturesConfig, Custom exceptions shared across the quantautoml pipeline., FilterReport, BaseFeatureFilter, Shared base contract, binning utilities, and F1/F2 preprocessing filters., F1: NaN/Inf triage, missingness typing (MCAR/MAR/MNAR) and MI scoring., MultiMetricVarianceFilter (+36 more)
+Cohesion: 0.06
+Nodes (62): BaseFeatureFilter, FeaturesConfig, FeatureSelectionError, Feature funnel cannot be fit or applied (e.g. unfitted filter, empty result)., FilterReport, TaskType, BaseFeatureFilter, ABC (+54 more)
 
 ### Community 289 - "EnsembleConfig"
-Cohesion: 0.09
-Nodes (23): Exception, Exception, QuantAutoMLError, Base class for every error raised by quantautoml., d = 1 - |corr| <= 1 always, so a cut at 1.0 would merge every feature., test_feature_selection_error_is_quantautoml_error(), Path, Unit tests for ExecutionConfig and ExecutionError. (+15 more)
+Cohesion: 0.21
+Nodes (8): Any, Exception, _segment(), test_exceptions_inherit_from_base_error(), test_ingestion_report_to_dict_is_json_serialisable(), test_segment_is_frozen(), test_split_report_to_dict_converts_enum_and_nests_segments(), test_split_result_optional_parts_for_oof_mode()
 
 ### Community 291 - ".load"
-Cohesion: 0.14
-Nodes (20): Timestamps are non-monotonic, duplicated or cannot be aligned., TimestampAlignmentError, _apply_mapping(), _derive_forward_returns(), _encode_features(), _extract_selected_label(), DataFrame, float64 (+12 more)
+Cohesion: 0.09
+Nodes (41): Artifact writers shared by pipeline stages (JSON, segments, config snapshot, man, Persist the run's config.toml inside ``out_dir`` for reproducibility and compari, PipelineConfig, Timestamps are non-monotonic, duplicated or cannot be aligned., TimestampAlignmentError, _apply_mapping(), DataIngestion, _derive_forward_returns() (+33 more)
 
 ### Community 292 - "DataLeakageError"
-Cohesion: 0.08
-Nodes (89): ABC, DataLeakageError, ExecutionError, A look-ahead leakage invariant was violated., Predict-to-order execution policy fitting, selection, or generation failed., PolicyArtifact, Serializable, frozen policy contract exported to 06_execution/02_policy_artifact, ExpectedReturnEdge (+81 more)
+Cohesion: 0.13
+Nodes (80): BaseExecutionStage, DataLeakageError, A look-ahead leakage invariant was violated., OrderPlan, Target positions and diagnostics emitted by the execution engine., ExpectedReturnEdge, ComposedOrderEngine, _parse_hhmm() (+72 more)
 
 ### Community 293 - "FeatureSelectionError"
-Cohesion: 0.07
-Nodes (32): FeatureSelectionError, Feature funnel cannot be fit or applied (e.g. unfitted filter, empty result)., _fit(), ABC, float32, int32, intp, NDArray (+24 more)
-
-### Community 295 - "test_models_config.py"
-Cohesion: 0.20
-Nodes (9): Tournament evaluation or candidate selection failed., Hyperparameter optimization failed or produced invalid results., TournamentError, TuningError, test_invalid_diversity_threshold_rejected(), test_invalid_enabled_models_rejected(), test_invalid_trials_rejected(), test_model_exceptions_hierarchy() (+1 more)
+Cohesion: 0.24
+Nodes (9): ic_behavior_distance(), bool_, float32, float64, int32, intp, NDArray, Pairwise ``d_ij = 1 - |corr(IC_i, IC_j)|`` over rolling-IC columns ``(W, p)``. (+1 more)
 
 ### Community 297 - "test_ensemble_config.py"
-Cohesion: 0.18
-Nodes (12): EnsembleError, Base class for ensemble optimization and probability calibration failures., Path, Unit tests for EnsembleConfig and ensemble-related exceptions., test_ensemble_config_custom_valid(), test_ensemble_config_defaults(), test_ensemble_config_ic_window_below_20_rejected(), test_ensemble_config_ic_window_default_and_custom() (+4 more)
+Cohesion: 0.15
+Nodes (24): OptimizerFactory, EnsembleConfig, BootstrapShrinkageEngine, Bootstrap weight distribution estimator with shrinkage and hurdle guard rail., test_zero_lookahead_leakage_val_and_oos_independence(), BootstrapShrinkageEngine accepts an injected weight optimizer; default stays Smo, Unit tests for BootstrapShrinkageEngine and Hurdle Fallback., Audit #7: Moving Block Bootstrap must sample contiguous time-series blocks. (+16 more)
 
 ### Community 298 - "SmoothSLSQPOptimizer"
-Cohesion: 0.17
-Nodes (17): OptimizationConvergenceError, SLSQP convex optimization failed to converge to a feasible solution., Smooth SLSQP Convex Optimization on Rank-Transformed Data (C2 Differentiable Obj, SLSQP convex weight optimizer with C2 differentiable objective.      Solves for, SmoothSLSQPOptimizer, _data(), _FixedOptimizer, MonkeyPatch (+9 more)
+Cohesion: 0.15
+Nodes (18): _default_optimizer(), _Optimizer, Bootstrap Shrinkage Engine and Hurdle Fallback Gate., Smooth SLSQP Convex Optimization on Rank-Transformed Data (C2 Differentiable Obj, SLSQP convex weight optimizer with C2 differentiable objective.      Solves for, SmoothSLSQPOptimizer, _data(), _FixedOptimizer (+10 more)
 
 ### Community 300 - "TunedCandidate"
-Cohesion: 0.07
-Nodes (53): ModuleType, DataConfig, PackagingConfig, BaseModel, SplitConfig, _Strict, PackagingError, Base class for ONNX bundle packaging failures. (+45 more)
+Cohesion: 0.08
+Nodes (50): ModuleType, PackagingConfig, PackagingError, Base class for ONNX bundle packaging failures., PreprocessorSpec, Composed description of ``FeatureFunnel.transform`` for ONNX export.      Semant, EnsembleWeightsResult, BaseModel (+42 more)
 
 ### Community 306 - "Models package: GBDT Trio tournament, decision engine, and deep tuning."
-Cohesion: 0.11
-Nodes (65): dict_to_toml(), dump_json(), phase_record(), Path, rel(), save_config_snapshot(), save_segment(), skipped_phase() (+57 more)
+Cohesion: 0.13
+Nodes (54): dump_json(), phase_record(), Path, rel(), save_config_snapshot(), save_segment(), skipped_phase(), TuningResult (+46 more)
 
 ### Community 321 - ".reset"
-Cohesion: 0.17
-Nodes (16): _calc_series_ic_sharpe(), _default_optimizer(), _Optimizer, float32, int32, intp, NDArray, Bootstrap Shrinkage Engine and Hurdle Fallback Gate. (+8 more)
+Cohesion: 0.21
+Nodes (13): _calc_series_ic_sharpe(), float32, int32, intp, NDArray, Fit ensemble weights on Cal-B using Bootstrap and Shrinkage.          Parameters, Moving Block Bootstrap: sample contiguous time-series blocks of length ``block_s, Resolve rolling IC window length for ``n`` observations.      When ``ic_window`` (+5 more)
 
 ### Community 339 - ".optimize"
-Cohesion: 0.40
-Nodes (4): float32, int32, NDArray, Optimize ensemble weights on Cal-A predictions (chronologically before Calibrati
+Cohesion: 0.21
+Nodes (12): CalibrationError, EnsembleError, OptimizationConvergenceError, Base class for ensemble optimization and probability calibration failures., SLSQP convex optimization failed to converge to a feasible solution., Probability calibration failed or violated rank-invariance., float32, int32 (+4 more)
 
 ### Community 341 - "OrderEngine"
-Cohesion: 0.07
-Nodes (34): ExecutionContext, Data contracts for the independent Predict-to-Order execution step., Strictly causal market + prediction bundle fed into an order engine., export_order_engine(), Path, Write ``02_policy_artifact.json`` and standalone ``order_engine.py``., _build_context(), _col() (+26 more)
+Cohesion: 0.09
+Nodes (28): ExecutionContext, Data contracts for the independent Predict-to-Order execution step., Strictly causal market + prediction bundle fed into an order engine., ABC, Minimal, stage-agnostic core contracts for the modular ExecutionPipeline (Phase, Immutable raw observation at bar ``t``., Minimal causal state flowing through the ExecutionPipeline.      Stage-specific, Calibration-only context passed to ``BaseExecutionStage.fit()`` (RULE-1 enforced (+20 more)
 
 ### Community 345 - "funnel_8/__init__.py"
-Cohesion: 0.06
-Nodes (27): class_means_bps(), class_vars_bps2(), from_means(), from_moments(), Stage 1: Convert calibrated class probabilities [N, C] into expected edge (bps), float32, float64, NDArray (+19 more)
+Cohesion: 0.05
+Nodes (42): ABC, class_means_bps(), class_vars_bps2(), from_means(), from_moments(), Stage 1: Convert calibrated class probabilities [N, C] into expected edge (bps), build_engine_from_artifact(), export_order_engine() (+34 more)
 
 ### Community 346 - "FilterReport"
-Cohesion: 0.11
-Nodes (19): entropy_confidence(), float32, float64, int32, NDArray, Self, Estimate conditional mean & variance of ``horizon``-bar forward return (bps) per, Normalized certainty ``1 - H(p)/log(C)`` in ``[0, 1]`` for each row of ``proba`` (+11 more)
+Cohesion: 0.07
+Nodes (20): entropy_confidence(), float32, float64, int32, NDArray, Self, Estimate conditional mean & variance of ``horizon``-bar forward return (bps) per, Normalized certainty ``1 - H(p)/log(C)`` in ``[0, 1]`` for each row of ``proba`` (+12 more)
 
 ### Community 456 - "FitContext"
 Cohesion: 0.07
-Nodes (41): contingency_mi(), float32, intp, NDArray, quantile_bin_codes(), Private helpers shared by F6 and F8: quantile bin codes and contingency-table MI, Per-column ``n_bins``-quantile bin codes and the code range of each column., Plug-in MI (nats) of codes ``a`` in ``[0, na)`` vs class codes ``yc`` in ``[0, n (+33 more)
+Nodes (36): contingency_mi(), float32, intp, NDArray, quantile_bin_codes(), Private helpers shared by F6 and F8: quantile bin codes and contingency-table MI, Per-column ``n_bins``-quantile bin codes and the code range of each column., Plug-in MI (nats) of codes ``a`` in ``[0, na)`` vs class codes ``yc`` in ``[0, n (+28 more)
 
 ### Community 464 - "_session"
-Cohesion: 0.12
+Cohesion: 0.13
 Nodes (30): _adjacent_equal_ratio(), _block_std_ratio(), calc_temporal_eta2(), _lag1_autocorr(), bool_, float32, float64, int32 (+22 more)
 
 ### Community 472 - "NaNInfTriage"
 Cohesion: 0.18
 Nodes (10): MissingKind, NaNInfTriage, bool_, float32, float64, int32, intp, NDArray (+2 more)
 
-### Community 476 - "._fit"
-Cohesion: 0.31
-Nodes (6): _peak_var_ratio(), float32, float64, int32, NDArray, P90 of rolling variance / full variance per column, via cumulative sums.
-
 ### Community 491 - "test_collinearity.py"
-Cohesion: 0.09
-Nodes (39): fast_dcor(), FastNonlinearCollinearityFilter, float32, float64, int32, NDArray, Z-score (dCor is invariant to shift and positive scaling) to avoid overflow., Distance correlation of two 1-D samples in O(N log N) memory-light AVL form. (+31 more)
+Cohesion: 0.10
+Nodes (37): fast_dcor(), float32, float64, int32, NDArray, F5: fast nonlinear collinearity filter based on distance correlation (dCor, AVL), Z-score (dCor is invariant to shift and positive scaling) to avoid overflow., Distance correlation of two 1-D samples in O(N log N) memory-light AVL form. (+29 more)
 
 ### Community 495 - "._fit"
-Cohesion: 0.19
-Nodes (12): _gbdt_mix_rank_and_dcor(), float32, int32, NDArray, Run 3-model GBDT importance mix, greedy dCor dedup by RRF score, and cap to max_, _fit_model_importances(), float32, float64 (+4 more)
-
-### Community 501 - "calc_icir"
-Cohesion: 0.16
-Nodes (14): _block_ic_sign_consistency(), float32, float64, int32, NDArray, Two-sided 1-sample t-test p-value of non-overlapping rolling Rank ICs vs 0., Fraction of chronological rolling-IC blocks whose mean matches ``sign(overall_me, _rolling_ic_pvalue() (+6 more)
+Cohesion: 0.15
+Nodes (18): _fit_model_importances(), GBDTImportanceMixFilter, float32, float64, int32, NDArray, F4: GBDT 3-model importance mix feature selector (Train-only, leakage-free)., F4: Select features by mixing top-K importances across XGBoost, CatBoost and Lig (+10 more)
 
 ### Community 510 - "calc_classification_metrics"
-Cohesion: 0.13
-Nodes (19): _binary_roc_auc(), calc_classification_metrics(), ClassMetrics, _format_label(), BaseModel, bool_, float32, float64 (+11 more)
+Cohesion: 0.15
+Nodes (20): _binary_roc_auc(), calc_classification_metrics(), ClassificationMetrics, ClassMetrics, _format_label(), BaseModel, bool_, float32 (+12 more)
 
 ### Community 512 - "calc_ece"
-Cohesion: 0.23
-Nodes (11): calc_ece(), float32, int32, NDArray, Calculate the Expected Calibration Error (ECE) for binary or multiclass probabil, Unit tests for Expected Calibration Error (ECE) metric., test_calc_ece_empty_or_invalid(), test_calc_ece_multiclass_2d() (+3 more)
-
-### Community 515 - "apply_fdr_correction"
 Cohesion: 0.17
-Nodes (13): apply_fdr_correction(), bool_, float64, NDArray, Benjamini-Hochberg FDR control., Return a mask of accepted hypotheses, in the original order.      k = max{i : p_, Unit tests for quantautoml.metrics.fdr., test_empty() (+5 more)
+Nodes (13): Temperature Scaling Probability Calibration with Strict Rank Invariance., calc_ece(), float32, int32, NDArray, Metrics for evaluating probability calibration error (ECE)., Calculate the Expected Calibration Error (ECE) for binary or multiclass probabil, Unit tests for Expected Calibration Error (ECE) metric. (+5 more)
 
 ### Community 518 - "calc_rank_ic"
-Cohesion: 0.14
-Nodes (28): slice, calc_rank_ic(), calc_rolling_ic(), calc_rolling_ic_matrix(), float32, float64, int32, NDArray (+20 more)
+Cohesion: 0.07
+Nodes (53): slice, InvalidDataError, Custom exceptions shared across the quantautoml pipeline., Input data or configuration violates a pipeline data contract., F6: IC-behavior hierarchical clustering with a Max-MI representative per cluster, F3: rolling Rank-IC stability, BH-FDR gate and IC term-structure monotonicity., apply_fdr_correction(), bool_ (+45 more)
 
 ### Community 522 - "calc_ic_sharpe"
 Cohesion: 0.43
 Nodes (6): calc_ic_sharpe(), Calculate IC Sharpe = ICIR * sqrt(annualization_factor).      Returns 0.0 if std, test_calc_ic_sharpe_basic(), test_calc_ic_sharpe_degenerate_cases(), test_calc_ic_sharpe_ignores_nan(), test_calc_ic_sharpe_invalid_annualization()
 
 ### Community 539 - "ModelsConfig"
-Cohesion: 0.10
-Nodes (61): BaseModel, ModelsConfig, DecisionReport, DecisionType, ModelDecisionEngine, _pair_corr(), _prune_correlated_candidates(), BaseModel (+53 more)
+Cohesion: 0.21
+Nodes (22): DecisionReport, DecisionType, _pair_corr(), _prune_correlated_candidates(), BaseModel, Decision engine evaluating Single Model vs. Ensemble Pool under 3 hard condition, Evaluation report containing the decision and metrics for all 3 gates., Greedily prune the weaker model from any pair with correlation >= threshold. (+14 more)
 
 ### Community 577 - "export_candidate_onnx"
-Cohesion: 0.18
-Nodes (23): GraphProto, ModelProto, _convert_catboost(), _convert_lightgbm(), _convert_xgboost(), export_candidate_onnx(), _normalize_io(), _probabilities_tensor() (+15 more)
+Cohesion: 0.10
+Nodes (49): GraphProto, ModelProto, ModelError, Base class for model training, tournament, and tuning failures., Tournament evaluation or candidate selection failed., Hyperparameter optimization failed or produced invalid results., TournamentError, TuningError (+41 more)
 
 ### Community 588 - "test_pipeline_packaging.py"
 Cohesion: 0.18
 Nodes (12): InferenceSession, DistributionShiftWarning, Predictor, ndarray, Path, Standalone inference engine for a quantautoml model bundle (numpy + onnxruntime, Calibrated probabilities ``[N, C]`` (binary: ``[1 - p, p]``), float32., Ranking score ``[N]``: P(y=1) for binary, expected class value for multiclass. (+4 more)
 
 ### Community 619 - "Config: horizon_h Purge/Embargo"
-Cohesion: 0.19
-Nodes (15): bundle(), Friction + Hysteresis behave as friction-aware acceptance requires on a real bun, Slow signal + noise: the percentile rank keeps wobbling around the entry boundar, _run(), test_buffer_lowers_turnover(), test_friction_lowers_sharpe(), test_higher_friction_never_improves_net_sharpe(), _wobbly_oos() (+7 more)
+Cohesion: 0.11
+Nodes (28): BacktestConfig, bundle(), Friction + Hysteresis behave as friction-aware acceptance requires on a real bun, Slow signal + noise: the percentile rank keeps wobbling around the entry boundar, _run(), test_buffer_lowers_turnover(), test_friction_lowers_sharpe(), test_higher_friction_never_improves_net_sharpe() (+20 more)
 
 ### Community 624 - "ExecutionConfig"
 Cohesion: 0.06
-Nodes (81): ExecutionConfig, ExecutionMetricsSummary, BaseModel, crowding_distance(), EvolvedGenome, fast_non_dominated_sort(), NSGA2PolicyOptimizer, _poly_mutate() (+73 more)
-
-### Community 637 - "test_zero_leakage_models.py"
-Cohesion: 0.27
-Nodes (11): cfg(), datetime64, Path, Integration test for Phase 3 models: verifying Zero Look-Ahead Leakage.  The *so, Perturbing Train rows MUST change the outputs, so the invariance test above is m, Write copies of features/labels with perturbed rows; return a config pointing at, _rewrite_sources(), _signature() (+3 more)
+Nodes (86): ExecutionConfig, ExecutionMetricsSummary, PolicyArtifact, BaseModel, Serializable, frozen policy contract exported to 06_execution/02_policy_artifact, EvolvedGenome, Decoded policy + debias specification produced by NSGA-II., _build_context() (+78 more)
 
 ### Community 685 - "ExecutionPipeline"
-Cohesion: 0.12
-Nodes (20): _collect_cal_edges(), _collect_cal_upstream(), ExecutionPipeline, _is_forbidden_segment_name(), float64, NDArray, Self, _load_order_engine_cls() (+12 more)
+Cohesion: 0.09
+Nodes (22): CostAwareDeadzonePolicy, float32, float64, NDArray, Generate full series using the exact same causal state machine as ``step()``., Probability-native deadzone policy: zero warm-up, enters only when |edge| > k *, test_cost_aware_deadzone_zero_warmup_and_respects_cost(), _load_order_engine_cls() (+14 more)
 
 ### Community 736 - "test_runner.py"
-Cohesion: 0.22
-Nodes (22): bundle(), _oos(), _other(), Path, OOSBacktestRunner: blind OOS run through the standalone predictor with friction, Audit #8: execution_price='next_open' computes returns from Open[t+1] -> Open[t+, _run(), test_feature_name_order_mismatch_raises() (+14 more)
+Cohesion: 0.23
+Nodes (23): BacktestError, Out-of-sample backtest cannot be run on the supplied data., _oos(), _other(), Path, OOSBacktestRunner: blind OOS run through the standalone predictor with friction, Audit #8: execution_price='next_open' computes returns from Open[t+1] -> Open[t+, _run() (+15 more)
 
 ### Community 738 - "test_runner_tier2_integration.py"
 Cohesion: 0.22
 Nodes (14): bundle(), _ohlcv(), _oos(), DataFrame, OOSBacktestRunner Tier 2 trigger: realistic execution runs only on accepted Tier, Tier 2 must see all n positions (not the n-1 slice used for Tier 1 returns)., _run(), test_backward_compat_old_caller() (+6 more)
 
 ## Knowledge Gaps
-- **1489 isolated node(s):** `quantautoml`, `generate_agents_markdown.sh script`, `generate_readme.sh script`, `AutoML-First Generalizability`, `Fixed Backtest Execution Parameters` (+1484 more)
+- **1499 isolated node(s):** `quantautoml`, `generate_agents_markdown.sh script`, `generate_readme.sh script`, `AutoML-First Generalizability`, `Fixed Backtest Execution Parameters` (+1494 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **97 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **74 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `InvalidDataError` connect `.fit` to `apply_fdr_correction`, `Core Hard Gates RULE-01..10`, `calc_rank_ic`, `calc_rank_ic`, `_CssRule`, `calc_ic_sharpe`, `.transform`, `7-Stage Feature Funnel (F1-F8)`, `test_variance.py`, `Bar / Column Chart`, `infer_task_type`, `EnsembleConfig`, `ModelsConfig`, `FeaturesConfig`, `EnsembleConfig`, `.load`, `FeatureSelectionError`, `TunedCandidate`, `Models package: GBDT Trio tournament, decision engine, and deep tuning.`, `FeatureFunnel`, `FitContext`, `_session`, `._fit`, `test_collinearity.py`, `._fit`, `calc_icir`, `Import from draw.io`?**
-  _High betweenness centrality (0.039) - this node is a cross-community bridge._
-- **Why does `Models package: GBDT Trio tournament, decision engine, and deep tuning.` connect `Models package: GBDT Trio tournament, decision engine, and deep tuning.` to `InvalidDataError`, `types.py`, `.fit`, `Core Hard Gates RULE-01..10`, `BaseGBDCandidate`, `BacktestError`, `test_variance.py`, `ModelsConfig`, `FeaturesConfig`, `DataLeakageError`, `FeatureSelectionError`, `SmoothSLSQPOptimizer`, `TunedCandidate`, `ExecutionPipeline`, `FitContext`, `_session`, `OrderEngine`, `NaNInfTriage`, `FilterReport`, `test_collinearity.py`, `ExecutionConfig`, `backtest/__init__.py`, `calc_classification_metrics`?**
-  _High betweenness centrality (0.030) - this node is a cross-community bridge._
-- **Why does `TaskType` connect `.fit` to `Core Hard Gates RULE-01..10`, `BaseGBDCandidate`, `test_regime_synergy.py`, `7-Stage Feature Funnel (F1-F8)`, `test_variance.py`, `ModelsConfig`, `str`, `FeaturesConfig`, `.load`, `FeatureSelectionError`, `TunedCandidate`, `Models package: GBDT Trio tournament, decision engine, and deep tuning.`, `FitContext`, `_session`, `test_collinearity.py`, `._fit`, `calc_icir`, `Import from draw.io`, `backtest/__init__.py`?**
-  _High betweenness centrality (0.023) - this node is a cross-community bridge._
-- **Are the 282 inferred relationships involving `InvalidDataError` (e.g. with `WalkForwardOOSReport` and `WalkForwardOOSRunner`) actually correct?**
-  _`InvalidDataError` has 282 INFERRED edges - model-reasoned connections that need verification._
-- **Are the 167 inferred relationships involving `TaskType` (e.g. with `Infer the learning task (binary / multiclass / unsupervised) from the label vect` and `Infer the task. Missing labels (NaN / None) are unlabeled rows: they are     ign`) actually correct?**
-  _`TaskType` has 167 INFERRED edges - model-reasoned connections that need verification._
-- **Are the 115 inferred relationships involving `FeaturesConfig` (e.g. with `DataIngestion` and `Load features/labels files, align timestamps to UTC and enforce the float32 cont`) actually correct?**
-  _`FeaturesConfig` has 115 INFERRED edges - model-reasoned connections that need verification._
+- **Why does `InvalidDataError` connect `calc_rank_ic` to `.fit`, `Core Hard Gates RULE-01..10`, `calc_rank_ic`, `_CssRule`, `calc_ic_sharpe`, `.transform`, `7-Stage Feature Funnel (F1-F8)`, `test_variance.py`, `Bar / Column Chart`, `infer_task_type`, `EnsembleConfig`, `ModelsConfig`, `str`, `FeaturesConfig`, `.load`, `FeatureSelectionError`, `TunedCandidate`, `Models package: GBDT Trio tournament, decision engine, and deep tuning.`, `export_candidate_onnx`, `FeatureFunnel`, `FitContext`, `_session`, `WalkForwardOOSReport`, `ModelDecisionEngine`, `FitContext`, `DeepOptunaTuner`, `ModelsConfig`, `._tune_dual_head_model`, `.fit`, `fold_subwindow_ics`, `test_collinearity.py`, `._fit`, `Import from draw.io`, `Semantic patterns`, `Exploded axonometric`?**
+  _High betweenness centrality (0.045) - this node is a cross-community bridge._
+- **Why does `Models package: GBDT Trio tournament, decision engine, and deep tuning.` connect `DataLeakageError` to `InvalidDataError`, `types.py`, `Core Hard Gates RULE-01..10`, `calc_rank_ic`, `make_frames`, `evaluate_oos_performance`, `BaseGBDCandidate`, `test_regime_synergy.py`, `test_variance.py`, `ModelsConfig`, `FeaturesConfig`, `test_ensemble_config.py`, `SmoothSLSQPOptimizer`, `TunedCandidate`, `ExecutionPipeline`, `Models package: GBDT Trio tournament, decision engine, and deep tuning.`, `export_candidate_onnx`, `FitContext`, `_session`, `OrderEngine`, `WalkForwardOOSReport`, `ModelDecisionEngine`, `NaNInfTriage`, `FitContext`, `DeepOptunaTuner`, `ModelsConfig`, `._fit`, `ExecutionConfig`, `Exploded axonometric`, `backtest/__init__.py`, `calc_classification_metrics`?**
+  _High betweenness centrality (0.032) - this node is a cross-community bridge._
+- **Why does `Segment` connect `Core Hard Gates RULE-01..10` to `FeaturesConfig`, `test_runner.py`, `test_runner_tier2_integration.py`, `.load`, `EnsembleConfig`, `calc_rank_ic`, `make_frames`, `DataLeakageError`, `2. Thứ tự `Cal-A` và `Cal-B` (Audit #2)`, `Config: horizon_h Purge/Embargo`, `.transform`, `BacktestError`, `Network`, `Models package: GBDT Trio tournament, decision engine, and deep tuning.`, `WalkForwardOOSReport`, `Compute`, `Import from Mermaid`, `backtest/__init__.py`?**
+  _High betweenness centrality (0.018) - this node is a cross-community bridge._
+- **Are the 264 inferred relationships involving `InvalidDataError` (e.g. with `WalkForwardOOSReport` and `WalkForwardOOSRunner`) actually correct?**
+  _`InvalidDataError` has 264 INFERRED edges - model-reasoned connections that need verification._
+- **Are the 150 inferred relationships involving `TaskType` (e.g. with `Infer the learning task (binary / multiclass / unsupervised) from the label vect` and `Infer the task. Missing labels (NaN / None) are unlabeled rows: they are     ign`) actually correct?**
+  _`TaskType` has 150 INFERRED edges - model-reasoned connections that need verification._
+- **Are the 89 inferred relationships involving `FeaturesConfig` (e.g. with `DataIngestion` and `Load features/labels files, align timestamps to UTC and enforce the float32 cont`) actually correct?**
+  _`FeaturesConfig` has 89 INFERRED edges - model-reasoned connections that need verification._
 - **Are the 95 inferred relationships involving `ExecutionContext` (e.g. with `Blind OOS backtest: the bundle's predictor scores OOS, Hysteresis sizes it, fric` and `BarInput`) actually correct?**
   _`ExecutionContext` has 95 INFERRED edges - model-reasoned connections that need verification._

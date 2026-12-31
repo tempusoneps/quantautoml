@@ -35,6 +35,7 @@ STAGES = (
     "f2a_variance",
     "f2_stationarity",
     "f3_ic_stability",
+    "f4_gbdt_mix",
     "f5_collinearity",
     "f6_clustering",
     "f7_regime_synergy",
@@ -96,6 +97,9 @@ def _write_case(
             "features": {
                 "ic_horizons": {k: f"fwd_ret_{k}" for k in HORIZONS},
                 "target_horizon": 1,
+                "min_features": 1,
+                "gbdt_mix_models": ["lightgbm"],
+                "gbdt_mix_n_estimators": 20,
             },
         }
     )
@@ -294,6 +298,6 @@ def test_full_funnel_scales_to_20k_rows(tmp_path_factory: pytest.TempPathFactory
     print(f"\n[scale] N=20,000 x 60 funnel fit+transform: {elapsed:.2f}s; {counts}")
 
     assert elapsed < 120.0
-    assert funnel.reports_[4].n_in > 5  # F4 had real dCor work to do
+    assert funnel.reports_[5].n_in > 5  # F5 had real dCor work to do
     assert out.X.dtype == np.float32
     assert out.X.shape == (len(case.split.oos.X), len(funnel.selected_features_))

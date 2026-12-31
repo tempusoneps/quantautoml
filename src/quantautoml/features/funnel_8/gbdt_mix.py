@@ -113,7 +113,7 @@ class GBDTImportanceMixFilter(BaseFeatureFilter):
 
     Fits lightweight regularized GBDT models strictly on ``Train`` (optionally averaged
     across ``gbdt_mix_n_folds`` chronological blocks), extracts each model's top
-    ``gbdt_mix_top_k_per_model`` features, and combines them using
+    ``gbdt_mix_top_ratio_per_model * n_initial`` features, and combines them using
     ``gbdt_mix_strategy`` (``"union"``, ``"rrf"``, or ``"vote"``).
     """
 
@@ -146,7 +146,13 @@ class GBDTImportanceMixFilter(BaseFeatureFilter):
         is_binary = ctx.task_type == TaskType.BINARY_CLASSIFICATION or len(classes) == 2
 
         slices = self._temporal_slices(n, y_enc)
-        top_k = min(self.cfg.gbdt_mix_top_k_per_model, p)
+        n_base = ctx.n_initial_features if ctx.n_initial_features is not None else p
+        top_k = min(p, max(1, int(round(n_base * self.cfg.gbdt_mix_top_ratio_per_model))))
+        max_cap = (
+            None
+            if self.cfg.gbdt_mix_max_ratio is None
+            else max(1, int(round(n_base * self.cfg.gbdt_mix_max_ratio)))
+        )
         models = list(dict.fromkeys(self.cfg.gbdt_mix_models))
 
         model_imp: dict[str, NDArray[np.float64]] = {}
@@ -211,18 +217,19 @@ class GBDTImportanceMixFilter(BaseFeatureFilter):
 
         notes: list[str] = [
             f"strategy={self.cfg.gbdt_mix_strategy}, models={','.join(models)}, "
-            f"top_k_per_model={top_k}, n_folds={len(slices)}"
+            f"top_ratio={self.cfg.gbdt_mix_top_ratio_per_model} (top_k={top_k}, n_initial={n_base}), "
+            f"n_folds={len(slices)}"
         ]
         strategy = self.cfg.gbdt_mix_strategy
         if strategy == "union":
             selected = [j for j in range(p) if votes[j] >= 1]
             selected.sort(key=lambda j: (-int(votes[j]), -float(rrf[j]), j))
-            if self.cfg.gbdt_mix_max_features is not None:
-                selected = selected[: self.cfg.gbdt_mix_max_features]
+            if max_cap is not None:
+                selected = selected[:max_cap]
         elif strategy == "rrf":
             selected = [j for j in range(p) if votes[j] >= 1]
             selected.sort(key=lambda j: (-float(rrf[j]), -int(votes[j]), j))
-            cap = self.cfg.gbdt_mix_max_features or top_k
+            cap = max_cap if max_cap is not None else top_k
             selected = selected[:cap]
         else:  # "vote"
             min_v = self.cfg.gbdt_mix_min_votes
@@ -231,8 +238,8 @@ class GBDTImportanceMixFilter(BaseFeatureFilter):
                 notes.append(f"no feature reached min_votes={min_v}; fell back to top union")
                 selected = [j for j in range(p) if votes[j] >= 1]
             selected.sort(key=lambda j: (-int(votes[j]), -float(rrf[j]), j))
-            if self.cfg.gbdt_mix_max_features is not None:
-                selected = selected[: self.cfg.gbdt_mix_max_features]
+            if max_cap is not None:
+                selected = selected[:max_cap]
 
         selected_set = set(selected)
         dropped = {

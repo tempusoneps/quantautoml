@@ -1,6 +1,6 @@
 # Feature Funnel Specification & Policies: Quant AutoML Pipeline
 
-Tài liệu này cung cấp đặc tả kỹ thuật chi tiết cho phễu lọc tính năng thông minh 8 tầng (**Feature Funnel: F1 $\to$ F2 $\to$ F3 $\to$ F4 $\to$ F5 $\to$ F6 $\to$ F7 $\to$ F8**), bao gồm các công thức toán học, ngưỡng lọc, cơ chế kiểm soát rò rỉ dữ liệu và chính sách xử lý đặc thù cho từng loại đặc trưng (Continuous, Boolean, Categorical).
+Tài liệu này cung cấp đặc tả kỹ thuật chi tiết cho phễu lọc tính năng thông minh **9 tầng thống nhất** (**Feature Funnel: F1 $\to$ F2a $\to$ F2b $\to$ F3 $\to$ F4 $\to$ F5 $\to$ F6 $\to$ F7 $\to$ F8**), bao gồm các công thức toán học, ngưỡng lọc, định mức giữ feature theo `%` của `n_initial`, kiểm định `min_features` 2 lần, cơ chế kiểm soát rò rỉ dữ liệu và chính sách xử lý đặc thù cho từng loại đặc trưng (Continuous, Boolean, Categorical).
 
 ---
 
@@ -13,14 +13,15 @@ Phễu thanh lọc tính năng được thiết kế theo nguyên tắc **Single
 
 ```mermaid
 flowchart TD
-    Raw["Tập đặc trưng đầu vào (float32)\n[Continuous, Bool, Categorical]"] --> F1["F1: NaN/Inf Triage & MI Score\n(Hard Gate NaN > 60%, Discrete-aware MI)"]
-    F1 --> F2["F2: Stationarity Filter\n(AND gate: lag1_autocorr > 0.995 AND temporal_drift > 1.5)"]
-    F2 --> F3["F3: IC Stability, FDR Gate, Term Structure & Barrier-Regime\n(Rolling ICIR > 0.3, BH-FDR <= 0.05, Horizons {1,5,10,21})"]
-    F3 --> F4["F4: GBDT Importance Mix\n(XGBoost + CatBoost + LightGBM top-100 union)"]
+    Raw["Tập đặc trưng đầu vào (float32, n_initial >= min_features)\n[Continuous, Bool, Categorical]"] --> F1["F1: NaN/Inf Triage & MI Score\n(Hard Gate NaN, Winsorize Clip, Discrete-aware MI)"]
+    F1 --> F2a["F2a: Multi-Metric Variance Check (tự động bật)\n(n_unique, top_freq_ratio, |CV|, peak_var_ratio)"]
+    F2a --> F2b["F2b: Stationarity Filter\n(AND gate: lag1_autocorr & temporal_drift, adj_eq, eta2)"]
+    F2b --> F3["F3: IC Stability, FDR Gate, Term Structure & Barrier-Regime\n(Rolling ICIR, BH-FDR <= 0.05, regime_f3_max_ratio)"]
+    F3 --> F4["F4: GBDT Importance Mix (tự động bật)\n(XGBoost + CatBoost + LightGBM top gbdt_mix_top_ratio_per_model)"]
     F4 --> F5["F5: Fast Nonlinear Collinearity\n(Fast dCor AVL O(N log N))"]
     F5 --> F6["F6: IC-Behavior Hierarchical Clustering\n(Distance: 1 - |corr(IC_i, IC_j)|, Max-MI)"]
-    F6 --> F7["F7: Regime-Aware MI & Synergy\n(Bull/Bear/Sideways MI, Synergistic Pairs)"]
-    F7 --> F8["F8: Joint Mutual Information (JMI)\n(Chốt tập đa dạng <= max_features, mặc định 30)"]
+    F6 --> F7["F7: Regime-Aware MI & Synergy\n(Bull/Bear/Sideways MI, Synergistic Pairs theo synergy_top_ratio)"]
+    F7 --> F8["F8: Joint Mutual Information (JMI)\n(Chốt tập theo max_features_ratio & regime_max_ratio, validate >= min_features)"]
     F8 --> Final["Tập đặc trưng tinh tuyển (Golden Features)\nĐầu vào cho Model Tournament (Phase 3)"]
 ```
 
@@ -68,13 +69,20 @@ flowchart TD
      $$|\text{ICIR}(h_i)| \ge |\text{ICIR}(h_{i+1})| - \epsilon_{\text{tolerance}} \quad (\epsilon = 0.05)$$
   4. **Các cổng vệ sinh dữ liệu tự động bật/tắt độc lập (Train-only, thay thế hoàn toàn chặn tay):**
      - `max_adjacent_equal_ratio` (F2): loại biến lịch / biến bậc thang theo ngày/giờ có tỷ lệ nến liền kề bằng nhau vượt ngưỡng.
-     - `max_unconditional_drift` & `max_temporal_eta2` (F2): loại biến trôi trung bình độc lập và biến time-proxy theo ANOVA $\eta^2$.
-     - `dual_direction_max_temporal_eta2` (F3 `dual_gbdt`): chặn time-proxy riêng trên nhánh Direction nhưng vẫn bảo toàn biến biến động chậm cho nhánh Regime.
+     - `max_unconditional_drift` & `max_temporal_eta2` (F2b): loại biến trôi trung bình độc lập và biến time-proxy theo ANOVA $\eta^2$.
      - `min_ic_sign_consistency` (F3): yêu cầu tỷ lệ block thời gian trong Train giữ cùng dấu IC đạt ngưỡng tối thiểu.
 
 ---
 
-### 2.4. Tầng F4: Fast Nonlinear Collinearity (`collinearity.py`)
+### 2.4. Tầng F4: GBDT Importance Mix (`gbdt_mix.py` — tự động bật)
+- **Mục tiêu:** Sàng lọc đặc trưng giàu đóng góp phi tuyến ngay sau F3 bằng gain importance của bộ ba GBDT (`xgboost`, `catboost`, `lightgbm`) huấn luyện hoàn toàn trên `Train`.
+- **Quy tắc & Chiến lược gộp:**
+  - Lấy top `round(n_initial * gbdt_mix_top_ratio_per_model)` (mặc định `40%` của `n_initial`, kẹp theo số cột vào F4) từ mỗi mô hình.
+  - Gộp theo `gbdt_mix_strategy` (`"union"`, `"rrf"`, hoặc `"vote"`), có thể giới hạn thêm bằng `gbdt_mix_max_ratio`.
+
+---
+
+### 2.5. Tầng F5: Fast Nonlinear Collinearity (`collinearity.py`)
 - **Mục tiêu:** Loại bỏ đặc trưng đa cộng tuyến phi tuyến mà Pearson/Spearman bỏ sót.
 - **Phương pháp:** Tính Distance Correlation bằng thuật toán Fast AVL $\mathcal{O}(N \log N)$ (thông qua thư viện `dcor`).
 - **Quy tắc:**
@@ -84,7 +92,7 @@ flowchart TD
 
 ---
 
-### 2.5. Tầng F5: IC-Behavior Hierarchical Clustering (`clustering.py`)
+### 2.6. Tầng F6: IC-Behavior Hierarchical Clustering (`clustering.py`)
 - **Mục tiêu:** Gom cụm các chỉ báo có hành vi dự báo biến thiên đồng pha theo thời gian, tránh nhồi nhét nhiều biến thể của cùng một họ tín hiệu.
 - **Phương pháp:**
   - Ma trận đặc trưng: Chuỗi $\text{Rolling\_IC}_{w=63}(t)$ của từng feature trên target horizon.
@@ -94,7 +102,7 @@ flowchart TD
 
 ---
 
-### 2.6. Tầng F6: Regime-Aware MI & Synergy Detection (`regime_synergy.py`)
+### 2.7. Tầng F7: Regime-Aware MI & Synergy Detection (`regime_synergy.py`)
 - **Mục tiêu:** Bảo vệ các đặc trưng chuyên biệt cho từng pha thị trường và các cặp tương tác phi tuyến (Synergy / XOR).
 - **Quy tắc:**
   1. **Xác định Regime:** Chia Bull ($+1$), Bear ($-1$), Sideways ($0$) dựa trên tỷ suất lợi nhuận $h=1$ đã realized ($\text{ret}_{h1}[:t]$ dịch 1 nến), ngưỡng $\pm 0.5\sigma$ trên cửa sổ $w=63$.
@@ -105,49 +113,29 @@ flowchart TD
 
 ---
 
-### 2.7. Tầng F7: Joint Mutual Information Selector (`jmi.py`)
-- **Mục tiêu:** Chọn lọc tập ứng viên đa dạng, giàu thông tin bổ sung và ít trùng lặp trước khi chuyển sang tầng chấm điểm GBDT cuối cùng.
+### 2.8. Tầng F8: Joint Mutual Information Selector (`jmi.py`)
+- **Mục tiêu:** Chốt tập đặc trưng tinh tuyển cuối cùng (**Golden Feature Set**) đa dạng, giàu thông tin bổ sung và ít trùng lặp.
 - **Thuật toán JMI:**
   - Bước 1: Chọn feature đầu tiên có $\text{MI}(X, Y)$ cao nhất.
   - Bước $k$: Chọn feature $f \notin S$ tối đa hóa:
     $$J(f) = \sum_{s \in S} I(f, s; Y)$$
-  - Dừng lại khi số lượng đạt $\min(\text{max\_features}, n_{\text{features}})$ (mặc định $\text{max\_features} = 150$, hỗ trợ hạn mức `regime_max_features = 30`).
+  - Dừng lại khi đạt `min(p, max(min_features, round(n_initial * max_features_ratio)))` (mặc định `max_features_ratio = 0.15`, `regime_max_ratio = 0.05`).
 
 ---
 
-### 2.8. Tầng F8: GBDT Importance Mix (`gbdt_mix.py`)
-- **Mục tiêu:** Chốt tập đặc trưng tinh tuyển cuối cùng (**Golden Feature Set**) dựa trên mức độ đóng góp thực chiến (gain importance) của bộ ba mô hình GBDT (`xgboost`, `catboost`, `lightgbm`) huấn luyện hoàn toàn trên tập `Train`.
-- **Quy tắc & Chiến lược gộp:**
-  - Huấn luyện mỗi mô hình nhẹ trên `Train` (hoặc trung bình qua `gbdt_mix_n_folds` khối thời gian), lấy `gbdt_mix_top_k_per_model` (mặc định `20`) đặc trưng có importance cao nhất từ mỗi mô hình.
-  - Gộp theo chiến lược `gbdt_mix_strategy`: `"union"` (mặc định — hợp top-K của 3 mô hình, thường cho ~40–55 đặc trưng), `"rrf"` (Reciprocal Rank Fusion), hoặc `"vote"` (đồng thuận tối thiểu `gbdt_mix_min_votes` mô hình).
-
----
-
-## 3. Báo Cáo Phễu Lọc (Funnel Reporting)
+## 3. Báo Cáo Phễu Lọc & Kiểm Định `min_features`
 
 Mỗi tầng lọc trả về một đối tượng `FilterReport`:
 ```python
 @dataclass(frozen=True)
 class FilterReport:
-    stage: str                  # Tên tầng lọc (F1, F2, ...)
+    stage: str                  # Tên tầng lọc (f1_triage, f2a_variance, ...)
     n_in: int                   # Số lượng feature nhận vào
     n_out: int                  # Số lượng feature sống sót
     dropped: dict[str, str]     # Ánh xạ: tên feature -> lý do bị loại
     notes: tuple[str, ...] = () # Ghi chú vận hành (cảnh báo, missing kind, ...)
 ```
 
-Khi kết thúc pipeline, toàn bộ kết quả lọc được ghi ra artifact `01_funnel_report.json` và `02_selected_features.json` để phục vụ audit và kiểm tra suy luận độc lập.
-
----
-
-## 4. Chế Độ Tách 2 Đầu (`features.mode = "dual_gbdt"`, `dual_gbdt.py`)
-
-Bên cạnh 2 chế độ 8 tầng truyền thống (`funnel_stat` mặc định và `funnel_gbdt`), `FeatureFunnel` hỗ trợ chế độ **`dual_gbdt`** chuyên biệt cho bài toán phân loại đa lớp đối xứng lẻ (ví dụ `tb5_label` 5 lớp `{-2, -1, 0, +1, +2}`):
-
-- **Luồng 3 tầng gọn sạch (`F1 -> F2 -> f3_dual_gbdt`):**
-  1. `F1: NaNInfTriage`: lọc `exclude_patterns`, `max_nan_ratio`, sinh chỉ báo thiếu và fit ngưỡng `winsorize_quantiles` (xuất node `Clip` vào `preprocessor.onnx`).
-  2. `F2: StationarityFilter`: kiểm tra `max_lag1_autocorr`, `max_temporal_drift`, và `max_block_std_ratio` (chặn feature variance-drift).
-  3. `F3: DualHeadGBDTFilter` (`src/quantautoml/features/funnel_8/dual_gbdt.py`): tách 2 nhánh GBDT Mix + Greedy `fast_dcor` (sắp xếp theo điểm RRF gain) độc lập:
-     - **Nhánh Regime ($z = |y - m|$):** Bỏ qua cổng F3 Rank IC tuyến tính để bảo toàn nhóm feature thời gian/biến động, cân bằng lớp bằng `dual_regime_balance_power` (mặc định `0.5`), giữ tối đa `dual_regime_max_features` (mặc định `25`).
-     - **Nhánh Direction ($d = \mathbb{I}(y > m)$ trên $\{z \ge 1\}$):** Tùy chọn lọc trước F3 (`dual_direction_use_f3`, mặc định `False`), gán trọng số cường độ `dual_direction_tier_power` (mặc định `1.0`), giữ tối đa `dual_direction_max_features` (mặc định `25`).
-- **Hợp nhất cho 1 `preprocessor.onnx` duy nhất:** Gộp hai nhánh thành tập hợp có thứ tự `selected_features_` và xuất thêm `regime_feature_indices_`, `direction_feature_indices_` (cùng `regime_features`, `direction_features` trong `02_selected_features.json`) để Phase 03–05 cắt lát cột riêng cho từng đầu của `FactorizedGBDCandidate`. Với bài toán nhị phân hoặc số lớp chẵn, tự động fallback về 1 nhánh GBDT Mix + RRF-dCor (`max_features`).
+Khi kết thúc Step 2, toàn bộ kết quả lọc được ghi ra `01_funnel_report.json` và `02_selected_features.json`. Hệ thống kiểm tra ngưỡng **`min_features` (mặc định `20`) đúng 2 lần** để dừng sớm (fail-fast) bằng `FeatureSelectionError`:
+1. **Lần 1 (sau nạp dữ liệu `01_data`, trước khi split & vào `02_features`):** dừng ngay nếu `n_initial < min_features`.
+2. **Lần 2 (cuối `02_features`, sau khi lưu `01_funnel_report.json` và trước khi vào `03_models`):** dừng ngay nếu `len(selected_features_) < min_features`.

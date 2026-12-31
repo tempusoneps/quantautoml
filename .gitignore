@@ -13,9 +13,6 @@ docs/superpowers
 .claude/settings.local.json
 
 # Configuration
-config.toml
-config.*.toml
-!examples/config.*.toml
 configs/
 catboost_info/
 
