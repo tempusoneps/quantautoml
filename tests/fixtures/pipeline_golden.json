@@ -8,7 +8,6 @@
    "01_data/segments/oos.npz",
    "01_data/segments/train.npz",
    "01_data/segments/val.npz",
-   "03_models/01_tournament_report.json",
    "03_models/02_decision_report.json",
    "03_models/03_tuning_report.json",
    "04_ensemble/01_ensemble_report.json",
@@ -41,7 +40,6 @@
    {
     "artifacts": {
      "decision_report": "03_models/02_decision_report.json",
-     "tournament_report": "03_models/01_tournament_report.json",
      "tuning_report": "03_models/03_tuning_report.json"
     },
     "phase": "03_models",

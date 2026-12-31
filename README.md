@@ -348,7 +348,7 @@ tail_inversion_penalty    = 0.0
 | `models.random_state` | `42` | `int` | Hạt giống ngẫu nhiên đảm bảo tính tái lập 100%. |
 | `models.device` | `"auto"` | `"auto"` \| `"cpu"` \| `"cuda"` | Thiết bị huấn luyện GBDT: `"auto"` tự động bật GPU CUDA cho XGBoost & CatBoost nếu có GPU NVIDIA (giữ LightGBM trên CPU); `"cpu"` ép chạy 100% CPU. |
 | `models.refit_on_train_cal` | `false` | `bool` | Tùy chọn opt-in (`STATIC_5WAY`): sau khi khóa siêu tham số, trọng số SLSQP và Temperature $T$, refit lại bản sao model cuối trên `Train + Cal-A + Cal-B` (giữ nguyên `FeatureFunnel` trên `Train`, tuyệt đối không chạm `Val`/`OOS`). |
-| `models.enabled_models` | `["lightgbm", "xgboost", "catboost"]` | Tập con hợp lệ | Danh sách các họ mô hình GBDT tham gia đấu loại. |
+| `models.enabled_models` | `["lightgbm", "xgboost", "catboost"]` | Tập con hợp lệ | Danh sách các họ mô hình GBDT tham gia đấu loại. Nếu chỉ chỉ định 1 mô hình duy nhất (ví dụ `["catboost"]`), bước đấu loại `ModelTournament` được tự động bỏ qua (0 trial) và đi thẳng sang bước tuning sâu. |
 | `models.multiclass_mode` | `"factorized"` | `"factorized"` \| `"flat"` | Kiến trúc phân loại đa lớp: `"factorized"` tách 2 đầu Regime + Direction (`FactorizedGBDCandidate`), `"flat"` huấn luyện 1 mô hình đa lớp phẳng. |
 | `models.regime_balance_power` | `0.5` | `[0.0, 1.0]` | Số mũ cân bằng tần suất $w_z \propto \pi_z^{-\alpha}$ cho đầu Regime (khi suy luận tự động Bayes-invert về $q_{\text{obs}}$). |
 | `models.direction_tier_power` | `1.0` | `[0.0, 2.0]` | Số mũ trọng số cường độ $w_{\text{dir}} \propto z^{\gamma}$ trên $\{z \ge 1\}$ cho đầu Direction. |
@@ -550,7 +550,7 @@ runs/default/
 │   ├── 01_funnel_report.json                # Nhật ký chi tiết 8 tầng lọc đặc trưng (F1 -> F8): số cột vào/ra & lý do loại
 │   └── 02_selected_features.json            # Danh sách các đặc trưng tinh tuyển cuối cùng (Golden Feature Set)
 ├── 03_models/
-│   ├── 01_tournament_report.json            # Kết quả đấu loại 30 trials x 3 mô hình (LightGBM, CatBoost, XGBoost)
+│   ├── 01_tournament_report.json            # Kết quả đấu loại 30 trials x N mô hình (bỏ qua nếu enabled_models chỉ có 1 mô hình)
 │   ├── 02_decision_report.json              # Quyết định chọn Single Best Model hay Ensemble (Diversity, Marginal Gain, WF)
 │   └── 03_tuning_report.json                # Kết quả tối ưu siêu tham số chuyên sâu bằng Optuna TPE + Hyperband
 ├── 04_ensemble/

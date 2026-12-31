@@ -23,7 +23,10 @@ Tài liệu này đặc tả phần đầu của **Phase 03 (`03_models`)** tron
 flowchart TD
     In["Input: train_seg (X_train: float32, y_train) + task_type + horizon_h"] --> Guard{"y_train is None hoặc UNSUPERVISED?"}
     Guard -->|Có| Err["Raise InvalidDataError"]
-    Guard -->|Không| Split["ExpandingWalkForwardSplitter\n(n_folds=cfg.n_wf_folds, min_train_ratio=0.5, embargo_bars=horizon_h)"]
+    Guard -->|Không| SingleCheck{"len(unique(enabled_models)) == 1?"}
+    SingleCheck -->|Có| SkipTour["Bỏ qua ModelTournament (0 trial)\nDecisionType.SINGLE_MODEL\nselected_models = [only_model]"]
+    SkipTour --> Art2
+    SingleCheck -->|Không| Split["ExpandingWalkForwardSplitter\n(n_folds=cfg.n_wf_folds, min_train_ratio=0.5, embargo_bars=horizon_h)"]
 
     Split --> Loop["ModelTournament.run()\nDuyệt từng model trong enabled_models"]
     Loop --> Optuna["Optuna Study (direction='maximize')\nRandomSampler(seed=random_state + model_idx*1000)\nn_trials = cfg.tournament_trials"]
@@ -68,7 +71,7 @@ Các tham số điều khiển Phase 03a nằm trong khối `[models]` của fil
 | `ic_window` | `int \| None` | `None` | `>= 20` (hoặc `None`) | Độ dài cửa sổ con tính `fold_subwindow_ics`. Nếu `None`, tự động chọn $\max(20, \min(500, n // 4))$. |
 | `random_state` | `int` | `42` | Số nguyên | Seed cơ sở cho `RandomSampler` và quá trình huấn luyện GBDT. |
 | `device` | `Literal["auto", "cpu", "cuda"]` | `"auto"` | Thuộc tập literal | Thiết bị tính toán (`auto` tự dò GPU qua `nvidia-smi -L`). |
-| `enabled_models` | `list[str]` | `["lightgbm", "xgboost", "catboost"]` | Không rỗng; mỗi phần tử thuộc `{"lightgbm", "xgboost", "catboost"}` | Danh sách các họ mô hình GBDT tham gia giải đấu. |
+| `enabled_models` | `list[str]` | `["lightgbm", "xgboost", "catboost"]` | Không rỗng; mỗi phần tử thuộc `{"lightgbm", "xgboost", "catboost"}` | Danh sách các họ mô hình GBDT tham gia giải đấu. Nếu chỉ có đúng 1 mô hình duy nhất (sau khử trùng lặp), `run_models_stage` tự động bỏ qua `ModelTournament` (0 trial) và đi thẳng sang `DeepOptunaTuner`. |
 | `tuning_objective` | `Literal["ic_sharpe", "dual_head"]` | `"ic_sharpe"` | Thuộc tập literal | Hàm mục tiêu cho Tournament & Tuning: `"ic_sharpe"` (mặc định) hoặc `"dual_head"` (kết hợp phạt LogLoss trong Tournament và tách 2 study Optuna ở Phase 03b). |
 | `tournament_logloss_weight` | `float` | `0.25` | `>= 0.0` | Trọng số phạt vượt chuẩn LogLoss đa lớp trong Tournament khi `tuning_objective = "dual_head"` trên bài toán đa lớp: $\text{obj} = \text{ic\_sharpe} - w_{\text{ll}} \cdot (\text{mean\_logloss} - \ln C)$. |
 | `balance_direction_prior` | `bool` | `True` | Boolean | Cân bằng trọng số 50/50 giữa chiều dương và chiều âm trong từng tầng độ lớn $z \ge 1$ của Direction Head (`compute_direction_sample_weights`) nhằm triệt tiêu thiên kiến xu hướng bull/bear lịch sử của tập Train mà vẫn giữ nguyên tỷ lệ trọng số tầng $z^{\gamma}$. |
@@ -212,10 +215,10 @@ Với tổng số mẫu $N$ của `train_seg`, `n_folds = cfg.n_wf_folds`, `min_
 
 ### 5.2. Artifacts xuất ra dưới `runs/<run>/`
 
-Khi `cfg.models is not None`, `run_pipeline()` ghi hai tệp báo cáo cho Phase 03a và đăng ký đường dẫn tương đối vào `00_run_manifest.json` dưới mục `"phase": "03_models"`:
+Khi `cfg.models is not None`, `run_models_stage()` ghi báo cáo cho Phase 03a và đăng ký đường dẫn tương đối vào `00_run_manifest.json` dưới mục `"phase": "03_models"`:
 
-1. **`03_models/01_tournament_report.json`**: kết quả `tournament_result.model_dump()`, chứa toàn bộ bảng xếp hạng trial, cấu hình tốt nhất từng mô hình, mảng `oof_predictions`, `test_indices`, và `fold_test_lens`.
-2. **`03_models/02_decision_report.json`**: kết quả `decision_report.model_dump()`, ghi nhận quyết định `single_model` hay `ensemble`, danh sách `selected_models`, `pruned_models`, ma trận tương quan cặp `pairwise_correlations`, 3 chỉ số cổng và `rationale`.
+1. **`03_models/01_tournament_report.json`** *(chỉ ghi khi có $\ge 2$ mô hình duy nhất trong `enabled_models`)*: kết quả `tournament_result.model_dump()`, chứa toàn bộ bảng xếp hạng trial, cấu hình tốt nhất từng mô hình, mảng `oof_predictions`, `test_indices`, và `fold_test_lens`. Khi chỉ cấu hình 1 mô hình duy nhất, bước `ModelTournament` bị bỏ qua (0 trial, `tournament_result = None`) và tệp này không được tạo.
+2. **`03_models/02_decision_report.json`**: kết quả `decision_report.model_dump()`, ghi nhận quyết định `single_model` hay `ensemble`, danh sách `selected_models`, `pruned_models`, ma trận tương quan cặp `pairwise_correlations`, 3 chỉ số cổng và `rationale` (với 1 mô hình duy nhất: `single_model`, `rationale = "Single enabled model (...); tournament skipped."`).
 
 ---
 

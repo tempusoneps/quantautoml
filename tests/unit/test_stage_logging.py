@@ -127,6 +127,67 @@ def test_models_stage_logs_substeps(
     assert all(_DURATION_RE.search(ln) for ln in lines)
 
 
+@pytest.mark.parametrize("enabled", [["catboost"], ["catboost", "catboost"]])
+def test_models_stage_skips_tournament_for_single_enabled_model(
+    enabled: list[str],
+    tmp_path: Path,
+    make_frames,
+    build_config,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    feats, labels = make_frames(n=100)
+    cfg = build_config(feats, labels, horizon_h=5).model_copy(
+        update={"models": ModelsConfig(enabled_models=enabled)}
+    )
+    ds, split = _dummy_dataset_and_split()
+
+    class _ForbiddenTournament:
+        def __init__(self, *a: object, **k: object) -> None:
+            raise AssertionError("ModelTournament must not run when only one model is enabled")
+
+    class _ForbiddenDecision:
+        def __init__(self, *a: object, **k: object) -> None:
+            raise AssertionError("ModelDecisionEngine must not run when only one model is enabled")
+
+    seen_selected: list[list[str]] = []
+
+    class _FakeTuner:
+        def __init__(self, *a: object, **k: object) -> None: ...
+        def tune(self, selected: list[str], *a: object, **k: object) -> object:
+            seen_selected.append(list(selected))
+            cand = SimpleNamespace(
+                model_name=selected[0],
+                best_params={},
+                best_score=0.1,
+                best_ic_sharpe=0.5,
+                complexity_score=1.0,
+            )
+            return SimpleNamespace(tuned_candidates=[cand], study_summaries={})
+
+    monkeypatch.setattr(models_stage, "ModelTournament", _ForbiddenTournament)
+    monkeypatch.setattr(models_stage, "ModelDecisionEngine", _ForbiddenDecision)
+    monkeypatch.setattr(models_stage, "DeepOptunaTuner", _FakeTuner)
+
+    outcome = run_models_stage(RunContext(cfg=cfg, out=tmp_path), ds, split, None)
+    assert outcome.tournament_result is None
+    assert outcome.decision_report is not None
+    assert outcome.decision_report.decision == DecisionType.SINGLE_MODEL
+    assert outcome.decision_report.selected_models == ["catboost"]
+    assert seen_selected == [["catboost"]]
+
+    models_dir = tmp_path / "03_models"
+    assert not (models_dir / "01_tournament_report.json").exists()
+    assert (models_dir / "02_decision_report.json").is_file()
+    assert (models_dir / "03_tuning_report.json").is_file()
+    assert set(outcome.phase["artifacts"]) == {"decision_report", "tuning_report"}  # type: ignore[arg-type]
+
+    lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[03_models] ")]
+    assert [ln.split()[1].rstrip(":") for ln in lines] == ["decision", "tuning"]
+    assert "tournament skipped" in lines[0]
+    assert all(_DURATION_RE.search(ln) for ln in lines)
+
+
 def test_ensemble_stage_logs_substeps(
     tmp_path: Path, make_frames, build_config, monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
