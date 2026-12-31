@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 1240 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="step03a-models-title step03a-models-desc" id="d-03a-model-selection-root">
         <title id="step03a-models-title">Step 03a GBDT Trio Tournament and Decision Engine</title>
-        <desc id="step03a-models-desc">Eight-node model selection flow running an equal-budget Walk-Forward tournament across LightGBM, XGBoost, and CatBoost, followed by three hard decision gates for correlation pruning, marginal gain, and Walk-Forward consistency to select either an ensemble or a single best model.</desc>
+        <desc id="step03a-models-desc">Eight-node model selection flow running an equal-budget Walk-Forward tournament across enabled GBDT candidates (automatically skipped when only one unique model is enabled), followed by three hard decision gates for correlation pruning, marginal gain, and Walk-Forward consistency to select either an ensemble or a single best model.</desc>
 
         <defs>
       <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
@@ -181,7 +181,7 @@
         <text x="104" y="258" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">TRIO</text>
         <text x="210" y="282" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">GBDT Trio Tournament</text>
         <text x="210" y="302" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">LightGBM · XGBoost · CatBoost</text>
-        <text x="210" y="318" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">RandomSampler · 30 trials / model</text>
+        <text x="210" y="318" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">RandomSampler · 30 trials (skip if 1 model)</text>
         <text x="210" y="334" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">flat or factorized (Dir + Regime)</text>
 
         <!-- N3: Sub-Window IC Sharpe Ranking -->
@@ -237,9 +237,9 @@
         <rect x="902" y="324" width="52" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
         <text x="928" y="334" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">REPORT</text>
         <text x="1030" y="362" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">SINGLE_MODEL &amp; Artifacts</text>
-        <text x="1030" y="384" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">any gate FAIL -&gt; [best_single]</text>
+        <text x="1030" y="384" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">1 enabled model or gate FAIL -&gt; [single]</text>
         <text x="1030" y="402" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">rationale + pairwise_correlations</text>
-        <text x="1030" y="424" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">03_models/01_tournament_report.json</text>
+        <text x="1030" y="424" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">01_tournament_report.json (if &gt;=2 models)</text>
         <text x="1030" y="440" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">03_models/02_decision_report.json</text>
         <text x="1030" y="460" fill="#2e5aa8" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">selected_models -&gt; Phase 03b</text>
 

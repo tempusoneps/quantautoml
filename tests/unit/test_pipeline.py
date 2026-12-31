@@ -103,20 +103,18 @@ def test_run_pipeline_with_models_writes_reports(
     out = tmp_path / "out"
     result = run_pipeline(cfg, out)
 
-    assert result.tournament_result is not None
+    assert result.tournament_result is None
     assert result.decision_report is not None
     assert result.tuning_result is not None
 
     models_dir = out / "03_models"
-    assert (models_dir / "01_tournament_report.json").is_file()
+    assert not (models_dir / "01_tournament_report.json").exists()
     assert (models_dir / "02_decision_report.json").is_file()
     assert (models_dir / "03_tuning_report.json").is_file()
 
-    t_rep = json.loads((models_dir / "01_tournament_report.json").read_text())
-    assert len(t_rep["rankings"]) == 2
-
     d_rep = json.loads((models_dir / "02_decision_report.json").read_text())
-    assert d_rep["decision"] in ("single_model", "ensemble")
+    assert d_rep["decision"] == "single_model"
+    assert d_rep["selected_models"] == ["lightgbm"]
 
     tune_rep = json.loads((models_dir / "03_tuning_report.json").read_text())
     assert len(tune_rep["tuned_candidates"]) == 1
