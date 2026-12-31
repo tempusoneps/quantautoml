@@ -1,7 +1,7 @@
-# Quant AutoML Pipeline Configuration — Dual-Head Accuracy Architecture (dual_gbdt + Dual-Head Optuna)
-# Spec: docs/superpowers/specs/2026-12-17-dual-head-accuracy-design.md
+# Quant AutoML Pipeline Default Configuration
+# Unified 9-Stage Feature Funnel (F1 -> F2a -> F2b -> F3 -> F4 GBDT Mix -> F5 -> F6 -> F7 -> F8)
 # Reference: docs/CONFIGURATION.md
-# Run manually (RULE-4): uv run quantautoml run --config examples/config.dual_gbdt.toml --out runs/dec17_04
+# Run manually (RULE-4): uv run quantautoml run --config config.default.toml --out runs/default
 
 [data]
 features_path = "datasets/feature.parquet"
@@ -21,17 +21,23 @@ horizon_h = 52
 static_ratios = [60, 10, 10, 10, 10]
 
 [features]
-mode = "dual_gbdt"
+# Unified leakage-free 9-stage funnel (F2a variance & F4 GBDT importance mix always active)
+# All feature budgets are ratios of n_initial (initial feature count before F1)
 ic_horizons = { 1 = "fwd_ret_1", 5 = "fwd_ret_5", 10 = "fwd_ret_10", 21 = "fwd_ret_21" }
 target_horizon = 5
 price_col = "Close"
-icir_min = 0.30
-fdr_alpha = 0.05
-rolling_window = 63
-monotonic_tolerance = 0.05
-regime_f3_top_k = 0
-dcor_threshold = 0.85
+min_features = 20
+
+# F1: NaN/Inf triage & winsorization
 max_nan_ratio = 0.45
+winsorize_quantiles = [0.005, 0.995]
+
+# F2a: Multi-metric variance check (auto-enabled)
+min_unique_ratio = 0.0
+max_top_freq_ratio = 0.995
+min_cv = 1e-6
+
+# F2b: Stationarity & temporal hygiene
 max_temporal_drift = 1.2
 max_unconditional_drift = 1.2
 max_block_std_ratio = 3.5
@@ -39,11 +45,20 @@ max_adjacent_equal_ratio = 0.85
 temporal_eta2_blocks = 8
 max_lag1_autocorr = 0.995
 stationarity_blocks = 4
-min_ic_sign_consistency = 0.75
-winsorize_quantiles = [0.005, 0.995]
 exclude_patterns = []
+
+# F3: Rolling IC stability, BH-FDR & barrier-regime rescue
+icir_min = 0.30
+fdr_alpha = 0.05
+rolling_window = 63
+monotonic_tolerance = 0.05
+min_ic_sign_consistency = 0.75
+regime_mi_ir_min = 0.5
+regime_f3_max_ratio = 0.25
+
+# F4: 3-model GBDT importance mix (auto-enabled)
 gbdt_mix_models = ["xgboost", "catboost", "lightgbm"]
-gbdt_mix_top_k_per_model = 100
+gbdt_mix_top_ratio_per_model = 0.40
 gbdt_mix_strategy = "union"
 gbdt_mix_min_votes = 2
 gbdt_mix_n_folds = 1
@@ -51,13 +66,15 @@ gbdt_mix_n_estimators = 150
 gbdt_mix_max_depth = 5
 gbdt_mix_device = "cpu"
 gbdt_mix_random_state = 42
-dual_regime_max_features = 25
-dual_direction_max_features = 18
-dual_direction_use_f3 = true
-dual_direction_max_temporal_eta2 = 0.12
-dual_regime_balance_power = 0.5
-dual_direction_tier_power = 1.0
-dual_direction_balance_prior = true
+
+# F5 -> F8: Collinearity, IC clustering, regime synergy & JMI selection
+dcor_threshold = 0.85
+cluster_distance = 0.30
+mi_floor = 0.0
+synergy_delta = 0.01
+synergy_top_ratio = 0.15
+max_features_ratio = 0.15
+regime_max_ratio = 0.05
 
 [models]
 tournament_trials = 30

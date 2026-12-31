@@ -18,7 +18,6 @@ _MID_NAN_LABEL = -1
 _H1 = 1
 _N_BINS = 5
 _MIN_REGIME_SAMPLES = 50
-_TOP_K_SYNERGY = 30
 _MIN_SIGMA_OBS = 2
 _NULL_QUANTILE = 0.99
 _REGIME_NAMES: dict[int, str] = {1: "Bull", -1: "Bear", 0: "Sideways"}
@@ -207,7 +206,11 @@ class RegimeSynergyFilter(BaseFeatureFilter):
         overall = np.asarray(
             [mi(codes[:, j], _N_BINS) for j in range(p)], dtype=np.float64
         )
-        top = sorted(sorted(range(p), key=lambda j: (-overall[j], j))[:_TOP_K_SYNERGY])
+        n_base = ctx.n_initial_features if ctx.n_initial_features is not None else p
+        synergy_top_k = min(
+            p, max(self.cfg.min_features, 2, int(round(n_base * self.cfg.synergy_top_ratio)))
+        )
+        top = sorted(sorted(range(p), key=lambda j: (-overall[j], j))[:synergy_top_k])
         # Null of the interaction gain. With Xi, Xj independent of Y, 2N * I(Xi,Xj;Y) ~
         # chi2((Bi*Bj - 1)(C - 1)) and 2N * I(Xk;Y) ~ chi2((Bk - 1)(C - 1)); the gain is
         # the G-statistic of the Y x (Xi,Xj) interaction left after both main effects, so

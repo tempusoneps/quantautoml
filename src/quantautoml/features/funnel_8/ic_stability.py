@@ -148,9 +148,10 @@ class ICStabilityFilter(BaseFeatureFilter):
         )
         dir_ok = icir_ok & sign_ok & fdr_ok & mono_ok & block_sign_ok
 
-        # Track 2: Barrier-Regime Debiased MI-IR + BH-FDR (multiclass only, opt-out via 0)
+        # Track 2: Barrier-Regime Debiased MI-IR + BH-FDR (multiclass only, opt-out via 0.0)
+        n_base = ctx.n_initial_features if ctx.n_initial_features is not None else p
         use_regime = (
-            ctx.task_type == TaskType.MULTICLASS_CLASSIFICATION and cfg.regime_max_features > 0
+            ctx.task_type == TaskType.MULTICLASS_CLASSIFICATION and cfg.regime_max_ratio > 0.0
         )
         if use_regime:
             reg = score_barrier_regime_features(
@@ -169,17 +170,23 @@ class ICStabilityFilter(BaseFeatureFilter):
             reg_mi = np.zeros(p, dtype=np.float64)
             reg_mi_ir = np.zeros(p, dtype=np.float64)
 
+        regime_f3_cap: int | None
+        if cfg.regime_f3_max_ratio is None:
+            regime_f3_cap = None
+        elif cfg.regime_f3_max_ratio == 0.0:
+            regime_f3_cap = 0
+        else:
+            regime_f3_cap = max(1, int(round(n_base * cfg.regime_f3_max_ratio)))
+
         rescue_candidates = [j for j in range(p) if not dir_ok[j] and reg_ok[j]]
-        rescue_capped = (
-            cfg.regime_f3_top_k is not None and len(rescue_candidates) > cfg.regime_f3_top_k
-        )
+        rescue_capped = regime_f3_cap is not None and len(rescue_candidates) > regime_f3_cap
         if rescue_capped:
-            assert cfg.regime_f3_top_k is not None
+            assert regime_f3_cap is not None
             ranked = sorted(
                 rescue_candidates,
                 key=lambda j: (-float(reg_mi_ir[j]), -float(reg_mi[j]), j),
             )
-            rescued_set = set(ranked[: cfg.regime_f3_top_k])
+            rescued_set = set(ranked[:regime_f3_cap])
         else:
             rescued_set = set(rescue_candidates)
 
@@ -210,8 +217,8 @@ class ICStabilityFilter(BaseFeatureFilter):
                 )
             if reg_ok[j] and rescue_capped:
                 failed.append(
-                    f"regime_f3_top_k: ranked outside top {cfg.regime_f3_top_k} "
-                    f"(mi_ir={reg_mi_ir[j]:.4g}, mi={reg_mi[j]:.4g})"
+                    f"regime_f3_max_ratio={cfg.regime_f3_max_ratio}: ranked outside top "
+                    f"{regime_f3_cap} (mi_ir={reg_mi_ir[j]:.4g}, mi={reg_mi[j]:.4g})"
                 )
             dropped[name] = "; ".join(failed)
 
@@ -228,7 +235,8 @@ class ICStabilityFilter(BaseFeatureFilter):
         if rescue_capped:
             notes = (
                 f"barrier-regime track rescued {len(regime_only)}/{len(rescue_candidates)} "
-                f"non-directional feature(s) (capped at regime_f3_top_k={cfg.regime_f3_top_k})",
+                f"non-directional feature(s) (capped at {regime_f3_cap} via "
+                f"regime_f3_max_ratio={cfg.regime_f3_max_ratio}, n_initial={n_base})",
             )
         elif regime_only:
             notes = (

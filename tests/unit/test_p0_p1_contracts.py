@@ -103,8 +103,10 @@ def test_p0_p1_config_schemas_and_example_toml_validation() -> None:
     assert mcfg.balance_direction_prior is True
     assert mcfg.tail_inversion_penalty == 0.0
 
-    fcfg = FeaturesConfig(mode="dual_gbdt")
-    assert fcfg.dual_direction_balance_prior is True
+    fcfg = FeaturesConfig(ic_horizons={5: "fwd_ret_5"}, target_horizon=5)
+    assert fcfg.min_features == 20
+    assert fcfg.max_features_ratio == pytest.approx(0.15)
+    assert fcfg.regime_max_ratio == pytest.approx(0.05)
 
     with pytest.raises(ValidationError):
         ExecutionConfig(edge_center_method="mode")  # type: ignore[arg-type]
@@ -115,8 +117,9 @@ def test_p0_p1_config_schemas_and_example_toml_validation() -> None:
     with pytest.raises(ValidationError):
         ModelsConfig(tail_inversion_penalty=-0.1)
 
-    example_path = Path(__file__).resolve().parents[2] / "examples" / "config.dual_gbdt.toml"
-    loaded = load_config(example_path)
+    default_path = Path(__file__).resolve().parents[2] / "config.default.toml"
+    loaded = load_config(default_path)
+    assert loaded.features is not None and loaded.features.min_features == 20
     assert loaded.models is not None and loaded.models.balance_direction_prior is True
     assert loaded.models.tail_inversion_penalty > 0.0
     assert loaded.execution is not None

@@ -91,12 +91,12 @@ _ALLOWED_MODELS = {"lightgbm", "xgboost", "catboost"}
 
 
 class FeaturesConfig(_Strict):
-    mode: Literal["funnel_stat", "funnel_gbdt", "dual_gbdt"] = "funnel_stat"
     ic_horizons: dict[int, str] = Field(default_factory=dict)
     target_horizon: int | None = None
     # Ingestion derives any ic_horizons column missing from the labels file as
     # fwd_ret_h = price[t+h] / price[t] - 1 using this feature column.
     price_col: str = "Close"
+    min_features: int = Field(default=20, ge=1)
     icir_min: float = 0.30
     fdr_alpha: float = Field(default=0.05, gt=0.0, le=0.05)
     rolling_window: int = Field(default=63, ge=2)
@@ -118,34 +118,27 @@ class FeaturesConfig(_Strict):
     min_ic_sign_consistency: float | None = Field(default=None, gt=0.0, le=1.0)
     winsorize_quantiles: tuple[float, float] | None = None
     exclude_patterns: list[str] = Field(default_factory=list)
-    max_features: int = Field(default=30, ge=1)
+    max_features_ratio: float = Field(default=0.15, gt=0.0, le=1.0)
     monotonic_tolerance: float = Field(default=0.05, ge=0.0)
     mi_floor: float = Field(default=0.0, ge=0.0)
     synergy_delta: float = Field(default=0.01, ge=0.0)
-    regime_max_features: int = Field(default=20, ge=0)
+    synergy_top_ratio: float = Field(default=0.15, gt=0.0, le=1.0)
+    regime_max_ratio: float = Field(default=0.05, ge=0.0, le=1.0)
     regime_mi_ir_min: float = Field(default=0.5, ge=0.0)
-    regime_f3_top_k: int | None = Field(default=None, ge=0)
+    regime_f3_max_ratio: float | None = Field(default=0.25, ge=0.0, le=1.0)
     # F4: 3-model GBDT importance mix (before collinearity/clustering/regime/JMI)
     gbdt_mix_models: list[str] = Field(
         default_factory=lambda: ["xgboost", "catboost", "lightgbm"]
     )
-    gbdt_mix_top_k_per_model: int = Field(default=100, ge=1)
+    gbdt_mix_top_ratio_per_model: float = Field(default=0.40, gt=0.0, le=1.0)
     gbdt_mix_strategy: Literal["union", "rrf", "vote"] = "union"
     gbdt_mix_min_votes: int = Field(default=2, ge=1)
-    gbdt_mix_max_features: int | None = Field(default=None, ge=1)
+    gbdt_mix_max_ratio: float | None = Field(default=None, gt=0.0, le=1.0)
     gbdt_mix_n_folds: int = Field(default=1, ge=1)
     gbdt_mix_n_estimators: int = Field(default=150, ge=10)
     gbdt_mix_max_depth: int = Field(default=5, ge=2, le=12)
     gbdt_mix_device: Literal["auto", "cpu", "cuda"] = "cpu"
     gbdt_mix_random_state: int = Field(default=42)
-    # Dual-head GBDT feature selection (mode == "dual_gbdt")
-    dual_regime_max_features: int = Field(default=25, ge=1)
-    dual_direction_max_features: int = Field(default=25, ge=1)
-    dual_direction_use_f3: bool = False
-    dual_direction_max_temporal_eta2: float | None = Field(default=None, gt=0.0, lt=1.0)
-    dual_regime_balance_power: float = Field(default=0.5, ge=0.0, le=1.0)
-    dual_direction_tier_power: float = Field(default=1.0, ge=0.0, le=2.0)
-    dual_direction_balance_prior: bool = True
 
     @field_validator("winsorize_quantiles")
     @classmethod
@@ -173,24 +166,20 @@ class FeaturesConfig(_Strict):
         return v
 
     @model_validator(mode="after")
-    def _validate_mode_requirements(self) -> Self:
-        needs_ic = self.mode != "dual_gbdt" or self.dual_direction_use_f3
-        if needs_ic:
-            if not self.ic_horizons or self.target_horizon is None:
-                raise ValueError(
-                    f"features.ic_horizons and features.target_horizon are required for {self.mode}"
-                )
-            if self.target_horizon not in self.ic_horizons:
-                raise ValueError("features.target_horizon must be a key of features.ic_horizons")
-        elif self.target_horizon is not None and self.ic_horizons and self.target_horizon not in self.ic_horizons:
+    def _validate_feature_constraints(self) -> Self:
+        if not self.ic_horizons or self.target_horizon is None:
+            raise ValueError(
+                "features.ic_horizons and features.target_horizon are required"
+            )
+        if self.target_horizon not in self.ic_horizons:
             raise ValueError("features.target_horizon must be a key of features.ic_horizons")
-        if (
-            self.mode in ("funnel_gbdt", "dual_gbdt")
-            and self.gbdt_mix_strategy == "vote"
-            and self.gbdt_mix_min_votes > len(self.gbdt_mix_models)
-        ):
+        if self.gbdt_mix_strategy == "vote" and self.gbdt_mix_min_votes > len(self.gbdt_mix_models):
             raise ValueError(
                 "features.gbdt_mix_min_votes cannot exceed len(features.gbdt_mix_models)"
+            )
+        if self.regime_max_ratio > 0.0 and self.regime_max_ratio >= self.max_features_ratio:
+            raise ValueError(
+                "features.regime_max_ratio must be 0.0 or strictly less than features.max_features_ratio"
             )
         return self
 

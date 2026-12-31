@@ -1,4 +1,4 @@
-"""FeatureFunnel: chain the leakage-free filters F1 -> F2 -> F3 -> F4 -> F5 -> F6 -> F7 -> F8."""
+"""FeatureFunnel: chain the leakage-free 9-stage filters F1 -> F2a -> F2b -> F3 -> F4 -> F5 -> F6 -> F7 -> F8."""
 
 from __future__ import annotations
 
@@ -28,7 +28,6 @@ from quantautoml.features.base import (
     StationarityFilter,
 )
 from quantautoml.features.funnel_8 import (
-    DualHeadGBDTFilter,
     FastNonlinearCollinearityFilter,
     GBDTImportanceMixFilter,
     ICBehaviorClusterFilter,
@@ -39,35 +38,17 @@ from quantautoml.features.funnel_8 import (
 
 StageFactory = Callable[[FeaturesConfig], BaseFeatureFilter]
 
-FUNNEL_STAGE_FACTORIES: dict[str, tuple[StageFactory, ...]] = {
-    "funnel_stat": (
-        NaNInfTriage,
-        MultiMetricVarianceFilter,
-        StationarityFilter,
-        ICStabilityFilter,
-        FastNonlinearCollinearityFilter,
-        ICBehaviorClusterFilter,
-        RegimeSynergyFilter,
-        JMIFeatureSelector,
-    ),
-    "funnel_gbdt": (
-        NaNInfTriage,
-        StationarityFilter,
-        ICStabilityFilter,
-        GBDTImportanceMixFilter,
-        FastNonlinearCollinearityFilter,
-        ICBehaviorClusterFilter,
-        RegimeSynergyFilter,
-        JMIFeatureSelector,
-    ),
-    "dual_gbdt": (
-        NaNInfTriage,
-        StationarityFilter,
-        DualHeadGBDTFilter,
-    ),
-}
-
-STAGE_FACTORIES: tuple[StageFactory, ...] = FUNNEL_STAGE_FACTORIES["funnel_stat"]
+STAGE_FACTORIES: tuple[StageFactory, ...] = (
+    NaNInfTriage,
+    MultiMetricVarianceFilter,
+    StationarityFilter,
+    ICStabilityFilter,
+    GBDTImportanceMixFilter,
+    FastNonlinearCollinearityFilter,
+    ICBehaviorClusterFilter,
+    RegimeSynergyFilter,
+    JMIFeatureSelector,
+)
 
 SKIPPED_NOTE = "skipped: no features left"
 
@@ -103,14 +84,30 @@ class FeatureFunnel:
     def __init__(self, cfg: FeaturesConfig) -> None:
         self.cfg = cfg
         self.selected_features_: tuple[str, ...] = ()
-        self.regime_feature_indices_: tuple[int, ...] | None = None
-        self.direction_feature_indices_: tuple[int, ...] | None = None
         self.reports_: tuple[FilterReport, ...] = ()
         self.is_fitted_: bool = False
         self._stages: tuple[BaseFeatureFilter, ...] = ()
         self._n_features_in: int = 0
 
-    def fit(self, split: SplitResult, dataset: Dataset) -> Self:
+    def validate_min_features(self) -> None:
+        """Raise FeatureSelectionError if surviving features fall below ``cfg.min_features``."""
+        if not self.is_fitted_:
+            raise FeatureSelectionError("FeatureFunnel: validate_min_features called before fit")
+        n_selected = len(self.selected_features_)
+        if n_selected < self.cfg.min_features:
+            trace = ", ".join(f"{r.stage}:{r.n_in}->{r.n_out}" for r in self.reports_)
+            raise FeatureSelectionError(
+                f"FeatureFunnel: selected {n_selected} features < min_features={self.cfg.min_features} "
+                f"(initial={self._n_features_in}; stages: {trace}). Stopping pipeline."
+            )
+
+    def fit(
+        self,
+        split: SplitResult,
+        dataset: Dataset,
+        *,
+        enforce_min_features: bool = True,
+    ) -> Self:
         train = split.train
         if dataset.task_type is None or dataset.task_type == TaskType.UNSUPERVISED:
             raise InvalidDataError("FeatureFunnel: a supervised task is required")
@@ -122,11 +119,15 @@ class FeatureFunnel:
             raise InvalidDataError(
                 f"FeatureFunnel: {len(names)} feature names for {train.X.shape[1]} Train columns"
             )
+        n_initial = train.X.shape[1]
+        if n_initial < self.cfg.min_features:
+            raise FeatureSelectionError(
+                f"FeatureFunnel: initial dataset has {n_initial} features < "
+                f"min_features={self.cfg.min_features}. Stopping pipeline before feature selection."
+            )
 
         self.is_fitted_ = False
         self.selected_features_, self.reports_, self._stages = (), (), ()
-        self.regime_feature_indices_ = None
-        self.direction_feature_indices_ = None
         labels = {k: np.asarray(v, dtype=np.float32) for k, v in train.labels_aux.items()}
         report = dataset.report
         discrete = set(report.bool_columns_cast) | set(report.string_columns_encoded)
@@ -136,7 +137,7 @@ class FeatureFunnel:
         X: NDArray[np.float32] = train.X
         fitted: list[BaseFeatureFilter] = []
         reports: list[FilterReport] = []
-        for factory in FUNNEL_STAGE_FACTORIES[self.cfg.mode]:
+        for factory in STAGE_FACTORIES:
             stage = factory(self.cfg)
             if not names:
                 skipped = FilterReport(
@@ -153,6 +154,7 @@ class FeatureFunnel:
                 n_classes=n_classes,
                 regime_only_features=tuple(n for n in names if n in regime_only),
                 regime_mi_scores={n: regime_mi[n] for n in names if n in regime_mi},
+                n_initial_features=n_initial,
             )
             t_stage = time.perf_counter()
             stage.fit(X, train.y, ctx)
@@ -169,18 +171,17 @@ class FeatureFunnel:
             if isinstance(stage, ICStabilityFilter):
                 regime_only = set(stage.regime_only_features_)
                 regime_mi = dict(stage.regime_mi_)
-            if isinstance(stage, DualHeadGBDTFilter):
-                self.regime_feature_indices_ = stage.regime_feature_indices_
-                self.direction_feature_indices_ = stage.direction_feature_indices_
             names = stage.output_names_
             fitted.append(stage)
             reports.append(stage.report_)
 
         self._stages = tuple(fitted)
-        self._n_features_in = train.X.shape[1]
+        self._n_features_in = n_initial
         self.selected_features_ = names
         self.reports_ = tuple(reports)
         self.is_fitted_ = True
+        if enforce_min_features:
+            self.validate_min_features()
         return self
 
     def preprocessor_spec(self) -> PreprocessorSpec:

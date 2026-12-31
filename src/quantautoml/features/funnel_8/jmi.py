@@ -17,7 +17,7 @@ _N_BINS = 10
 
 
 class JMIFeatureSelector(BaseFeatureFilter):
-    """Greedy JMI: keep the ``min(cfg.max_features, n_features)`` best features.
+    """Greedy JMI: keep up to ``max(min_features, round(n_initial * max_features_ratio))`` best features.
 
     Every feature is discretized into 10 quantile bins (edges from the Train rows with
     ``y != -1``; duplicate edges collapse into fewer bins; constant / all-NaN columns
@@ -97,7 +97,9 @@ class JMIFeatureSelector(BaseFeatureFilter):
     def _fit(self, X: NDArray[np.float32], y: NDArray[np.int32], ctx: FitContext) -> None:
         names = ctx.feature_names
         p = len(names)
-        k = min(self.cfg.max_features, p)
+        n_base = ctx.n_initial_features if ctx.n_initial_features is not None else p
+        target_k = max(self.cfg.min_features, int(round(n_base * self.cfg.max_features_ratio)))
+        k = min(target_k, p)
         rows = y != _MID_NAN_LABEL
         classes, yc_raw = np.unique(y[rows], return_inverse=True)
         yc = yc_raw.astype(np.intp)
@@ -117,11 +119,13 @@ class JMIFeatureSelector(BaseFeatureFilter):
             if use_quota
             else None
         )
-        regime_budget = (
-            min(self.cfg.regime_max_features, max(0, self.cfg.max_features - 1))
-            if use_quota
-            else None
-        )
+        if not use_quota:
+            regime_budget = None
+        elif self.cfg.regime_max_ratio == 0.0:
+            regime_budget = 0
+        else:
+            raw_reg_budget = max(1, int(round(n_base * self.cfg.regime_max_ratio)))
+            regime_budget = min(raw_reg_budget, max(0, target_k - 1))
         order = self._greedy(
             codes,
             n_bins,
@@ -139,14 +143,20 @@ class JMIFeatureSelector(BaseFeatureFilter):
             if j not in chosen:
                 if use_quota and nm in regime_set and len(order) < k:
                     dropped[nm] = (
-                        f"not selected by JMI (regime_max_features={self.cfg.regime_max_features} "
-                        f"quota reached)"
+                        f"not selected by JMI (regime_max_ratio={self.cfg.regime_max_ratio} -> "
+                        f"budget={regime_budget} reached)"
                     )
                 else:
-                    dropped[nm] = f"not selected by JMI (rank > max_features={self.cfg.max_features})"
+                    dropped[nm] = (
+                        f"not selected by JMI (rank > target_k={target_k} from "
+                        f"max_features_ratio={self.cfg.max_features_ratio}, n_initial={n_base})"
+                    )
         notes: tuple[str, ...] = ()
         if dropped:
-            notes = (f"truncated {p} features to max_features={self.cfg.max_features}",)
+            notes = (
+                f"truncated {p} features to target_k={target_k} "
+                f"(max_features_ratio={self.cfg.max_features_ratio}, n_initial={n_base})",
+            )
 
         self.mi_ = {nm: float(marginal[j]) for j, nm in enumerate(names)}
         self.selected_order_ = tuple(names[j] for j in order)

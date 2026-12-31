@@ -34,8 +34,6 @@ def run_models_stage(
 
     models_dir = out / "03_models"
     train_seg = funnel.transform(split.train) if funnel is not None else split.train
-    reg_idx = funnel.regime_feature_indices_ if funnel is not None else None
-    dir_idx = funnel.direction_feature_indices_ if funnel is not None else None
 
     t0 = time.perf_counter()
     tournament = ModelTournament(cfg.models, dataset.task_type)
@@ -43,8 +41,6 @@ def run_models_stage(
         train_seg.X,
         train_seg.y,
         embargo_bars=cfg.split.horizon_h,
-        regime_feature_idx=reg_idx,
-        direction_feature_idx=dir_idx,
     )
     tournament_path = models_dir / "01_tournament_report.json"
     dump_json(tournament_path, tournament_result.model_dump())
@@ -69,8 +65,6 @@ def run_models_stage(
         train_seg.X,
         train_seg.y,
         embargo_bars=cfg.split.horizon_h,
-        regime_feature_idx=reg_idx,
-        direction_feature_idx=dir_idx,
     )
     log_step("03_models", "tuning", t0, f"{len(tuning_result.tuned_candidates)} models")
     tuning_payload = {

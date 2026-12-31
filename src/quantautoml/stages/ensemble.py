@@ -60,8 +60,6 @@ def prepare_calibration_inputs(
     reg_pow = cfg.models.regime_balance_power if cfg.models is not None else 0.5
     dir_pow = cfg.models.direction_tier_power if cfg.models is not None else 1.0
     bal_dir = cfg.models.balance_direction_prior if cfg.models is not None else True
-    reg_idx = funnel.regime_feature_indices_ if funnel is not None else None
-    dir_idx = funnel.direction_feature_indices_ if funnel is not None else None
 
     if split.cal_b is not None and split.cal_a is not None:
         cal_b_seg = funnel.transform(split.cal_b) if funnel is not None else split.cal_b
@@ -91,8 +89,6 @@ def prepare_calibration_inputs(
                 regime_balance_power=reg_pow,
                 direction_tier_power=dir_pow,
                 balance_direction_prior=bal_dir,
-                regime_feature_idx=reg_idx,
-                direction_feature_idx=dir_idx,
             )
     elif (
         split.oof_folds is not None
@@ -119,8 +115,6 @@ def prepare_calibration_inputs(
             regime_balance_power=reg_pow,
             direction_tier_power=dir_pow,
             balance_direction_prior=bal_dir,
-            regime_feature_idx=reg_idx,
-            direction_feature_idx=dir_idx,
         )
         cal_b_cands = fit_oof_candidates(
             tuning_result.tuned_candidates,
@@ -134,8 +128,6 @@ def prepare_calibration_inputs(
             regime_balance_power=reg_pow,
             direction_tier_power=dir_pow,
             balance_direction_prior=bal_dir,
-            regime_feature_idx=reg_idx,
-            direction_feature_idx=dir_idx,
         )
         cal_a_seg = Segment(
             X=train_transformed.X[cal_a_idx],

@@ -156,7 +156,12 @@ def test_features_section_parses(write_toml, valid_toml: str) -> None:
     assert cfg.features.max_top_freq_ratio == 0.995
     assert cfg.features.min_cv == 1e-6
     assert cfg.features.max_peak_var_ratio is None
-    assert cfg.features.max_features == 30
+    assert cfg.features.min_features == 20
+    assert cfg.features.max_features_ratio == pytest.approx(0.15)
+    assert cfg.features.regime_max_ratio == pytest.approx(0.05)
+    assert cfg.features.regime_f3_max_ratio == pytest.approx(0.25)
+    assert cfg.features.gbdt_mix_top_ratio_per_model == pytest.approx(0.40)
+    assert cfg.features.synergy_top_ratio == pytest.approx(0.15)
     assert cfg.features.monotonic_tolerance == 0.05
 
 

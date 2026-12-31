@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import time
 
 from quantautoml.artifacts import dump_json, phase_record, rel, save_segment
+from quantautoml.common.exceptions import FeatureSelectionError
 from quantautoml.common.types import Dataset, SplitResult
 from quantautoml.data.ingestion import DataIngestion
 from quantautoml.data.splitter import AdaptiveTimeSeriesSplitter
@@ -31,6 +32,11 @@ def run_data_stage(ctx: RunContext) -> DataOutcome:
         t0,
         f"{dataset.X.shape[0]} rows, {dataset.X.shape[1]} features",
     )
+    if cfg.features is not None and dataset.X.shape[1] < cfg.features.min_features:
+        raise FeatureSelectionError(
+            f"01_data: dataset has {dataset.X.shape[1]} features < "
+            f"features.min_features={cfg.features.min_features}. Stopping pipeline."
+        )
 
     t0 = time.perf_counter()
     split = AdaptiveTimeSeriesSplitter(

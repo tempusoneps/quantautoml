@@ -222,14 +222,14 @@ ignore_other_columns = true
 
 ---
 
-## Phase 2 — 8-Stage Leakage-Free Feature Funnel (`[features]`)
+## Phase 2 — Unified 9-Stage Leakage-Free Feature Funnel (`[features]`)
 
 ```toml
 [features]
-mode = "funnel_stat"            # "funnel_stat" (mặc định) | "funnel_gbdt" (kèm F4 GBDT Mix) | "dual_gbdt" (tách nhánh Regime & Direction)
 ic_horizons = { 1 = "fwd_ret_1", 5 = "fwd_ret_5", 10 = "fwd_ret_10", 21 = "fwd_ret_21" }
 target_horizon = 5
 price_col = "Close"
+min_features = 20
 icir_min = 0.30
 fdr_alpha = 0.05
 rolling_window = 63
@@ -243,80 +243,67 @@ min_cv = 1e-6
 # max_block_std_ratio = 3.5              # tùy chọn (mặc định None = tắt; chặn drift phương sai giữa các block)
 # winsorize_quantiles = [0.005, 0.995]   # tùy chọn (mặc định None = tắt; xuất node Clip vào preprocessor.onnx)
 # exclude_patterns = []                  # tùy chọn: glob pattern tên cột (fnmatch) loại trừ ngay ở F1
-max_features = 30
+max_features_ratio = 0.15
 monotonic_tolerance = 0.05
 mi_floor = 0.0
 synergy_delta = 0.01
-regime_max_features = 20
+synergy_top_ratio = 0.15
+regime_max_ratio = 0.05
 regime_mi_ir_min = 0.5
-# regime_f3_top_k = 60                   # tùy chọn (mặc định None = không giới hạn)
+regime_f3_max_ratio = 0.25
 
-# F4: Mix top-K feature importance từ 3 mô hình GBDT (chạy trước F5 collinearity -> F8 JMI; dùng chung trong dual_gbdt)
+# F4: Mix top feature importance từ 3 mô hình GBDT (tự động bật trước F5 collinearity -> F8 JMI)
 gbdt_mix_models = ["xgboost", "catboost", "lightgbm"]
-gbdt_mix_top_k_per_model = 100
+gbdt_mix_top_ratio_per_model = 0.40
 gbdt_mix_strategy = "union"     # "union" | "rrf" | "vote"
 gbdt_mix_min_votes = 2
-# gbdt_mix_max_features = 50    # tùy chọn (mặc định None = giữ toàn bộ sau union/vote)
+# gbdt_mix_max_ratio = 0.50     # tùy chọn tỷ lệ theo n_initial (mặc định None = giữ toàn bộ sau union/vote)
 gbdt_mix_n_folds = 1            # >1 để lấy trung bình importance qua nhiều block thời gian
 gbdt_mix_n_estimators = 150
 gbdt_mix_max_depth = 5
 gbdt_mix_device = "cpu"
 gbdt_mix_random_state = 42
-
-# Dual-head GBDT feature selection (áp dụng khi mode = "dual_gbdt")
-dual_regime_max_features = 25
-dual_direction_max_features = 25
-dual_direction_use_f3 = false
-dual_regime_balance_power = 0.5
-dual_direction_tier_power = 1.0
-dual_direction_balance_prior = true
 ```
 
 | Khóa | Mặc định | Ràng buộc | Tầng lọc | Ý nghĩa chi tiết |
 | :--- | :--- | :--- | :--- | :--- |
-| `features.mode` | `"funnel_stat"` | `"funnel_stat"`, `"funnel_gbdt"`, `"dual_gbdt"` | **Funnel** | Chọn chế độ phễu lọc: `"funnel_stat"` (8 tầng thuần thống kê), `"funnel_gbdt"` (8 tầng kèm F4 GBDT Mix), hoặc `"dual_gbdt"` (`F1 -> F2 -> f3_dual_gbdt`: tách song song nhánh Regime & Direction bằng GBDT Mix + RRF-dCor, xuất hợp có thứ tự kèm `regime_feature_indices_` / `direction_feature_indices_`). |
-| `features.ic_horizons` | `{}` | Bắt buộc (trừ `dual_gbdt` khi `dual_direction_use_f3 = false`) | **F3** | Từ điển ánh xạ kỳ hạn (số nến $h$) sang tên cột lợi suất tương lai. Nếu cột chưa có trong `labels_aux`, `DataIngestion` tự động tính `fwd_ret_h = Close[t+h]/Close[t] - 1` từ cột `price_col`. |
-| `features.target_horizon` | `None` | Thuộc `ic_horizons` (nếu có) | **F3–F5** | Kỳ hạn mục tiêu chính ($h_{\text{target}}$) để chấm điểm IC và ICIR. |
+| `features.ic_horizons` | `{}` | Bắt buộc (không rỗng) | **F3** | Từ điển ánh xạ kỳ hạn (số nến $h$) sang tên cột lợi suất tương lai. Nếu cột chưa có trong `labels_aux`, `DataIngestion` tự động tính `fwd_ret_h = Close[t+h]/Close[t] - 1` từ cột `price_col`. |
+| `features.target_horizon` | `None` | Bắt buộc, thuộc `ic_horizons` | **F3–F6** | Kỳ hạn mục tiêu chính ($h_{\text{target}}$) để chấm điểm IC và ICIR. |
 | `features.price_col` | `"Close"` | Tên cột trong `X` | Ingestion | Tên cột giá đóng cửa trong file features dùng để tự suy `fwd_ret_*`. |
+| `features.min_features` | `20` | `>= 1` | **Validate #1 & #2** | Ngưỡng số lượng đặc trưng tối thiểu. Kiểm định 2 lần (ngay sau nạp dữ liệu ở `01_data` và cuối `02_features` trước khi vào `03_models`); nếu ít hơn sẽ ném `FeatureSelectionError` và dừng pipeline. |
 | `features.max_nan_ratio` | `0.60` | `(0.0, 1.0]` | **F1 (Triage)** | Loại bỏ ngay các cột có tỷ lệ giá trị thiếu (`NaN`/`Inf`) vượt quá 60% trên tập Train. |
 | `features.min_unique_ratio` | `0.0` | `[0.0, 1.0]` | **F2a (Variance)** | Tỷ lệ giá trị duy nhất tối thiểu $n_{\text{unique}} / N_{\text{train}}$ (tùy chọn opt-in; mặc định `0.0` để tránh loại nhầm biến rời rạc/chu kỳ khi $N$ lớn). |
-| `features.max_top_freq_ratio` | `0.995` | `(0.0, 1.0]` | **F2a (Variance)** | Tỷ lệ xuất hiện tối đa của giá trị phổ biến nhất (bất biến theo cỡ mẫu $N$); loại các cột gần như hằng số ($\ge 99.5\%$ một giá trị). |
+| `features.max_top_freq_ratio` | `0.995` | `(0.0, 1.0]` | **F2a (Variance)** | Tự động bật: tỷ lệ xuất hiện tối đa của giá trị phổ biến nhất (bất biến theo cỡ mẫu $N$); loại các cột gần như hằng số ($\ge 99.5\%$ một giá trị). |
 | `features.min_cv` | `1e-6` | `>= 0.0` | **F2a (Variance)** | Hệ số biến thiên tối thiểu $|\sigma / \mu|$; loại bỏ các cột gần như hằng số. |
 | `features.max_peak_var_ratio` | `None` | `> 0.0` hoặc `None` | **F2a (Variance)** | Tùy chọn: tỷ số tối đa giữa phân vị 90 của phương sai trượt (`rolling_window`) và phương sai toàn tập Train (mặc định tắt). |
-| `features.max_adjacent_equal_ratio` | `None` | `(0.0, 1.0)` hoặc `None` | **F2 (Stationarity)** | Tùy chọn: loại biến bậc thang / biến lịch (tỷ lệ cặp nến liền kề hữu hạn có $\|x_t - x_{t-1}\| \le 10^{-12}$ vượt ngưỡng, vd. `0.85`). |
-| `features.max_unconditional_drift` | `None` | `> 0.0` hoặc `None` | **F2 (Stationarity)** | Tùy chọn: kiểm tra `temporal_drift` độc lập không cần `AND lag1_autocorr > max_lag1_autocorr` (vd. `1.20`). |
-| `features.max_temporal_eta2` | `None` | `(0.0, 1.0)` hoặc `None` | **F2 (Stationarity)** | Tùy chọn: loại biến time-proxy toàn cục có ANOVA $\eta^2$ (phương sai giải thích bởi `temporal_eta2_blocks` khối thời gian) vượt ngưỡng. |
-| `features.temporal_eta2_blocks` | `8` | `>= 2` | **F2, dual_gbdt** | Số khối thời gian liên tiếp trên Train dùng tính ANOVA $\eta^2$. |
+| `features.max_adjacent_equal_ratio` | `None` | `(0.0, 1.0)` hoặc `None` | **F2b (Stationarity)** | Tùy chọn: loại biến bậc thang / biến lịch (tỷ lệ cặp nến liền kề hữu hạn có $\|x_t - x_{t-1}\| \le 10^{-12}$ vượt ngưỡng, vd. `0.85`). |
+| `features.max_unconditional_drift` | `None` | `> 0.0` hoặc `None` | **F2b (Stationarity)** | Tùy chọn: kiểm tra `temporal_drift` độc lập không cần `AND lag1_autocorr > max_lag1_autocorr` (vd. `1.20`). |
+| `features.max_temporal_eta2` | `None` | `(0.0, 1.0)` hoặc `None` | **F2b (Stationarity)** | Tùy chọn: loại biến time-proxy toàn cục có ANOVA $\eta^2$ (phương sai giải thích bởi `temporal_eta2_blocks` khối thời gian) vượt ngưỡng. |
+| `features.temporal_eta2_blocks` | `8` | `>= 2` | **F2b** | Số khối thời gian liên tiếp trên Train dùng tính ANOVA $\eta^2$. |
 | `features.min_ic_sign_consistency` | `None` | `(0.0, 1.0]` hoặc `None` | **F3 (IC Stability)** | Tùy chọn: tỷ lệ tối thiểu các khối thời gian (`stationarity_blocks`) trong Train có trung bình Rolling IC tại `target_horizon` cùng dấu với toàn Train (vd. `0.75`). |
-| `features.rolling_window` | `63` | `>= 2` | **F2a, F3, F5, F6** | Kích thước cửa sổ cuộn (nến) để tính Rolling Variance, Rolling Rank IC và phân loại Regime. |
+| `features.rolling_window` | `63` | `>= 2` | **F2a, F3, F6, F7** | Kích thước cửa sổ cuộn (nến) để tính Rolling Variance, Rolling Rank IC và phân loại Regime. |
 | `features.icir_min` | `0.30` | float | **F3 (IC Stability)** | Ngưỡng $|\text{ICIR}(h_{\text{target}})|$ tối thiểu để đặc trưng được giữ lại. |
 | `features.fdr_alpha` | `0.05` | `(0.0, 0.05]` | **F3 (FDR Gate)** | Mức ý nghĩa kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (tối đa 5%). |
 | `features.monotonic_tolerance` | `0.05` | `>= 0.0` | **F3 (Term Struct)** | Dung sai cho phép khi kiểm tra tính đơn điệu suy giảm $|\text{ICIR}(h_i)| \ge |\text{ICIR}(h_{i+1})| - \epsilon$ qua các kỳ hạn $\{1, 5, 10, 21\}$. |
-| `features.dcor_threshold` | `0.85` | `(0.0, 1.0]` | **F5 (Collinearity)** | Ngưỡng Fast Distance Correlation tối đa giữa 2 đặc trưng; nếu $\text{dCor} > \text{dcor\_threshold}$, loại đặc trưng có $|\text{Rank IC}|$ thấp hơn. |
-| `features.cluster_distance` | `0.30` | `(0.0, 1.0)` | **F6 (Clustering)** | Ngưỡng khoảng cách gom cụm phân cấp $d = 1 - |\text{corr}(\text{Rolling IC}_i, \text{Rolling IC}_j)|$; mỗi cụm chỉ giữ 1 đại diện có Mutual Information (MI) cao nhất. |
-| `features.mi_floor` | `0.0` | `>= 0.0` | **F7 (Regime MI)** | Ngưỡng MI hiệu chỉnh chi-square tối thiểu trong ít nhất một trạng thái thị trường (Bull / Bear / Sideways). |
-| `features.synergy_delta` | `0.01` | `>= 0.0` | **F7 (Synergy)** | Mức tăng tương tác thông tin tối thiểu $I(X_i, X_j; Y) - I(X_i; Y) - I(X_j; Y)$ (sau hiệu chỉnh bias) để bảo vệ cặp đặc trưng hiệp đồng. |
-| `features.max_features` | `30` | `>= 1` | **F8 (JMI Selector)** | Số lượng đặc trưng tối đa được chọn ở tầng chốt cuối `f8_jmi` bằng thuật toán Joint Mutual Information. |
-| `features.regime_max_features` | `20` | `>= 0` | **F3, F8 (Barrier-Regime)** | Số lượng đặc trưng phi hướng (barrier-regime) tối đa được giữ ở tầng `f8_jmi` (`0` để tắt nhánh barrier-regime). |
 | `features.regime_mi_ir_min` | `0.5` | `>= 0.0` | **F3 (Barrier-Regime)** | Ngưỡng Miller-Madow debiased MI-IR tối thiểu để đặc trưng phi hướng vượt qua cổng barrier-regime ở `f3_ic_stability`. |
-| `features.regime_f3_top_k` | `None` | `>= 0` hoặc `None` | **F3 (Barrier-Regime)** | Giới hạn top-M đặc trưng phi hướng có `(mi_ir, mi)` cao nhất được cứu qua `f3_ic_stability` (`None` = không giới hạn, `0` = không cứu thêm). |
-| `features.gbdt_mix_models` | `["xgboost", "catboost", "lightgbm"]` | Không rỗng, thuộc GBDT Trio | **F4 (GBDT Mix)** | Danh sách mô hình GBDT dùng để chấm điểm feature importance trên tập Train. |
-| `features.gbdt_mix_top_k_per_model` | `100` | `>= 1` | **F4 (GBDT Mix)** | Số lượng feature quan trọng nhất lấy từ mỗi mô hình trước khi gộp. |
-| `features.gbdt_mix_strategy` | `"union"` | `"union"` \| `"rrf"` \| `"vote"` | **F4 (GBDT Mix)** | Cách gộp: `union` (hợp top-K), `rrf` (Reciprocal Rank Fusion), hoặc `vote` (đồng thuận $\ge$ `gbdt_mix_min_votes`). |
-| `features.gbdt_mix_min_votes` | `2` | `>= 1`, `<= len(gbdt_mix_models)` | **F4 (GBDT Mix)** | Số mô hình tối thiểu cùng xếp feature vào top-K khi `gbdt_mix_strategy = "vote"`. |
-| `features.gbdt_mix_max_features` | `None` | `>= 1` hoặc `None` | **F4 (GBDT Mix)** | Giới hạn số lượng đặc trưng tối đa sau khi gộp (`None` = không cắt với `union`/`vote`, dùng `top_k_per_model` với `rrf`). |
+| `features.regime_f3_max_ratio` | `0.25` | `[0.0, 1.0]` hoặc `None` | **F3 (Barrier-Regime)** | Tỷ lệ tối đa theo `n_initial` các đặc trưng phi hướng `(mi_ir, mi)` cao nhất được cứu qua `f3_ic_stability` (`None` = không giới hạn, `0.0` = không cứu thêm). |
+| `features.gbdt_mix_models` | `["xgboost", "catboost", "lightgbm"]` | Không rỗng, thuộc GBDT Trio | **F4 (GBDT Mix)** | Tự động bật: danh sách mô hình GBDT dùng để chấm điểm feature importance trên tập Train. |
+| `features.gbdt_mix_top_ratio_per_model` | `0.40` | `(0.0, 1.0]` | **F4 (GBDT Mix)** | Tỷ lệ feature quan trọng nhất theo `n_initial` lấy từ mỗi mô hình trước khi gộp (`min(p, max(1, round(n_initial * ratio)))`). |
+| `features.gbdt_mix_strategy` | `"union"` | `"union"` \| `"rrf"` \| `"vote"` | **F4 (GBDT Mix)** | Cách gộp: `union` (hợp top), `rrf` (Reciprocal Rank Fusion), hoặc `vote` (đồng thuận $\ge$ `gbdt_mix_min_votes`). |
+| `features.gbdt_mix_min_votes` | `2` | `>= 1`, `<= len(gbdt_mix_models)` | **F4 (GBDT Mix)** | Số mô hình tối thiểu cùng xếp feature vào top khi `gbdt_mix_strategy = "vote"`. |
+| `features.gbdt_mix_max_ratio` | `None` | `(0.0, 1.0]` hoặc `None` | **F4 (GBDT Mix)** | Trần tỷ lệ theo `n_initial` sau khi gộp (`None` = không cắt với `union`/`vote`, dùng `top_k` với `rrf`). |
 | `features.gbdt_mix_n_folds` | `1` | `>= 1` | **F4 (GBDT Mix)** | Số block thời gian trên Train để lấy trung bình importance (`1` = fit 1 lần trên toàn bộ Train). |
 | `features.gbdt_mix_n_estimators` | `150` | `>= 10` | **F4 (GBDT Mix)** | Số cây của mỗi mô hình GBDT nhẹ trong bước chọn feature. |
 | `features.gbdt_mix_max_depth` | `5` | `[2, 12]` | **F4 (GBDT Mix)** | Độ sâu tối đa của cây GBDT trong bước chọn feature. |
 | `features.gbdt_mix_device` | `"cpu"` | `"auto"` \| `"cpu"` \| `"cuda"` | **F4 (GBDT Mix)** | Thiết bị chạy 3 GBDT (mặc định `"cpu"` để đảm bảo tái lập 100%). |
-| `features.gbdt_mix_random_state` | `42` | int | **F4 (GBDT Mix)** | Seed ngẫu nhiên cho bước chọn feature `f4_gbdt_mix` và `f3_dual_gbdt`. |
-| `features.dual_regime_max_features` | `25` | `>= 1` | **dual_gbdt (Regime)** | Số đặc trưng tối đa giữ lại cho nhánh Regime ($z = \|y - m\|$) sau GBDT Mix + Greedy RRF-dCor. |
-| `features.dual_direction_max_features` | `25` | `>= 1` | **dual_gbdt (Direction)** | Số đặc trưng tối đa giữ lại cho nhánh Direction ($d = \mathbb{I}(y > m)$ trên $\{z \ge 1\}$) sau GBDT Mix + Greedy RRF-dCor. |
-| `features.dual_direction_use_f3` | `false` | `bool` | **dual_gbdt (Direction)** | Khi `true`, chạy thêm `ICStabilityFilter` trước bước GBDT Mix trên nhánh Direction (khi đó bắt buộc khai báo `ic_horizons` và `target_horizon`). |
-| `features.dual_direction_max_temporal_eta2` | `None` | `(0.0, 1.0)` hoặc `None` | **dual_gbdt (Direction)** | Tùy chọn: chặn biến time-proxy riêng cho nhánh Direction theo ANOVA $\eta^2$ (vd. `0.12`) trong khi vẫn giữ biến biến động chậm cho nhánh Regime. |
-| `features.dual_regime_balance_power` | `0.5` | `[0.0, 1.0]` | **dual_gbdt (Regime)** | Số mũ cân bằng tần suất lớp $w_z \propto \pi_z^{-\alpha}$ khi chấm gain importance GBDT cho nhánh Regime. |
-| `features.dual_direction_tier_power` | `1.0` | `[0.0, 2.0]` | **dual_gbdt (Direction)** | Số mũ trọng số theo độ lớn biên $w_{\text{dir}} \propto z^{\gamma}$ trên $\{z \ge 1\}$ khi chấm gain importance GBDT cho nhánh Direction. |
-| `features.dual_direction_balance_prior` | `true` | `bool` | **dual_gbdt (Direction)** | Cân bằng tổng trọng số 50/50 giữa chiều dương và chiều âm trong từng tầng $z \ge 1$ khi chọn feature nhánh Direction. |
+| `features.gbdt_mix_random_state` | `42` | int | **F4 (GBDT Mix)** | Seed ngẫu nhiên cho bước chọn feature `f4_gbdt_mix`. |
+| `features.dcor_threshold` | `0.85` | `(0.0, 1.0]` | **F5 (Collinearity)** | Ngưỡng Fast Distance Correlation tối đa giữa 2 đặc trưng; nếu $\text{dCor} > \text{dcor\_threshold}$, loại đặc trưng có $|\text{Rank IC}|$ thấp hơn. |
+| `features.cluster_distance` | `0.30` | `(0.0, 1.0)` | **F6 (Clustering)** | Ngưỡng khoảng cách gom cụm phân cấp $d = 1 - |\text{corr}(\text{Rolling IC}_i, \text{Rolling IC}_j)|$; mỗi cụm chỉ giữ 1 đại diện có Mutual Information (MI) cao nhất. |
+| `features.mi_floor` | `0.0` | `>= 0.0` | **F7 (Regime MI)** | Ngưỡng MI hiệu chỉnh chi-square tối thiểu trong ít nhất một trạng thái thị trường (Bull / Bear / Sideways). |
+| `features.synergy_delta` | `0.01` | `>= 0.0` | **F7 (Synergy)** | Mức tăng tương tác thông tin tối thiểu $I(X_i, X_j; Y) - I(X_i; Y) - I(X_j; Y)$ (sau hiệu chỉnh bias) để bảo vệ cặp đặc trưng hiệp đồng. |
+| `features.synergy_top_ratio` | `0.15` | `(0.0, 1.0]` | **F7 (Synergy)** | Tỷ lệ top đặc trưng theo `n_initial` đưa vào kiểm định cặp hiệp đồng `O(K^2)`. |
+| `features.max_features_ratio` | `0.15` | `(0.0, 1.0]` | **F8 (JMI Selector)** | Tỷ lệ đặc trưng tối đa theo `n_initial` được chọn ở tầng chốt cuối `f8_jmi` (`target_k = max(min_features, round(n_initial * ratio))`). |
+| `features.regime_max_ratio` | `0.05` | `[0.0, 1.0]`, `0.0` hoặc `< max_features_ratio` | **F3, F8 (Barrier-Regime)** | Tỷ lệ hạn mức đặc trưng phi hướng (barrier-regime) theo `n_initial` ở `f8_jmi` (`0.0` để tắt nhánh barrier-regime). |
 
 ---
 
@@ -641,7 +628,7 @@ File `backtest_report.json` tổng hợp toàn bộ chỉ số kiểm định m�
 
 # Feature Funnel Specification & Policies: Quant AutoML Pipeline
 
-Tài liệu này cung cấp đặc tả kỹ thuật chi tiết cho phễu lọc tính năng thông minh 8 tầng (**Feature Funnel: F1 $\to$ F2 $\to$ F3 $\to$ F4 $\to$ F5 $\to$ F6 $\to$ F7 $\to$ F8**), bao gồm các công thức toán học, ngưỡng lọc, cơ chế kiểm soát rò rỉ dữ liệu và chính sách xử lý đặc thù cho từng loại đặc trưng (Continuous, Boolean, Categorical).
+Tài liệu này cung cấp đặc tả kỹ thuật chi tiết cho phễu lọc tính năng thông minh **9 tầng thống nhất** (**Feature Funnel: F1 $\to$ F2a $\to$ F2b $\to$ F3 $\to$ F4 $\to$ F5 $\to$ F6 $\to$ F7 $\to$ F8**), bao gồm các công thức toán học, ngưỡng lọc, định mức giữ feature theo `%` của `n_initial`, kiểm định `min_features` 2 lần, cơ chế kiểm soát rò rỉ dữ liệu và chính sách xử lý đặc thù cho từng loại đặc trưng (Continuous, Boolean, Categorical).
 
 ---
 
@@ -654,14 +641,15 @@ Phễu thanh lọc tính năng được thiết kế theo nguyên tắc **Single
 
 ```mermaid
 flowchart TD
-    Raw["Tập đặc trưng đầu vào (float32)\n[Continuous, Bool, Categorical]"] --> F1["F1: NaN/Inf Triage & MI Score\n(Hard Gate NaN > 60%, Discrete-aware MI)"]
-    F1 --> F2["F2: Stationarity Filter\n(AND gate: lag1_autocorr > 0.995 AND temporal_drift > 1.5)"]
-    F2 --> F3["F3: IC Stability, FDR Gate, Term Structure & Barrier-Regime\n(Rolling ICIR > 0.3, BH-FDR <= 0.05, Horizons {1,5,10,21})"]
-    F3 --> F4["F4: GBDT Importance Mix\n(XGBoost + CatBoost + LightGBM top-100 union)"]
+    Raw["Tập đặc trưng đầu vào (float32, n_initial >= min_features)\n[Continuous, Bool, Categorical]"] --> F1["F1: NaN/Inf Triage & MI Score\n(Hard Gate NaN, Winsorize Clip, Discrete-aware MI)"]
+    F1 --> F2a["F2a: Multi-Metric Variance Check (tự động bật)\n(n_unique, top_freq_ratio, |CV|, peak_var_ratio)"]
+    F2a --> F2b["F2b: Stationarity Filter\n(AND gate: lag1_autocorr & temporal_drift, adj_eq, eta2)"]
+    F2b --> F3["F3: IC Stability, FDR Gate, Term Structure & Barrier-Regime\n(Rolling ICIR, BH-FDR <= 0.05, regime_f3_max_ratio)"]
+    F3 --> F4["F4: GBDT Importance Mix (tự động bật)\n(XGBoost + CatBoost + LightGBM top gbdt_mix_top_ratio_per_model)"]
     F4 --> F5["F5: Fast Nonlinear Collinearity\n(Fast dCor AVL O(N log N))"]
     F5 --> F6["F6: IC-Behavior Hierarchical Clustering\n(Distance: 1 - |corr(IC_i, IC_j)|, Max-MI)"]
-    F6 --> F7["F7: Regime-Aware MI & Synergy\n(Bull/Bear/Sideways MI, Synergistic Pairs)"]
-    F7 --> F8["F8: Joint Mutual Information (JMI)\n(Chốt tập đa dạng <= max_features, mặc định 30)"]
+    F6 --> F7["F7: Regime-Aware MI & Synergy\n(Bull/Bear/Sideways MI, Synergistic Pairs theo synergy_top_ratio)"]
+    F7 --> F8["F8: Joint Mutual Information (JMI)\n(Chốt tập theo max_features_ratio & regime_max_ratio, validate >= min_features)"]
     F8 --> Final["Tập đặc trưng tinh tuyển (Golden Features)\nĐầu vào cho Model Tournament (Phase 3)"]
 ```
 
@@ -709,13 +697,20 @@ flowchart TD
      $$|\text{ICIR}(h_i)| \ge |\text{ICIR}(h_{i+1})| - \epsilon_{\text{tolerance}} \quad (\epsilon = 0.05)$$
   4. **Các cổng vệ sinh dữ liệu tự động bật/tắt độc lập (Train-only, thay thế hoàn toàn chặn tay):**
      - `max_adjacent_equal_ratio` (F2): loại biến lịch / biến bậc thang theo ngày/giờ có tỷ lệ nến liền kề bằng nhau vượt ngưỡng.
-     - `max_unconditional_drift` & `max_temporal_eta2` (F2): loại biến trôi trung bình độc lập và biến time-proxy theo ANOVA $\eta^2$.
-     - `dual_direction_max_temporal_eta2` (F3 `dual_gbdt`): chặn time-proxy riêng trên nhánh Direction nhưng vẫn bảo toàn biến biến động chậm cho nhánh Regime.
+     - `max_unconditional_drift` & `max_temporal_eta2` (F2b): loại biến trôi trung bình độc lập và biến time-proxy theo ANOVA $\eta^2$.
      - `min_ic_sign_consistency` (F3): yêu cầu tỷ lệ block thời gian trong Train giữ cùng dấu IC đạt ngưỡng tối thiểu.
 
 ---
 
-### 2.4. Tầng F4: Fast Nonlinear Collinearity (`collinearity.py`)
+### 2.4. Tầng F4: GBDT Importance Mix (`gbdt_mix.py` — tự động bật)
+- **Mục tiêu:** Sàng lọc đặc trưng giàu đóng góp phi tuyến ngay sau F3 bằng gain importance của bộ ba GBDT (`xgboost`, `catboost`, `lightgbm`) huấn luyện hoàn toàn trên `Train`.
+- **Quy tắc & Chiến lược gộp:**
+  - Lấy top `round(n_initial * gbdt_mix_top_ratio_per_model)` (mặc định `40%` của `n_initial`, kẹp theo số cột vào F4) từ mỗi mô hình.
+  - Gộp theo `gbdt_mix_strategy` (`"union"`, `"rrf"`, hoặc `"vote"`), có thể giới hạn thêm bằng `gbdt_mix_max_ratio`.
+
+---
+
+### 2.5. Tầng F5: Fast Nonlinear Collinearity (`collinearity.py`)
 - **Mục tiêu:** Loại bỏ đặc trưng đa cộng tuyến phi tuyến mà Pearson/Spearman bỏ sót.
 - **Phương pháp:** Tính Distance Correlation bằng thuật toán Fast AVL $\mathcal{O}(N \log N)$ (thông qua thư viện `dcor`).
 - **Quy tắc:**
@@ -725,7 +720,7 @@ flowchart TD
 
 ---
 
-### 2.5. Tầng F5: IC-Behavior Hierarchical Clustering (`clustering.py`)
+### 2.6. Tầng F6: IC-Behavior Hierarchical Clustering (`clustering.py`)
 - **Mục tiêu:** Gom cụm các chỉ báo có hành vi dự báo biến thiên đồng pha theo thời gian, tránh nhồi nhét nhiều biến thể của cùng một họ tín hiệu.
 - **Phương pháp:**
   - Ma trận đặc trưng: Chuỗi $\text{Rolling\_IC}_{w=63}(t)$ của từng feature trên target horizon.
@@ -735,7 +730,7 @@ flowchart TD
 
 ---
 
-### 2.6. Tầng F6: Regime-Aware MI & Synergy Detection (`regime_synergy.py`)
+### 2.7. Tầng F7: Regime-Aware MI & Synergy Detection (`regime_synergy.py`)
 - **Mục tiêu:** Bảo vệ các đặc trưng chuyên biệt cho từng pha thị trường và các cặp tương tác phi tuyến (Synergy / XOR).
 - **Quy tắc:**
   1. **Xác định Regime:** Chia Bull ($+1$), Bear ($-1$), Sideways ($0$) dựa trên tỷ suất lợi nhuận $h=1$ đã realized ($\text{ret}_{h1}[:t]$ dịch 1 nến), ngưỡng $\pm 0.5\sigma$ trên cửa sổ $w=63$.
@@ -746,52 +741,32 @@ flowchart TD
 
 ---
 
-### 2.7. Tầng F7: Joint Mutual Information Selector (`jmi.py`)
-- **Mục tiêu:** Chọn lọc tập ứng viên đa dạng, giàu thông tin bổ sung và ít trùng lặp trước khi chuyển sang tầng chấm điểm GBDT cuối cùng.
+### 2.8. Tầng F8: Joint Mutual Information Selector (`jmi.py`)
+- **Mục tiêu:** Chốt tập đặc trưng tinh tuyển cuối cùng (**Golden Feature Set**) đa dạng, giàu thông tin bổ sung và ít trùng lặp.
 - **Thuật toán JMI:**
   - Bước 1: Chọn feature đầu tiên có $\text{MI}(X, Y)$ cao nhất.
   - Bước $k$: Chọn feature $f \notin S$ tối đa hóa:
     $$J(f) = \sum_{s \in S} I(f, s; Y)$$
-  - Dừng lại khi số lượng đạt $\min(\text{max\_features}, n_{\text{features}})$ (mặc định $\text{max\_features} = 150$, hỗ trợ hạn mức `regime_max_features = 30`).
+  - Dừng lại khi đạt `min(p, max(min_features, round(n_initial * max_features_ratio)))` (mặc định `max_features_ratio = 0.15`, `regime_max_ratio = 0.05`).
 
 ---
 
-### 2.8. Tầng F8: GBDT Importance Mix (`gbdt_mix.py`)
-- **Mục tiêu:** Chốt tập đặc trưng tinh tuyển cuối cùng (**Golden Feature Set**) dựa trên mức độ đóng góp thực chiến (gain importance) của bộ ba mô hình GBDT (`xgboost`, `catboost`, `lightgbm`) huấn luyện hoàn toàn trên tập `Train`.
-- **Quy tắc & Chiến lược gộp:**
-  - Huấn luyện mỗi mô hình nhẹ trên `Train` (hoặc trung bình qua `gbdt_mix_n_folds` khối thời gian), lấy `gbdt_mix_top_k_per_model` (mặc định `20`) đặc trưng có importance cao nhất từ mỗi mô hình.
-  - Gộp theo chiến lược `gbdt_mix_strategy`: `"union"` (mặc định — hợp top-K của 3 mô hình, thường cho ~40–55 đặc trưng), `"rrf"` (Reciprocal Rank Fusion), hoặc `"vote"` (đồng thuận tối thiểu `gbdt_mix_min_votes` mô hình).
-
----
-
-## 3. Báo Cáo Phễu Lọc (Funnel Reporting)
+## 3. Báo Cáo Phễu Lọc & Kiểm Định `min_features`
 
 Mỗi tầng lọc trả về một đối tượng `FilterReport`:
 ```python
 @dataclass(frozen=True)
 class FilterReport:
-    stage: str                  # Tên tầng lọc (F1, F2, ...)
+    stage: str                  # Tên tầng lọc (f1_triage, f2a_variance, ...)
     n_in: int                   # Số lượng feature nhận vào
     n_out: int                  # Số lượng feature sống sót
     dropped: dict[str, str]     # Ánh xạ: tên feature -> lý do bị loại
     notes: tuple[str, ...] = () # Ghi chú vận hành (cảnh báo, missing kind, ...)
 ```
 
-Khi kết thúc pipeline, toàn bộ kết quả lọc được ghi ra artifact `01_funnel_report.json` và `02_selected_features.json` để phục vụ audit và kiểm tra suy luận độc lập.
-
----
-
-## 4. Chế Độ Tách 2 Đầu (`features.mode = "dual_gbdt"`, `dual_gbdt.py`)
-
-Bên cạnh 2 chế độ 8 tầng truyền thống (`funnel_stat` mặc định và `funnel_gbdt`), `FeatureFunnel` hỗ trợ chế độ **`dual_gbdt`** chuyên biệt cho bài toán phân loại đa lớp đối xứng lẻ (ví dụ `tb5_label` 5 lớp `{-2, -1, 0, +1, +2}`):
-
-- **Luồng 3 tầng gọn sạch (`F1 -> F2 -> f3_dual_gbdt`):**
-  1. `F1: NaNInfTriage`: lọc `exclude_patterns`, `max_nan_ratio`, sinh chỉ báo thiếu và fit ngưỡng `winsorize_quantiles` (xuất node `Clip` vào `preprocessor.onnx`).
-  2. `F2: StationarityFilter`: kiểm tra `max_lag1_autocorr`, `max_temporal_drift`, và `max_block_std_ratio` (chặn feature variance-drift).
-  3. `F3: DualHeadGBDTFilter` (`src/quantautoml/features/funnel_8/dual_gbdt.py`): tách 2 nhánh GBDT Mix + Greedy `fast_dcor` (sắp xếp theo điểm RRF gain) độc lập:
-     - **Nhánh Regime ($z = |y - m|$):** Bỏ qua cổng F3 Rank IC tuyến tính để bảo toàn nhóm feature thời gian/biến động, cân bằng lớp bằng `dual_regime_balance_power` (mặc định `0.5`), giữ tối đa `dual_regime_max_features` (mặc định `25`).
-     - **Nhánh Direction ($d = \mathbb{I}(y > m)$ trên $\{z \ge 1\}$):** Tùy chọn lọc trước F3 (`dual_direction_use_f3`, mặc định `False`), gán trọng số cường độ `dual_direction_tier_power` (mặc định `1.0`), giữ tối đa `dual_direction_max_features` (mặc định `25`).
-- **Hợp nhất cho 1 `preprocessor.onnx` duy nhất:** Gộp hai nhánh thành tập hợp có thứ tự `selected_features_` và xuất thêm `regime_feature_indices_`, `direction_feature_indices_` (cùng `regime_features`, `direction_features` trong `02_selected_features.json`) để Phase 03–05 cắt lát cột riêng cho từng đầu của `FactorizedGBDCandidate`. Với bài toán nhị phân hoặc số lớp chẵn, tự động fallback về 1 nhánh GBDT Mix + RRF-dCor (`max_features`).
+Khi kết thúc Step 2, toàn bộ kết quả lọc được ghi ra `01_funnel_report.json` và `02_selected_features.json`. Hệ thống kiểm tra ngưỡng **`min_features` (mặc định `20`) đúng 2 lần** để dừng sớm (fail-fast) bằng `FeatureSelectionError`:
+1. **Lần 1 (sau nạp dữ liệu `01_data`, trước khi split & vào `02_features`):** dừng ngay nếu `n_initial < min_features`.
+2. **Lần 2 (cuối `02_features`, sau khi lưu `01_funnel_report.json` và trước khi vào `03_models`):** dừng ngay nếu `len(selected_features_) < min_features`.
 
 ---
 
@@ -1019,26 +994,25 @@ quantautoml/
 │       │   ├── fdr.py                # Kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (FDR)
 │       │   ├── calibration.py        # Đánh giá sai số hiệu chuẩn xác suất (ECE - Expected Calibration Error)
 │       │   └── classification.py     # OOS classification metrics (Accuracy, Macro/Weighted F1, AUC, ECE, class_multipliers)
-│       ├── features/                 # Tầng phễu lọc tính năng thông minh chống rò rỉ (funnel_8: F1 -> F8)
+│       ├── features/                 # Tầng phễu lọc tính năng thống nhất 9 tầng chống rò rỉ (F1 -> F8)
 │       │   ├── __init__.py
-│       │   ├── funnel.py             # FeatureFunnel điều phối 8 tầng lọc tuần tự (F1 -> F8) không rò rỉ
-│       │   ├── base/                 # Nền tảng & tiền xử lý F1/F2
+│       │   ├── funnel.py             # FeatureFunnel điều phối 9 tầng lọc tuần tự (F1 -> F2a -> F2b -> F3 -> F4 -> F5 -> F6 -> F7 -> F8) + validate min_features
+│       │   ├── base/                 # Nền tảng & tiền xử lý F1/F2a/F2b
 │       │   │   ├── __init__.py
-│       │   │   ├── filter.py         # BaseFeatureFilter & FitContext (fit trên Train, transform trên all)
+│       │   │   ├── filter.py         # BaseFeatureFilter & FitContext (fit trên Train, transform trên all, n_initial_features)
 │       │   │   ├── _binning.py       # Hàm rời rạc hóa quantile dùng chung cho MI/JMI & barrier-regime
-│       │   │   ├── triage.py         # F1: NaN/Inf Triage, MCAR/MAR/MNAR indicator, MI score
-│       │   │   ├── variance.py       # (tạm gỡ khỏi funnel) Multi-Metric Variance Check (CV, PeakVar, UniqueRatio)
-│       │   │   └── stationarity.py   # F2: Stationarity Check (lag-1 autocorrelation & temporal drift)
-│       │   └── funnel_8/             # Các tầng lọc chuyên sâu của funnel_8 (F3 -> F8) & dual_gbdt
+│       │   │   ├── triage.py         # F1: NaN/Inf Triage, MCAR/MAR/MNAR indicator, winsorization Clip, MI score
+│       │   │   ├── variance.py       # F2a (tự động bật): Multi-Metric Variance Check (CV, PeakVar, top_freq_ratio, UniqueRatio)
+│       │   │   └── stationarity.py   # F2b: Stationarity Check (lag-1 autocorrelation, temporal drift, block_std, adj_eq, eta2)
+│       │   └── funnel_8/             # Các tầng lọc chuyên sâu (F3 -> F8) định mức theo % của n_initial
 │       │       ├── __init__.py
 │       │       ├── barrier_regime.py # Dual-gate barrier-regime track (debiased MI-IR & G-test FDR)
-│       │       ├── ic_stability.py   # F3: Rolling IC Stability, Multi-Horizon Term Structure, FDR & regime_f3_top_k
-│       │       ├── gbdt_mix.py       # F4: GBDTImportanceMixFilter (gộp top-K importance XGBoost/CatBoost/LightGBM)
-│       │       ├── dual_gbdt.py      # DualHeadGBDTFilter (mode="dual_gbdt": tách nhánh Regime & Direction + RRF-dCor)
+│       │       ├── ic_stability.py   # F3: Rolling IC Stability, Multi-Horizon Term Structure, FDR & regime_f3_max_ratio
+│       │       ├── gbdt_mix.py       # F4 (tự động bật): GBDTImportanceMixFilter (gộp top-% importance XGBoost/CatBoost/LightGBM)
 │       │       ├── collinearity.py   # F5: Fast Distance Correlation (dCor O(N log N))
 │       │       ├── clustering.py     # F6: IC-Behavior Hierarchical Clustering với Max-MI
-│       │       ├── regime_synergy.py # F7: Regime-Aware MI & Synergistic Pairs Detection
-│       │       └── jmi.py            # F8: Joint Mutual Information feature selection (kèm regime quota)
+│       │       ├── regime_synergy.py # F7: Regime-Aware MI & Synergistic Pairs Detection (synergy_top_ratio)
+│       │       └── jmi.py            # F8: Joint Mutual Information feature selection (max_features_ratio & regime_max_ratio)
 │       ├── models/                   # Tầng đấu loại mô hình & tối ưu siêu tham số
 │       │   ├── __init__.py
 │       │   ├── candidates.py         # Modern GBDT Trio wrappers (LightGBM, CatBoost, XGBoost) hỗ trợ sample_weight
@@ -1100,7 +1074,7 @@ quantautoml/
 │   ├── unit/                         # Unit tests cho từng module riêng lẻ
 │   └── integration/                  # Integration tests (Zero Leakage, End-to-End, Friction Backtest)
 ├── datasets/                         # Thư mục chứa dữ liệu mẫu local (được .gitignore bảo vệ)
-└── examples/                         # Ví dụ minh họa cách sử dụng pipeline từ file script hoặc notebook
+└── config.default.toml               # File cấu hình mặc định chuẩn cho toàn bộ pipeline
 ```
 
 ---

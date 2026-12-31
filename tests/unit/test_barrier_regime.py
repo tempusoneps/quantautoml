@@ -73,13 +73,18 @@ def _base_cfg(**overrides: object) -> FeaturesConfig:
     defaults: dict[str, object] = {
         "ic_horizons": {1: "fwd_ret_1", 5: "fwd_ret_5", 10: "fwd_ret_10"},
         "target_horizon": 5,
+        "min_features": 1,
         "icir_min": 0.30,
         "fdr_alpha": 0.05,
         "rolling_window": 63,
         "dcor_threshold": 0.85,
-        "max_features": 10,
-        "regime_max_features": 4,
+        "max_features_ratio": 0.75,
+        "regime_max_ratio": 0.30,
         "regime_mi_ir_min": 0.5,
+        "regime_f3_max_ratio": None,
+        "gbdt_mix_models": ["lightgbm"],
+        "gbdt_mix_top_ratio_per_model": 1.0,
+        "gbdt_mix_n_estimators": 20,
     }
     defaults.update(overrides)
     return FeaturesConfig(**defaults)  # type: ignore[arg-type]
@@ -87,10 +92,18 @@ def _base_cfg(**overrides: object) -> FeaturesConfig:
 
 def test_features_config_regime_defaults_and_validation() -> None:
     cfg = FeaturesConfig(ic_horizons={5: "fwd_ret_5"}, target_horizon=5)
-    assert cfg.regime_max_features == 20
+    assert cfg.regime_max_ratio == pytest.approx(0.05)
+    assert cfg.regime_f3_max_ratio == pytest.approx(0.25)
     assert cfg.regime_mi_ir_min == pytest.approx(0.5)
     with pytest.raises(ValidationError):
-        FeaturesConfig(ic_horizons={5: "fwd_ret_5"}, target_horizon=5, regime_max_features=-1)
+        FeaturesConfig(ic_horizons={5: "fwd_ret_5"}, target_horizon=5, regime_max_ratio=-0.1)
+    with pytest.raises(ValidationError):
+        FeaturesConfig(
+            ic_horizons={5: "fwd_ret_5"},
+            target_horizon=5,
+            max_features_ratio=0.15,
+            regime_max_ratio=0.20,
+        )
     with pytest.raises(ValidationError):
         FeaturesConfig(ic_horizons={5: "fwd_ret_5"}, target_horizon=5, regime_mi_ir_min=-0.1)
 
@@ -154,14 +167,14 @@ def test_f3_dual_gate_rescues_regime_only_and_respects_disable() -> None:
         n_classes=5,
     )
 
-    # Disabled (regime_max_features=0): x_reg is dropped by directional F3
-    f3_off = ICStabilityFilter(_base_cfg(regime_max_features=0)).fit(X, y, ctx)
+    # Disabled (regime_max_ratio=0.0): x_reg is dropped by directional F3
+    f3_off = ICStabilityFilter(_base_cfg(regime_max_ratio=0.0)).fit(X, y, ctx)
     assert "x_dir" in f3_off.output_names_
     assert "x_reg" not in f3_off.output_names_
     assert f3_off.regime_only_features_ == ()
 
     # Enabled: x_reg is rescued and tagged as regime_only_features_
-    f3_on = ICStabilityFilter(_base_cfg(regime_max_features=4)).fit(X, y, ctx)
+    f3_on = ICStabilityFilter(_base_cfg(regime_max_ratio=0.30)).fit(X, y, ctx)
     assert "x_dir" in f3_on.output_names_
     assert "x_reg" in f3_on.output_names_
     assert "x_reg" in f3_on.regime_only_features_
@@ -198,29 +211,29 @@ def test_f3_regime_top_k_caps_rescued_features_by_mi_ir_and_mi() -> None:
 
     # Unlimited (None): all 4 regime features rescued alongside x_dir
     f3_unlim = ICStabilityFilter(
-        _base_cfg(regime_max_features=4, regime_f3_top_k=None)
+        _base_cfg(regime_max_ratio=0.50, max_features_ratio=0.80, regime_f3_max_ratio=None)
     ).fit(X, y, ctx)
     assert "x_dir" in f3_unlim.output_names_
     assert len(f3_unlim.regime_only_features_) == 4
 
-    # Capped at top-2: keeps x_dir + top-2 strongest regime features (x_r1, x_r2), preserves column order
+    # Capped at top-2 (0.40 * 5 = 2): keeps x_dir + top-2 strongest regime features (x_r1, x_r2)
     f3_top2 = ICStabilityFilter(
-        _base_cfg(regime_max_features=4, regime_f3_top_k=2)
+        _base_cfg(regime_max_ratio=0.50, max_features_ratio=0.80, regime_f3_max_ratio=0.40)
     ).fit(X, y, ctx)
     assert "x_dir" in f3_top2.output_names_
     assert f3_top2.regime_only_features_ == ("x_r2", "x_r1")
     assert set(f3_top2.output_names_) == {"x_dir", "x_r1", "x_r2"}
-    assert "regime_f3_top_k" in f3_top2.report_.dropped["x_r3"]
-    assert "regime_f3_top_k" in f3_top2.report_.dropped["x_r4"]
-    assert any("capped at regime_f3_top_k=2" in note for note in f3_top2.report_.notes)
+    assert "regime_f3_max_ratio" in f3_top2.report_.dropped["x_r3"]
+    assert "regime_f3_max_ratio" in f3_top2.report_.dropped["x_r4"]
+    assert any("capped at 2" in note for note in f3_top2.report_.notes)
 
-    # Capped at 0: rescues 0 non-directional features while keeping directional track
+    # Capped at 0.0: rescues 0 non-directional features while keeping directional track
     f3_zero = ICStabilityFilter(
-        _base_cfg(regime_max_features=4, regime_f3_top_k=0)
+        _base_cfg(regime_max_ratio=0.50, max_features_ratio=0.80, regime_f3_max_ratio=0.0)
     ).fit(X, y, ctx)
     assert f3_zero.output_names_ == ("x_dir",)
     assert f3_zero.regime_only_features_ == ()
-    assert any("capped at regime_f3_top_k=0" in note for note in f3_zero.report_.notes)
+    assert any("capped at 0" in note for note in f3_zero.report_.notes)
 
 
 def test_f4_rank_pct_priority_keeps_stronger_regime_feature() -> None:
@@ -248,30 +261,34 @@ def test_f8_jmi_enforces_regime_quota_from_step0_and_handles_all_regime_pool() -
     X_pool = np.column_stack([X[:, 1], X[:, 2], X[:, 1] * 2.0, X[:, 0]]).astype(np.float32)
     names = ("reg_a", "reg_b", "reg_c", "x_dir")
 
-    # max_features=1 -> B_reg = min(4, max(0, 1 - 1)) = 0 -> must pick x_dir at order[0]
+    # target_k=1 (0.25 * 4 = 1) -> B_reg = min(budget, max(0, 1 - 1)) = 0 -> must pick x_dir at order[0]
     ctx = FitContext(
         feature_names=names,
         labels_aux=labels_aux,
         task_type=TaskType.MULTICLASS_CLASSIFICATION,
         n_classes=5,
         regime_only_features=("reg_a", "reg_b", "reg_c"),
+        n_initial_features=4,
     )
-    f8_one = JMIFeatureSelector(_base_cfg(max_features=1, regime_max_features=4)).fit(X_pool, y, ctx)
+    f8_one = JMIFeatureSelector(
+        _base_cfg(min_features=1, max_features_ratio=0.25, regime_max_ratio=0.20)
+    ).fit(X_pool, y, ctx)
     assert f8_one.output_names_ == ("x_dir",)
 
-    # All-regime pool with B_reg=2 and max_features=4 -> stops cleanly at 2 without ValueError
+    # All-regime pool with budget=2 (0.50 * 4 = 2) and target_k=4 -> stops cleanly at 2 without ValueError
     ctx_all_reg = FitContext(
         feature_names=("reg_a", "reg_b", "reg_c"),
         labels_aux=labels_aux,
         task_type=TaskType.MULTICLASS_CLASSIFICATION,
         n_classes=5,
         regime_only_features=("reg_a", "reg_b", "reg_c"),
+        n_initial_features=4,
     )
-    f8_cap = JMIFeatureSelector(_base_cfg(max_features=4, regime_max_features=2)).fit(
-        X_pool[:, :3], y, ctx_all_reg
-    )
+    f8_cap = JMIFeatureSelector(
+        _base_cfg(min_features=1, max_features_ratio=1.0, regime_max_ratio=0.50)
+    ).fit(X_pool[:, :3], y, ctx_all_reg)
     assert len(f8_cap.output_names_) == 2
-    assert any("regime_max_features" in reason for reason in f8_cap.report_.dropped.values())
+    assert any("regime_max_ratio" in reason for reason in f8_cap.report_.dropped.values())
 
 
 def test_feature_funnel_end_to_end_preserves_8_stages_and_onnx_parity(tmp_path: Path) -> None:
@@ -315,9 +332,14 @@ def test_feature_funnel_end_to_end_preserves_8_stages_and_onnx_parity(tmp_path: 
     )
 
     funnel = FeatureFunnel(
-        _base_cfg(max_features=8, regime_max_features=3, gbdt_mix_n_estimators=20)
+        _base_cfg(
+            min_features=2,
+            max_features_ratio=0.75,
+            regime_max_ratio=0.30,
+            gbdt_mix_n_estimators=20,
+        )
     ).fit(split, ds)
-    assert len(funnel.reports_) == 8
+    assert len(funnel.reports_) == 9
     for k in range(len(funnel.reports_) - 1):
         assert funnel.reports_[k].n_out == funnel.reports_[k + 1].n_in
     assert "x_dir" in funnel.selected_features_

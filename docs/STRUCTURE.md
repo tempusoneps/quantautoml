@@ -56,26 +56,25 @@ quantautoml/
 │       │   ├── fdr.py                # Kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (FDR)
 │       │   ├── calibration.py        # Đánh giá sai số hiệu chuẩn xác suất (ECE - Expected Calibration Error)
 │       │   └── classification.py     # OOS classification metrics (Accuracy, Macro/Weighted F1, AUC, ECE, class_multipliers)
-│       ├── features/                 # Tầng phễu lọc tính năng thông minh chống rò rỉ (funnel_8: F1 -> F8)
+│       ├── features/                 # Tầng phễu lọc tính năng thống nhất 9 tầng chống rò rỉ (F1 -> F8)
 │       │   ├── __init__.py
-│       │   ├── funnel.py             # FeatureFunnel điều phối 8 tầng lọc tuần tự (F1 -> F8) không rò rỉ
-│       │   ├── base/                 # Nền tảng & tiền xử lý F1/F2
+│       │   ├── funnel.py             # FeatureFunnel điều phối 9 tầng lọc tuần tự (F1 -> F2a -> F2b -> F3 -> F4 -> F5 -> F6 -> F7 -> F8) + validate min_features
+│       │   ├── base/                 # Nền tảng & tiền xử lý F1/F2a/F2b
 │       │   │   ├── __init__.py
-│       │   │   ├── filter.py         # BaseFeatureFilter & FitContext (fit trên Train, transform trên all)
+│       │   │   ├── filter.py         # BaseFeatureFilter & FitContext (fit trên Train, transform trên all, n_initial_features)
 │       │   │   ├── _binning.py       # Hàm rời rạc hóa quantile dùng chung cho MI/JMI & barrier-regime
-│       │   │   ├── triage.py         # F1: NaN/Inf Triage, MCAR/MAR/MNAR indicator, MI score
-│       │   │   ├── variance.py       # (tạm gỡ khỏi funnel) Multi-Metric Variance Check (CV, PeakVar, UniqueRatio)
-│       │   │   └── stationarity.py   # F2: Stationarity Check (lag-1 autocorrelation & temporal drift)
-│       │   └── funnel_8/             # Các tầng lọc chuyên sâu của funnel_8 (F3 -> F8) & dual_gbdt
+│       │   │   ├── triage.py         # F1: NaN/Inf Triage, MCAR/MAR/MNAR indicator, winsorization Clip, MI score
+│       │   │   ├── variance.py       # F2a (tự động bật): Multi-Metric Variance Check (CV, PeakVar, top_freq_ratio, UniqueRatio)
+│       │   │   └── stationarity.py   # F2b: Stationarity Check (lag-1 autocorrelation, temporal drift, block_std, adj_eq, eta2)
+│       │   └── funnel_8/             # Các tầng lọc chuyên sâu (F3 -> F8) định mức theo % của n_initial
 │       │       ├── __init__.py
 │       │       ├── barrier_regime.py # Dual-gate barrier-regime track (debiased MI-IR & G-test FDR)
-│       │       ├── ic_stability.py   # F3: Rolling IC Stability, Multi-Horizon Term Structure, FDR & regime_f3_top_k
-│       │       ├── gbdt_mix.py       # F4: GBDTImportanceMixFilter (gộp top-K importance XGBoost/CatBoost/LightGBM)
-│       │       ├── dual_gbdt.py      # DualHeadGBDTFilter (mode="dual_gbdt": tách nhánh Regime & Direction + RRF-dCor)
+│       │       ├── ic_stability.py   # F3: Rolling IC Stability, Multi-Horizon Term Structure, FDR & regime_f3_max_ratio
+│       │       ├── gbdt_mix.py       # F4 (tự động bật): GBDTImportanceMixFilter (gộp top-% importance XGBoost/CatBoost/LightGBM)
 │       │       ├── collinearity.py   # F5: Fast Distance Correlation (dCor O(N log N))
 │       │       ├── clustering.py     # F6: IC-Behavior Hierarchical Clustering với Max-MI
-│       │       ├── regime_synergy.py # F7: Regime-Aware MI & Synergistic Pairs Detection
-│       │       └── jmi.py            # F8: Joint Mutual Information feature selection (kèm regime quota)
+│       │       ├── regime_synergy.py # F7: Regime-Aware MI & Synergistic Pairs Detection (synergy_top_ratio)
+│       │       └── jmi.py            # F8: Joint Mutual Information feature selection (max_features_ratio & regime_max_ratio)
 │       ├── models/                   # Tầng đấu loại mô hình & tối ưu siêu tham số
 │       │   ├── __init__.py
 │       │   ├── candidates.py         # Modern GBDT Trio wrappers (LightGBM, CatBoost, XGBoost) hỗ trợ sample_weight
@@ -137,7 +136,7 @@ quantautoml/
 │   ├── unit/                         # Unit tests cho từng module riêng lẻ
 │   └── integration/                  # Integration tests (Zero Leakage, End-to-End, Friction Backtest)
 ├── datasets/                         # Thư mục chứa dữ liệu mẫu local (được .gitignore bảo vệ)
-└── examples/                         # Ví dụ minh họa cách sử dụng pipeline từ file script hoặc notebook
+└── config.default.toml               # File cấu hình mặc định chuẩn cho toàn bộ pipeline
 ```
 
 ---

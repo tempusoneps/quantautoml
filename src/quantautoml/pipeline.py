@@ -34,6 +34,7 @@ from quantautoml.backtest.walkforward import (
     WalkForwardWindowSpec,
 )
 from quantautoml.common.config import PipelineConfig, load_config
+from quantautoml.common.exceptions import FeatureSelectionError
 from quantautoml.common.types import Dataset, Segment, SplitResult
 from quantautoml.data.ingestion import DataIngestion
 from quantautoml.data.splitter import AdaptiveTimeSeriesSplitter
@@ -146,6 +147,11 @@ def run_walkforward_pipeline(
     _save_config_snapshot(out / "config.toml", cfg, src_config_path)
 
     dataset = DataIngestion(cfg).load()
+    if cfg.features is not None and dataset.X.shape[1] < cfg.features.min_features:
+        raise FeatureSelectionError(
+            f"01_data: dataset has {dataset.X.shape[1]} features < "
+            f"features.min_features={cfg.features.min_features}. Stopping walk-forward pipeline."
+        )
     runner = WalkForwardOOSRunner(
         n_windows=n_windows,
         horizon_h=cfg.split.horizon_h,

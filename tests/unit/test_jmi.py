@@ -26,9 +26,14 @@ def _warnings_are_errors() -> Iterator[None]:
         yield
 
 
-def _cfg(max_features: int = 30) -> FeaturesConfig:
+def _cfg(max_features: int = 30, *, n_cols: int = 30) -> FeaturesConfig:
+    ratio = min(1.0, max(1e-6, max_features / max(n_cols, 1)))
     return FeaturesConfig(
-        ic_horizons={1: "fwd_ret_1"}, target_horizon=1, max_features=max_features
+        ic_horizons={1: "fwd_ret_1"},
+        target_horizon=1,
+        min_features=1,
+        max_features_ratio=ratio,
+        regime_max_ratio=0.0,
     )
 
 
@@ -58,7 +63,7 @@ def _fit(
 ) -> JMIFeatureSelector:
     names = tuple(cols)
     X = np.column_stack(list(cols.values())).astype(np.float32)
-    return JMIFeatureSelector(_cfg(max_features)).fit(
+    return JMIFeatureSelector(_cfg(max_features, n_cols=len(names))).fit(
         X, y, _ctx(names) if ctx is None else ctx
     )
 
@@ -104,7 +109,7 @@ def test_first_selected_is_max_mi() -> None:
     assert best == "strong" and f.selected_order_ == ("strong",)
     assert f.output_names_ == ("strong",)
     assert f.report_ is not None and set(f.report_.dropped) == {"weak", "noise", "mid"}
-    assert "max_features" in f.report_.dropped["noise"]
+    assert "max_features_ratio" in f.report_.dropped["noise"]
     assert f.report_.notes
 
 
@@ -197,8 +202,8 @@ def test_mid_nan_labels_masked() -> None:
     y_mask[:300] = -1
     X_mask = X.copy()
     X_mask[:300] = 1e6  # garbage on masked rows must not move bin edges
-    full = JMIFeatureSelector(_cfg(2)).fit(X_mask, y_mask, _ctx(tuple(cols)))
-    cut = JMIFeatureSelector(_cfg(2)).fit(X[300:], y[300:], _ctx(tuple(cols)))
+    full = JMIFeatureSelector(_cfg(2, n_cols=len(cols))).fit(X_mask, y_mask, _ctx(tuple(cols)))
+    cut = JMIFeatureSelector(_cfg(2, n_cols=len(cols))).fit(X[300:], y[300:], _ctx(tuple(cols)))
     assert full.mi_ == cut.mi_
     assert full.selected_order_ == cut.selected_order_
 
@@ -285,7 +290,7 @@ def test_performance_60_features_20k_rows(monkeypatch: pytest.MonkeyPatch) -> No
     X = Z.astype(np.float32)
     names = tuple(f"f{j}" for j in range(p))
     t0 = time.perf_counter()
-    f = JMIFeatureSelector(_cfg(k)).fit(X, y, _ctx(names))
+    f = JMIFeatureSelector(_cfg(k, n_cols=p)).fit(X, y, _ctx(names))
     elapsed = time.perf_counter() - t0
     assert len(f.selected_order_) == k and len(f.output_names_) == k
     assert calls == p + sum(p - t for t in range(1, k))  # 1365: O(F*K), MI cached

@@ -22,6 +22,7 @@ class FitContext:
     n_classes: int | None = None
     regime_only_features: tuple[str, ...] = ()
     regime_mi_scores: dict[str, float] = field(default_factory=dict)
+    n_initial_features: int | None = None
 
 
 class BaseFeatureFilter(ABC):
