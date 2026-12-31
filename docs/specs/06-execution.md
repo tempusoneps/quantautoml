@@ -287,7 +287,7 @@ Mọi policy kế thừa `BaseOrderPolicy` với giao diện `reset()`, `step(sc
 | `06_execution/01_policy_tournament.json` | `runner.py` | `selected`, `baseline_val_net_sharpe`, `hurdle_applied`, `n_candidates`, `top_candidates` (tối đa 10 ứng viên đứng đầu theo `cal_score`). |
 | `06_execution/02_policy_artifact.json` | `exporter.py` | JSON hóa của `PolicyArtifact` đã đóng băng. |
 | `06_execution/03_oos_order_plan.npz` | `runner.py` | Các mảng NumPy trên tập OOS: `target_weights`, `edge_bps`, `confidence`, `timestamps`. |
-| `06_execution/04_oos_execution_report.json` | `runner.py` | `policy_name`, `execution_price`, `oos_metrics` và `val_metrics` (`ExecutionMetricsSummary`). |
+| `06_execution/04_oos_execution_report.json` | `runner.py` | `policy_name`, `execution_price`, `oos_metrics`, `val_metrics` (`ExecutionMetricsSummary`), và `distribution_shift` (tóm tắt drift `val` & `oos`, tắt warning console). |
 | `06_execution/order_engine.py` | `exporter.py` | Mã nguồn suy luận vị thế độc lập (`OrderEngine`, pure stdlib + `numpy`). |
 
 ---

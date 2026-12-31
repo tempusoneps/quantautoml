@@ -332,9 +332,21 @@ def test_execution_runner_logs_substeps(
         )
 
     class _FakePredictor:
-        def __init__(self, *a: object, **k: object) -> None: ...
+        def __init__(self, *a: object, **k: object) -> None:
+            self.warn_on_drift = k.get("warn_on_drift", True)
+            self.last_drift_report: dict[str, object] | None = None
+
         def predict_proba(self, X: np.ndarray) -> np.ndarray:
+            self.last_drift_report = {
+                "drift_z_threshold": 3.0,
+                "n_rows": int(len(X)),
+                "n_features_checked": 1,
+                "n_features_exceeded": 0,
+                "n_features_mean_shifted": 0,
+                "top_shifted_features": [],
+            }
             return np.full((len(X), 2), 0.5, dtype=np.float32)
+
         def predict(self, X: np.ndarray) -> np.ndarray:
             return np.full(len(X), 0.5, dtype=np.float32)
 
@@ -377,9 +389,92 @@ def test_execution_runner_logs_substeps(
     monkeypatch.setattr(exec_runner, "evaluate_weights_summary", lambda **k: fake_metrics)
 
     exec_runner.run_execution_on_run_dir(tmp_path)
+    exec_report = json.loads(
+        (tmp_path / "06_execution" / "04_oos_execution_report.json").read_text(encoding="utf-8")
+    )
+    assert set(exec_report["distribution_shift"]) == {"val", "oos"}
     lines = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith("[06_execution] ")]
     assert [ln.split()[1].rstrip(":") for ln in lines] == [
         "build_contexts", "policy_selection", "export_oos_plan",
     ]
     assert all(_DURATION_RE.search(ln) for ln in lines)
+
+
+def test_backtest_runner_records_distribution_shift_without_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import warnings
+
+    from quantautoml.backtest import runner as bt_runner
+    from quantautoml.packaging.schema import FeatureSchemaContract
+
+    bundle_dir = tmp_path / "bundle"
+    bundle_dir.mkdir()
+    (bundle_dir / "predictor.py").write_text("# stub\n", encoding="utf-8")
+    n = 30
+    X = np.column_stack(
+        [np.linspace(100.0, 110.0, n, dtype=np.float32), np.ones(n, dtype=np.float32)]
+    )
+    y = np.array([0, 1] * (n // 2), dtype=np.int32)
+    schema = FeatureSchemaContract.from_train(
+        ["Close", "f0"], ["Close", "f0"], X, TaskType.BINARY_CLASSIFICATION, [0, 1], 1e-8
+    )
+    (bundle_dir / "features_schema.json").write_text(schema.to_json(), encoding="utf-8")
+    (bundle_dir / "ensemble_meta.json").write_text(
+        json.dumps({"classes": [0, 1]}), encoding="utf-8"
+    )
+
+    class _FakePredictor:
+        def __init__(self, bdir: Path, *, warn_on_drift: bool = True) -> None:
+            self.warn_on_drift = warn_on_drift
+            self.last_drift_report: dict[str, object] | None = None
+
+        def predict(self, arr: np.ndarray) -> np.ndarray:
+            self.last_drift_report = {
+                "drift_z_threshold": 3.0,
+                "n_rows": int(len(arr)),
+                "n_features_checked": 1,
+                "n_features_exceeded": 1,
+                "n_features_mean_shifted": 1,
+                "top_shifted_features": [
+                    {"feature": "f0", "mean_z_shift": 2.5, "exceed_ratio": 0.5, "max_abs_z": 4.0}
+                ],
+            }
+            if self.warn_on_drift:
+                warnings.warn("should not fire", UserWarning)
+            return np.linspace(0.2, 0.8, len(arr), dtype=np.float32)
+
+        def predict_proba(self, arr: np.ndarray) -> np.ndarray:
+            p1 = self.predict(arr)
+            return np.column_stack([1.0 - p1, p1]).astype(np.float32)
+
+    monkeypatch.setattr(
+        bt_runner, "load_predictor", lambda *a, **k: SimpleNamespace(Predictor=_FakePredictor)
+    )
+    oos = Segment(
+        X=X,
+        y=y,
+        labels_aux={},
+        timestamps=np.arange(0, n, dtype="datetime64[m]"),
+        index=np.arange(100, 100 + n, dtype=np.int64),
+    )
+    out_report = tmp_path / "01_backtest_report.json"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        bt_runner.OOSBacktestRunner(
+            BacktestConfig(rank_window=20, ic_window=20, mc_enabled=False)
+        ).run(
+            bundle_dir=bundle_dir,
+            oos=oos,
+            feature_names=("Close", "f0"),
+            other_segments=[],
+            out_path=out_report,
+            latency_repeats=1,
+        )
+
+    rep = json.loads(out_report.read_text(encoding="utf-8"))
+    assert rep["distribution_shift"]["n_rows"] == n
+    assert rep["distribution_shift"]["n_features_mean_shifted"] == 1
+    assert rep["distribution_shift"]["top_shifted_features"][0]["feature"] == "f0"
 

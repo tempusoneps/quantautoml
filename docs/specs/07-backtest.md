@@ -250,7 +250,7 @@ Chạy tự động (chỉ đọc trên chuỗi OOS đã căn chỉnh, thuần N
 
 | Đường dẫn Artifact | Nguồn sinh | Nội dung chính |
 | :--- | :--- | :--- |
-| `07_backtest/01_backtest_report.json` | `pipeline.py` / `OOSBacktestRunner` | Toàn bộ `OOSMetrics` kèm `periods_per_year`, `n_overnight_gaps`, và snapshot `config`. |
+| `07_backtest/01_backtest_report.json` | `pipeline.py` / `OOSBacktestRunner` | Toàn bộ `OOSMetrics` kèm `periods_per_year`, `n_overnight_gaps`, `distribution_shift` (tóm tắt drift OOS không spam warning console) và snapshot `config`. |
 | `07_backtest/02_realworld_report.json` | `pipeline.py` | JSON hóa `RealWorldMetrics` (chỉ tạo khi Tier 2 chạy thành công). |
 | `07_backtest/backtest_report.html` | `RealWorldBacktestRunner` | Biểu đồ tương tác `tempusonebt` (mặc định khi `realworld.out_html` là `None`). |
 | `07_backtest/trades.csv` | `RealWorldBacktestRunner` | Bảng chi tiết từng lệnh từ `stats["_trades"]`. |

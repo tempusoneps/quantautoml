@@ -22,7 +22,7 @@ def _session(path: Path) -> ort.InferenceSession:
 
 
 class Predictor:
-    def __init__(self, bundle_dir: str | Path) -> None:
+    def __init__(self, bundle_dir: str | Path, *, warn_on_drift: bool = True) -> None:
         d = Path(bundle_dir)
         meta = json.loads((d / "ensemble_meta.json").read_text())
         schema = json.loads((d / "features_schema.json").read_text())
@@ -31,7 +31,11 @@ class Predictor:
         self._mean = np.asarray(schema["train_mean"], dtype=np.float32)
         self._std = np.asarray(schema["train_std"], dtype=np.float32)
         self._drift_cols = ~np.asarray(schema["is_binary"], dtype=bool)
+        model_names = list(schema.get("model_features") or [f"f{i}" for i in range(len(self._mean))])
+        self._drift_names = [nm for nm, keep in zip(model_names, self._drift_cols) if keep]
         self._z = float(meta["drift_z_threshold"])
+        self._warn_on_drift = bool(warn_on_drift)
+        self.last_drift_report: dict[str, object] | None = None
         self._temp = max(float(meta["temperature"]), 1e-4)
         self._binary = meta["task_type"] == "binary_classification"
         raw_classes = meta["classes"]
@@ -145,10 +149,74 @@ class Predictor:
         return self._classes_int[idx].astype(np.int32)
 
     def _check_drift(self, xp: np.ndarray) -> None:
-        z = np.abs((xp - self._mean) / self._std)[:, self._drift_cols]
-        if np.any(z > self._z):
+        cols = self._drift_cols
+        n_rows = int(xp.shape[0])
+        n_checked = int(np.count_nonzero(cols))
+        if n_rows == 0 or n_checked == 0:
+            self.last_drift_report = {
+                "drift_z_threshold": self._z,
+                "n_rows": n_rows,
+                "n_features_checked": n_checked,
+                "n_features_exceeded": 0,
+                "n_features_mean_shifted": 0,
+                "top_shifted_features": [],
+            }
+            return
+
+        signed_z = ((xp - self._mean) / self._std)[:, cols]
+        finite = np.isfinite(signed_z)
+        abs_z = np.where(finite, np.abs(signed_z), np.float32(0.0))
+        exceed_mask = abs_z > self._z
+        exceed_cols = np.any(exceed_mask, axis=0)
+        n_exceeded = int(np.count_nonzero(exceed_cols))
+
+        valid_cnt = np.sum(finite, axis=0)
+        sum_z = np.sum(np.where(finite, signed_z, np.float32(0.0)), axis=0, dtype=np.float64)
+        mean_z = np.where(valid_cnt > 0, sum_z / np.maximum(valid_cnt, 1), 0.0)
+        abs_mean_z = np.abs(mean_z)
+        mean_shifted_cols = abs_mean_z > 1.0
+        n_mean_shifted = int(np.count_nonzero(mean_shifted_cols))
+
+        top_shifted: list[dict[str, object]] = []
+        flagged = np.flatnonzero(exceed_cols | mean_shifted_cols)
+        if flagged.size > 0:
+            exceed_ratio = np.where(
+                valid_cnt > 0,
+                np.sum(exceed_mask, axis=0) / np.maximum(valid_cnt, 1),
+                0.0,
+            )
+            max_abs_z = np.max(abs_z, axis=0)
+            col_names = self._drift_names
+            ranked = sorted(
+                (int(i) for i in flagged),
+                key=lambda i: (
+                    -float(abs_mean_z[i]),
+                    -float(exceed_ratio[i]),
+                    -float(max_abs_z[i]),
+                    i,
+                ),
+            )[:10]
+            top_shifted = [
+                {
+                    "feature": col_names[i],
+                    "mean_z_shift": round(float(mean_z[i]), 4),
+                    "exceed_ratio": round(float(exceed_ratio[i]), 4),
+                    "max_abs_z": round(float(max_abs_z[i]), 4),
+                }
+                for i in ranked
+            ]
+
+        self.last_drift_report = {
+            "drift_z_threshold": self._z,
+            "n_rows": n_rows,
+            "n_features_checked": n_checked,
+            "n_features_exceeded": n_exceeded,
+            "n_features_mean_shifted": n_mean_shifted,
+            "top_shifted_features": top_shifted,
+        }
+        if self._warn_on_drift and n_exceeded > 0:
             warnings.warn(
-                f"{int((z > self._z).any(axis=0).sum())} feature(s) exceed |z| > {self._z}",
+                f"{n_exceeded} feature(s) exceed |z| > {self._z}",
                 DistributionShiftWarning,
                 stacklevel=3,
             )

@@ -43,10 +43,10 @@ runs/default/
 │   ├── 01_policy_tournament.json            # Kết quả đấu loại policy Predict-to-Order trên Cal-A/Cal-B và đánh giá ổn định trên Val
 │   ├── 02_policy_artifact.json              # Policy tốt nhất sau hurdle cùng tham số biên & risk/turnover config
 │   ├── 03_oos_order_plan.npz                # Kế hoạch tỷ trọng vị thế OOS (target_weights, timestamps, index)
-│   ├── 04_oos_execution_report.json         # Báo cáo hiệu năng execution trên Val & OOS (Gross/Net Sharpe, cost_drag, turnover)
+│   ├── 04_oos_execution_report.json         # Báo cáo hiệu năng execution trên Val & OOS (Gross/Net Sharpe, cost_drag, turnover, distribution_shift)
 │   └── order_engine.py                      # Engine chuyển xác suất thành lệnh độc lập thuần numpy (RULE-2)
 └── 07_backtest/
-    ├── 01_backtest_report.json              # Báo cáo nghiệm thu mù OOS (Rank IC, ICIR, Gross/Net/Daily Sharpe, DSR, MDD, Gates, Classification)
+    ├── 01_backtest_report.json              # Báo cáo nghiệm thu mù OOS (Rank IC, ICIR, Gross/Net/Daily Sharpe, DSR, MDD, Gates, Classification, distribution_shift)
     ├── 02_realworld_report.json             # (Tùy chọn Tier 2) Báo cáo mô phỏng khớp lệnh Open[t+1] qua tempusonebt
     ├── 03_regime_diagnostics.json           # (Sinh bởi `quantautoml diagnose`) Chẩn đoán read-only đa segment (close vs next_open)
     ├── 04_monte_carlo_report.json           # (Tùy chọn `mc_enabled`) Kiểm định Monte Carlo OOS (Block Bootstrap, Perturbation, Permutation)
