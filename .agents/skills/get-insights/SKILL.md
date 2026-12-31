@@ -1,13 +1,17 @@
 ---
 name: get-insights
-description: Use when analyzing, summarizing, or comparing QuantAutoML pipeline run output directories (e.g. runs/<run_name>) into a standardized markdown insight report in insights/
+description: Use when analyzing, summarizing, or comparing QuantAutoML pipeline run output directories (e.g. runs/<run_name>) into a standardized markdown insight report in insights/ (without automatically modifying LESSONS.md)
 ---
 
 # Get Insights (QuantAutoML Run Analyzer)
 
 ## Overview
 
-Generate a **uniform, scannable, side-by-side comparable** Markdown insight report **in Vietnamese (Tiếng Việt)** from any QuantAutoML run directory (`runs/<any_folder_name>`) and save it under a YearMonth subfolder with a standardized date-sequence name `insights/<YYYYMmm>/<mmm><dd>_<NN>.md` (e.g., `insights/2026Dec/dec15_01.md`, `insights/2026Dec/dec15_02.md`; or `insights/2026Dec/compare_<id1>_vs_<id2>.md` for multi-run comparisons). Global memory files (`insights/registry.jsonl` and `insights/LESSONS.md`) remain at the root of `insights/`.
+Generate a **uniform, scannable, side-by-side comparable** Markdown insight report **in Vietnamese (Tiếng Việt)** from any QuantAutoML run directory (`runs/<any_folder_name>`) and save it under a YearMonth subfolder with a standardized date-sequence name `insights/<YYYYMmm>/<mmm><dd>_<NN>.md` (e.g., `insights/2026Dec/dec15_01.md`, `insights/2026Dec/dec15_02.md`; or `insights/2026Dec/compare_<id1>_vs_<id2>.md` for multi-run comparisons).
+
+**Scope boundary (Important):**
+- `get-insights` ONLY generates the insight report (`insights/<YYYYMmm>/<id>.md`) and updates `insights/registry.jsonl`.
+- **NEVER** automatically edit `insights/LESSONS.md` during `get-insights`. Always ask the user at the end of the reply whether they want to distill and save lessons from this run via the separate **`get-lessons`** skill.
 
 **Core principle:** Use the deterministic extraction script first so every run has identical tables, units, and precision — never read huge JSONs like `01_tournament_report.json` raw into context — then write Section 8 (quantitative diagnosis & next actions) **in Vietnamese** from the extracted facts. Keep standard quant terminology and config/code identifiers (e.g., `Rank IC`, `ICIR`, `Sharpe`, `Sortino`, `Calmar`, `Max Drawdown`, `Profit Factor`, `ONNX`, `signal_ema_span`) intact where natural.
 
@@ -15,7 +19,7 @@ Generate a **uniform, scannable, side-by-side comparable** Markdown insight repo
 
 - User asks to analyze, review, or extract insights from a run folder (e.g., `runs/tb5_label_nov24v5`).
 - User asks to compare 2+ runs side by side.
-- After a `quantautoml run` completes and you want a permanent experiment log in `insights/`.
+- After a `quantautoml run` completes and you want a permanent experiment report in `insights/` + structured record in `insights/registry.jsonl`.
 
 ## Workflow
 
@@ -67,17 +71,13 @@ The script automatically:
      - **Regime / Fold variance:** Wide `Fold IC Min` vs `Fold IC Max`, or segment drop in `03_regime_diagnostics.json`.
      - **Generalization:** Cal-A / Train IC Sharpe vs OOS Rank IC / ICIR.
      - **Selected features health:** Dead-weight features (`0` splits), high-split features with OOS `DRIFT` (`|Z-shift| > 0.5` or `SD ratio` outside `[0.5, 2.0]`), `OUTLIER` (`%|z|>3 > 1%`), or `FLIP` (Train → OOS IC sign flip).
-   - **Thử nghiệm tiếp theo (2–3 concrete actions):** Focus on labels, features, model/training behavior, or allowed config parameters (e.g., `execution_price = "next_open"`, `complexity_penalty`, `refit_on_train_cal`) with expected effect. **NEVER** suggest changing `eod_flat_time`, `signal_ema_span`, or `min_hold_bars`.
+   - **Thử nghiệm tiếp theo (2–3 concrete actions):** Focus on AutoML-generalizable labels, features, model/training behavior, or allowed config parameters (`RULE-8`) with expected effect. **NEVER** suggest changing `eod_flat_time`, `signal_ema_span`, or `min_hold_bars`.
 
-### Step 3: Update Distilled Lessons (`insights/LESSONS.md`)
+### Step 3: Reply to the User & Ask Before Saving Lessons (Mandatory)
 
-When a run confirms a reusable win, reveals a dead end / failure mode, or shifts the hypothesis priority:
-1. Update `insights/LESSONS.md` (keep it concise, `< 150` lines) under `Proven Wins`, `Dead Ends`, or `Open Hypotheses`, citing the exact `run_id` and metric delta.
-2. If you haven't set `--verdict` yet, update `insights/registry.jsonl` with `--registry-only --verdict <baseline|improved|neutral|regressed|dead_end>`.
-
-### Step 4: Reply to the User
-
-Link the saved report (`[tb5_label_nov24v5.md](file:///...)`) and give a 3–5 bullet executive takeaway in Vietnamese (verdict, headline Tier 1 & Tier 2 metrics, top bottleneck, top next action). Do not dump the entire report table again in chat.
+1. Link the saved report (`[<report_id>.md](file:///...)`) and give a 3–5 bullet executive takeaway in Vietnamese (verdict, headline Tier 1 / Execution `next_open` / Tier 2 metrics, top bottleneck, top next action). Do not dump the entire report table again in chat.
+2. **DO NOT edit `insights/LESSONS.md`.**
+3. **ALWAYS end by explicitly asking the user** whether they want to save/distill lessons from this run into `insights/LESSONS.md` (using the **`get-lessons`** skill), briefly stating in 1 sentence what candidate lesson(s) would be logged (e.g., Proven Win / Dead End / Open Hypothesis update) if they say yes.
 
 ## Output Contract (Fixed Schema — Vietnamese)
 
@@ -97,6 +97,7 @@ Every single-run report in `insights/<YYYYMmm>/<report_id>.md` MUST be written i
 | Mistake | Fix |
 | :--- | :--- |
 | Reading `01_tournament_report.json` directly with `read_file` | Always use `extract_insights.py` (raw file is 100k+ lines). |
+| Automatically editing `insights/LESSONS.md` during `get-insights` | Never auto-write `LESSONS.md`; always ask the user first and invoke `get-lessons` only on confirmation. |
 | Leaving `_TBD_` placeholders or writing Section 8 in English | Always edit the generated `.md` to fill Section 8 with real quant diagnosis **in Vietnamese**. |
 | Changing table columns or section order between runs | Keep the script's fixed 8-section schema so runs stay visually comparable. |
 | Ignoring Tier 1 vs Tier 2 execution mismatch | Check `execution_price` (`close` vs `next_open`) against `trade_on_close` (`false` = next open). |
