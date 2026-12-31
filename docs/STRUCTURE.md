@@ -58,7 +58,7 @@ quantautoml/
 │       │   └── classification.py     # OOS classification metrics (Accuracy, Macro/Weighted F1, AUC, ECE, class_multipliers)
 │       ├── features/                 # Tầng phễu lọc tính năng thống nhất 9 tầng chống rò rỉ (F1 -> F8)
 │       │   ├── __init__.py
-│       │   ├── funnel.py             # FeatureFunnel điều phối 9 tầng lọc tuần tự (F1 -> F2a -> F2b -> F3 -> F4 -> F5 -> F6 -> F7 -> F8) + validate min_features
+│       │   ├── funnel.py             # FeatureFunnel điều phối 9 tầng lọc tuần tự (F1 -> F2a -> F2b -> F3 -> F6 -> F7 -> F5 -> F4 -> F8) + validate min_features
 │       │   ├── base/                 # Nền tảng & tiền xử lý F1/F2a/F2b
 │       │   │   ├── __init__.py
 │       │   │   ├── filter.py         # BaseFeatureFilter & FitContext (fit trên Train, transform trên all, n_initial_features)

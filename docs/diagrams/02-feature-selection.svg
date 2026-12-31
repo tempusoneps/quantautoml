@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 1240 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="step02-features-title step02-features-desc" id="d-02-feature-selection-root">
         <title id="step02-features-title">Step 02 Unified 9-Stage Leakage-Free Feature Selection Funnel</title>
-        <desc id="step02-features-desc">Unified nine-stage feature selection funnel fitted strictly on Train: F1 NaN/Inf Triage, auto-enabled F2a Multi-Metric Variance, F2b Stationarity, F3 IC Stability &amp; Barrier-Regime, auto-enabled F4 GBDT Importance Mix, F5 Fast Nonlinear Collinearity, F6 IC-Behavior Clustering, F7 Regime &amp; Synergy MI, and F8 JMI Selector. All stage caps scale as ratios of n_initial, with dual min_features (>= 20) fail-fast gates before Step 02 and before Step 03.</desc>
+        <desc id="step02-features-desc">Unified nine-stage feature selection funnel fitted strictly on Train in fast-first order: F1 NaN/Inf Triage, auto-enabled F2a Multi-Metric Variance, F2b Stationarity, F3 IC Stability &amp; Barrier-Regime, F6 IC-Behavior Clustering, F7 Regime &amp; Synergy MI, F5 Fast Nonlinear Collinearity, auto-enabled F4 GBDT Importance Mix, and F8 JMI Selector. All stage caps scale as ratios of n_initial, with dual min_features (>= 20) fail-fast gates before Step 02 and before Step 03.</desc>
 
         <defs>
       <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
@@ -49,12 +49,12 @@
         <text x="210" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
               text-anchor="middle" letter-spacing="0.14em">1 · HYGIENE, VARIANCE &amp; SIGNAL (GATE #1)</text>
 
-        <!-- Zone 2: GBDT Mix, Redundancy & Synergy -->
+        <!-- Zone 2: Cluster, Synergy, dCor & GBDT Mix -->
         <rect x="424" y="48" width="392" height="484" rx="8"
               fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
-        <rect x="460" y="52" width="320" height="12" rx="2" fill="#f5f5f5"/>
+        <rect x="454" y="52" width="332" height="12" rx="2" fill="#f5f5f5"/>
         <text x="620" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
-              text-anchor="middle" letter-spacing="0.14em">2 · GBDT MIX, REDUNDANCY &amp; SYNERGY</text>
+              text-anchor="middle" letter-spacing="0.14em">2 · CLUSTER, SYNERGY, DCOR &amp; GBDT MIX</text>
 
         <!-- Zone 3: JMI Selection, Gate #2 & ONNX Spec -->
         <rect x="856" y="48" width="348" height="484" rx="8"
@@ -73,20 +73,20 @@
         <!-- C3: F2b -> F3 -->
         <line x1="210" y1="400" x2="210" y2="432" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-02-feature-selection-arrow-accent)"/>
 
-        <!-- C4: F3 -> F4 GBDT Mix (unified elbow x=404) -->
+        <!-- C4: F3 -> F6 Clustering (unified elbow x=404) -->
         <path d="M 344,474 H 396 Q 404,474 404,466 V 134 Q 404,126 412,126 H 464"
               fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-02-feature-selection-arrow-accent)"/>
 
-        <!-- C5: F4 -> F5 Collinearity -->
+        <!-- C5: F6 -> F7 Regime & Synergy -->
         <line x1="620" y1="168" x2="620" y2="200" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#d-02-feature-selection-arrow)"/>
 
-        <!-- C6: F5 -> F6 Clustering -->
+        <!-- C6: F7 -> F5 Collinearity -->
         <line x1="620" y1="284" x2="620" y2="316" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#d-02-feature-selection-arrow)"/>
 
-        <!-- C7: F6 -> F7 Regime & Synergy -->
+        <!-- C7: F5 -> F4 GBDT Mix -->
         <line x1="620" y1="400" x2="620" y2="432" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#d-02-feature-selection-arrow)"/>
 
-        <!-- C8: F7 -> F8 JMI Selector (unified elbow x=836) -->
+        <!-- C8: F4 -> F8 JMI Selector (unified elbow x=836) -->
         <path d="M 776,474 H 828 Q 836,474 836,466 V 170 Q 836,162 844,162 H 892"
               fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-02-feature-selection-arrow-accent)"/>
 
@@ -96,7 +96,7 @@
         <!-- 4. Arrow Labels (opaque paper masks) -->
         <!-- Label C4 -->
         <rect x="408" y="106" width="84" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="450" y="115" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">AUTO GBDT</text>
+        <text x="450" y="115" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FAST FIRST</text>
 
         <!-- Label C8 -->
         <rect x="844" y="256" width="80" height="12" rx="2" fill="#f5f5f5"/>
@@ -144,41 +144,41 @@
         <text x="210" y="490" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">|ICIR|&gt;0.30 · sign · FDR&lt;=0.05</text>
         <text x="210" y="506" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">regime_f3_max_ratio = 25% n_init</text>
 
-        <!-- N5: F4 GBDT Importance Mix (Auto-Enabled) -->
+        <!-- N5: F6 IC-Behavior Clustering -->
         <rect x="464" y="84" width="312" height="84" rx="6" fill="#f5f5f5"/>
         <rect x="464" y="84" width="312" height="84" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
-        <rect x="474" y="92" width="64" height="14" rx="2" fill="none" stroke="#2e5aa8" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="506" y="102" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F4 · AUTO</text>
-        <text x="620" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">GBDT Importance Mix</text>
-        <text x="620" y="142" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">XGB + CatBoost + LGBM (Train only)</text>
-        <text x="620" y="158" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">top 40% n_init/model · union/rrf/vote</text>
+        <rect x="474" y="92" width="32" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="490" y="102" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">F6</text>
+        <text x="620" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">IC-Behavior Clustering</text>
+        <text x="620" y="142" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">d_ij = 1 - |Pearson(Rolling IC)|</text>
+        <text x="620" y="158" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">avg linkage &lt;= 0.30 · 1 Max-MI/cluster</text>
 
-        <!-- N6: F5 Nonlinear Collinearity -->
+        <!-- N6: F7 Regime & Synergy MI -->
         <rect x="464" y="200" width="312" height="84" rx="6" fill="#f5f5f5"/>
         <rect x="464" y="200" width="312" height="84" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
         <rect x="474" y="208" width="32" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="490" y="218" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">F5</text>
-        <text x="620" y="240" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Nonlinear Collinearity</text>
-        <text x="620" y="258" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">greedy order by |Rank IC| / dual rank</text>
-        <text x="620" y="274" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">fast dCor O(N log N) AVL &lt;= 0.85</text>
+        <text x="490" y="218" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">F7</text>
+        <text x="620" y="240" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Regime &amp; Synergy MI</text>
+        <text x="620" y="258" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">causal Bull/Bear/Sideways (shift 1)</text>
+        <text x="620" y="274" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">chi2-MI OR Synergy (top 15% n_init)</text>
 
-        <!-- N7: F6 IC-Behavior Clustering -->
+        <!-- N7: F5 Nonlinear Collinearity -->
         <rect x="464" y="316" width="312" height="84" rx="6" fill="#f5f5f5"/>
         <rect x="464" y="316" width="312" height="84" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
         <rect x="474" y="324" width="32" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="490" y="334" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">F6</text>
-        <text x="620" y="356" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">IC-Behavior Clustering</text>
-        <text x="620" y="374" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">d_ij = 1 - |Pearson(Rolling IC)|</text>
-        <text x="620" y="390" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">avg linkage &lt;= 0.30 · 1 Max-MI/cluster</text>
+        <text x="490" y="334" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">F5</text>
+        <text x="620" y="356" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Nonlinear Collinearity</text>
+        <text x="620" y="374" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">greedy order by |Rank IC| / dual rank</text>
+        <text x="620" y="390" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">fast dCor O(N log N) AVL &lt;= 0.85</text>
 
-        <!-- N8: F7 Regime & Synergy MI -->
+        <!-- N8: F4 GBDT Importance Mix (Auto-Enabled) -->
         <rect x="464" y="432" width="312" height="84" rx="6" fill="#f5f5f5"/>
         <rect x="464" y="432" width="312" height="84" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
-        <rect x="474" y="440" width="32" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="490" y="450" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">F7</text>
-        <text x="620" y="472" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Regime &amp; Synergy MI</text>
-        <text x="620" y="490" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">causal Bull/Bear/Sideways (shift 1)</text>
-        <text x="620" y="506" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">chi2-MI OR Synergy (top 15% n_init)</text>
+        <rect x="474" y="440" width="64" height="14" rx="2" fill="none" stroke="#2e5aa8" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="506" y="450" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F4 · AUTO</text>
+        <text x="620" y="472" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">GBDT Importance Mix</text>
+        <text x="620" y="490" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">XGB + CatBoost + LGBM (Train only)</text>
+        <text x="620" y="506" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">top 40% n_init/model · union/rrf/vote</text>
 
         <!-- N9: F8 JMI Feature Selector (FOCAL #2) -->
         <rect x="892" y="100" width="276" height="136" rx="6" fill="#f5f5f5"/>

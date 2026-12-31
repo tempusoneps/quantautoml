@@ -111,7 +111,7 @@ regime_max_ratio = 0.05
 regime_mi_ir_min = 0.5
 regime_f3_max_ratio = 0.25
 
-# F4: Mix top feature importance từ 3 mô hình GBDT (tự động bật trước F5 collinearity -> F8 JMI)
+# F4: Mix top feature importance từ 3 mô hình GBDT (tự động bật sau F5 collinearity, trước F8 JMI)
 gbdt_mix_models = ["xgboost", "catboost", "lightgbm"]
 gbdt_mix_top_ratio_per_model = 0.40
 gbdt_mix_strategy = "union"     # "union" | "rrf" | "vote"

@@ -35,10 +35,10 @@ STAGES = (
     "f2a_variance",
     "f2_stationarity",
     "f3_ic_stability",
-    "f4_gbdt_mix",
-    "f5_collinearity",
     "f6_clustering",
     "f7_regime_synergy",
+    "f5_collinearity",
+    "f4_gbdt_mix",
     "f8_jmi",
 )
 

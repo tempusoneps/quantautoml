@@ -4,7 +4,7 @@
 
 ## 1. Tổng quan & Phạm vi (Overview & Scope)
 
-Giai đoạn 2 (`02_features`) triển khai **Phễu lọc đặc trưng 9 tầng thống nhất** (`FeatureFunnel`: `F1 -> F2a -> F2b -> F3 -> F4 -> F5 -> F6 -> F7 -> F8`, tự động bật cả `F2a: MultiMetricVarianceFilter` lẫn `F4: GBDTImportanceMixFilter`) nhằm loại bỏ nhiễu, cột gần hằng số, đặc trưng không dừng, tín hiệu giả (data snooping), đa cộng tuyến phi tuyến và đặc trưng dư thừa trước khi huấn luyện mô hình GBDT ở Giai đoạn 3.
+Giai đoạn 2 (`02_features`) triển khai **Phễu lọc đặc trưng 9 tầng thống nhất theo thứ tự nhanh trước — nặng sau** (`FeatureFunnel`: `F1 -> F2a -> F2b -> F3 -> F6 -> F7 -> F5 -> F4 -> F8`, tự động bật cả `F2a: MultiMetricVarianceFilter` lẫn `F4: GBDTImportanceMixFilter`) nhằm loại bỏ nhiễu, cột gần hằng số, đặc trưng không dừng, tín hiệu giả (data snooping), cụm tương quan IC, đa cộng tuyến phi tuyến và đặc trưng dư thừa trước khi huấn luyện mô hình GBDT ở Giai đoạn 3.
 
 Nguyên tắc thiết kế cốt lõi:
 - **Zero Look-Ahead Leakage (`RULE-1`):** Toàn bộ 9 bộ lọc chỉ được phép gọi `fit()` duy nhất trên tập **`split.train`** (dữ liệu `X`, `y`, `labels_aux`, `index`). Các tập `Cal-A`, `Cal-B`, `Val`, `OOS` chỉ được gọi `transform()` bằng trạng thái đã cố định từ `Train`.
@@ -25,11 +25,11 @@ flowchart TD
     F1 --> F2a["F2a: MultiMetricVarianceFilter (f2a_variance)\nTự động bật: n_unique, top_freq_ratio, |CV|, peak_var_ratio"]
     F2a --> F2b["F2b: StationarityFilter (f2_stationarity)\nAND gate (lag1_autocorr & temporal_drift),\nunconditional_drift, block_std_ratio, adj_eq_ratio, eta2"]
     F2b --> F3["F3: ICStabilityFilter (f3_ic_stability)\nRolling Rank IC đa kỳ hạn, |ICIR|, đồng nhất dấu,\nBH-FDR (<= 0.05), suy giảm đơn điệu & Barrier-Regime (regime_f3_max_ratio)"]
-    F3 --> F4["F4: GBDTImportanceMixFilter (f4_gbdt_mix)\nTự động bật: Mix top (gbdt_mix_top_ratio_per_model * n_initial)\ngain importance từ XGBoost/CatBoost/LightGBM"]
-    F4 --> F5["F5: FastNonlinearCollinearityFilter (f5_collinearity)\nKhử trùng lặp tham lam theo |Rank IC| giảm dần\nbằng Distance Correlation O(N log N) (AVL)"]
-    F5 --> F6["F6: ICBehaviorClusterFilter (f6_clustering)\nPhân cụm phân cấp (average linkage) theo hành vi Rolling IC\nChọn 1 đại diện Max-MI mỗi cụm"]
+    F3 --> F6["F6: ICBehaviorClusterFilter (f6_clustering)\nPhân cụm phân cấp (average linkage) theo hành vi Rolling IC\nChọn 1 đại diện Max-MI mỗi cụm"]
     F6 --> F7["F7: RegimeSynergyFilter (f7_regime_synergy)\nPhân chế độ nhân quả Bull/Bear/Sideways (h=1)\nGiữ nếu qua ngưỡng MI hiệu chỉnh chi2 HOẶC thuộc cặp Synergy (synergy_top_ratio)"]
-    F7 --> F8["F8: JMIFeatureSelector (f8_jmi)\nChọn tham lam tối đa max(min_features, round(n_initial * max_features_ratio))\nvới quota regime_max_ratio"]
+    F7 --> F5["F5: FastNonlinearCollinearityFilter (f5_collinearity)\nKhử trùng lặp tham lam theo |Rank IC| giảm dần\nbằng Distance Correlation O(N log N) (AVL)"]
+    F5 --> F4["F4: GBDTImportanceMixFilter (f4_gbdt_mix)\nTự động bật: Mix top (gbdt_mix_top_ratio_per_model * n_initial)\ngain importance từ XGBoost/CatBoost/LightGBM"]
+    F4 --> F8["F8: JMIFeatureSelector (f8_jmi)\nChọn tham lam tối đa max(min_features, round(n_initial * max_features_ratio))\nvới quota regime_max_ratio"]
 
     F8 --> Val2["Lưu 01_funnel_report.json & 02_selected_features.json\nValidate #2: len(selected) >= min_features (else STOP)"]
     Val2 --> Spec["FeatureFunnel.preprocessor_spec()\n-> PreprocessorSpec (cho Phase 5 ONNX)"]
@@ -200,7 +200,7 @@ Khi `cfg.features is not None`, Giai đoạn 2 ghi các tệp sau dưới `runs/
 
 | Đường dẫn Artifact | Nội dung |
 | :--- | :--- |
-| `02_features/01_funnel_report.json` | Danh sách JSON các đối tượng `FilterReport` theo đúng thứ tự 9 tầng thống nhất (`f1_triage` $\to$ `f2a_variance` $\to$ `f2_stationarity` $\to$ `f3_ic_stability` $\to$ `f4_gbdt_mix` $\to$ `f5_collinearity` $\to$ `f6_clustering` $\to$ `f7_regime_synergy` $\to$ `f8_jmi`). |
+| `02_features/01_funnel_report.json` | Danh sách JSON các đối tượng `FilterReport` theo đúng thứ tự 9 tầng thống nhất (`f1_triage` $\to$ `f2a_variance` $\to$ `f2_stationarity` $\to$ `f3_ic_stability` $\to$ `f6_clustering` $\to$ `f7_regime_synergy` $\to$ `f5_collinearity` $\to$ `f4_gbdt_mix` $\to$ `f8_jmi`). |
 | `02_features/02_selected_features.json` | `{"selected_features": list[str]}` theo đúng thứ tự cột đầu ra của `transform()`. |
 
 ---
@@ -271,7 +271,7 @@ Khi `cfg.features is not None`, Giai đoạn 2 ghi các tệp sau dưới `runs/
 
 ## 9. Hợp Nhất Phễu 9 Tầng & Kiểm Định `min_features` (v1.9)
 
-- **Bỏ hoàn toàn `mode = "dual_gbdt"` & chế độ phân nhánh:** Hợp nhất về 1 phễu 9 tầng duy nhất trong `STAGE_FACTORIES` (`F1 -> F2a -> F2b -> F3 -> F4 GBDT Mix -> F5 -> F6 -> F7 -> F8`), tự động kích hoạt cả `F2a (MultiMetricVarianceFilter)` lẫn `F4 (GBDTImportanceMixFilter)`.
+- **Bỏ hoàn toàn `mode = "dual_gbdt"` & chế độ phân nhánh:** Hợp nhất về 1 phễu 9 tầng duy nhất theo thứ tự nhanh trước — nặng sau trong `STAGE_FACTORIES` (`F1 -> F2a -> F2b -> F3 -> F6 -> F7 -> F5 -> F4 GBDT Mix -> F8`), tự động kích hoạt cả `F2a (MultiMetricVarianceFilter)` lẫn `F4 (GBDTImportanceMixFilter)`.
 - **Định mức đặc trưng theo `%` của `n_initial`:** Mọi tham số giới hạn số lượng cũ (`max_features`, `regime_max_features`, `regime_f3_top_k`, `gbdt_mix_top_k_per_model`, `gbdt_mix_max_features`, `_TOP_K_SYNERGY`) được thay bằng tỷ lệ tương ứng (`max_features_ratio`, `regime_max_ratio`, `regime_f3_max_ratio`, `gbdt_mix_top_ratio_per_model`, `gbdt_mix_max_ratio`, `synergy_top_ratio`) nhân với `n_initial_features` (tổng số đặc trưng trước F1).
 - **Validate `min_features` 2 lần (mặc định `20`):**
   1. **Lần 1 (`01_data` / đầu `FeatureFunnel.fit()`):** Dừng ngay với `FeatureSelectionError` nếu dữ liệu đầu vào có `< min_features` cột.

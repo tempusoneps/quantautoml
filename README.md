@@ -252,7 +252,7 @@ regime_max_ratio = 0.05
 regime_mi_ir_min = 0.5
 regime_f3_max_ratio = 0.25
 
-# F4: Mix top feature importance từ 3 mô hình GBDT (tự động bật trước F5 collinearity -> F8 JMI)
+# F4: Mix top feature importance từ 3 mô hình GBDT (tự động bật sau F5 collinearity, trước F8 JMI)
 gbdt_mix_models = ["xgboost", "catboost", "lightgbm"]
 gbdt_mix_top_ratio_per_model = 0.40
 gbdt_mix_strategy = "union"     # "union" | "rrf" | "vote"
@@ -628,7 +628,7 @@ File `backtest_report.json` tổng hợp toàn bộ chỉ số kiểm định m�
 
 # Feature Funnel Specification & Policies: Quant AutoML Pipeline
 
-Tài liệu này cung cấp đặc tả kỹ thuật chi tiết cho phễu lọc tính năng thông minh **9 tầng thống nhất** (**Feature Funnel: F1 $\to$ F2a $\to$ F2b $\to$ F3 $\to$ F4 $\to$ F5 $\to$ F6 $\to$ F7 $\to$ F8**), bao gồm các công thức toán học, ngưỡng lọc, định mức giữ feature theo `%` của `n_initial`, kiểm định `min_features` 2 lần, cơ chế kiểm soát rò rỉ dữ liệu và chính sách xử lý đặc thù cho từng loại đặc trưng (Continuous, Boolean, Categorical).
+Tài liệu này cung cấp đặc tả kỹ thuật chi tiết cho phễu lọc tính năng thông minh **9 tầng thống nhất** theo thứ tự nhanh trước — nặng sau (**Feature Funnel: F1 $\to$ F2a $\to$ F2b $\to$ F3 $\to$ F6 $\to$ F7 $\to$ F5 $\to$ F4 $\to$ F8**), bao gồm các công thức toán học, ngưỡng lọc, định mức giữ feature theo `%` của `n_initial`, kiểm định `min_features` 2 lần, cơ chế kiểm soát rò rỉ dữ liệu và chính sách xử lý đặc thù cho từng loại đặc trưng (Continuous, Boolean, Categorical).
 
 ---
 
@@ -645,11 +645,11 @@ flowchart TD
     F1 --> F2a["F2a: Multi-Metric Variance Check (tự động bật)\n(n_unique, top_freq_ratio, |CV|, peak_var_ratio)"]
     F2a --> F2b["F2b: Stationarity Filter\n(AND gate: lag1_autocorr & temporal_drift, adj_eq, eta2)"]
     F2b --> F3["F3: IC Stability, FDR Gate, Term Structure & Barrier-Regime\n(Rolling ICIR, BH-FDR <= 0.05, regime_f3_max_ratio)"]
-    F3 --> F4["F4: GBDT Importance Mix (tự động bật)\n(XGBoost + CatBoost + LightGBM top gbdt_mix_top_ratio_per_model)"]
-    F4 --> F5["F5: Fast Nonlinear Collinearity\n(Fast dCor AVL O(N log N))"]
-    F5 --> F6["F6: IC-Behavior Hierarchical Clustering\n(Distance: 1 - |corr(IC_i, IC_j)|, Max-MI)"]
+    F3 --> F6["F6: IC-Behavior Hierarchical Clustering\n(Distance: 1 - |corr(IC_i, IC_j)|, Max-MI)"]
     F6 --> F7["F7: Regime-Aware MI & Synergy\n(Bull/Bear/Sideways MI, Synergistic Pairs theo synergy_top_ratio)"]
-    F7 --> F8["F8: Joint Mutual Information (JMI)\n(Chốt tập theo max_features_ratio & regime_max_ratio, validate >= min_features)"]
+    F7 --> F5["F5: Fast Nonlinear Collinearity\n(Fast dCor AVL O(N log N))"]
+    F5 --> F4["F4: GBDT Importance Mix (tự động bật)\n(XGBoost + CatBoost + LightGBM top gbdt_mix_top_ratio_per_model)"]
+    F4 --> F8["F8: Joint Mutual Information (JMI)\n(Chốt tập theo max_features_ratio & regime_max_ratio, validate >= min_features)"]
     F8 --> Final["Tập đặc trưng tinh tuyển (Golden Features)\nĐầu vào cho Model Tournament (Phase 3)"]
 ```
 
@@ -996,7 +996,7 @@ quantautoml/
 │       │   └── classification.py     # OOS classification metrics (Accuracy, Macro/Weighted F1, AUC, ECE, class_multipliers)
 │       ├── features/                 # Tầng phễu lọc tính năng thống nhất 9 tầng chống rò rỉ (F1 -> F8)
 │       │   ├── __init__.py
-│       │   ├── funnel.py             # FeatureFunnel điều phối 9 tầng lọc tuần tự (F1 -> F2a -> F2b -> F3 -> F4 -> F5 -> F6 -> F7 -> F8) + validate min_features
+│       │   ├── funnel.py             # FeatureFunnel điều phối 9 tầng lọc tuần tự (F1 -> F2a -> F2b -> F3 -> F6 -> F7 -> F5 -> F4 -> F8) + validate min_features
 │       │   ├── base/                 # Nền tảng & tiền xử lý F1/F2a/F2b
 │       │   │   ├── __init__.py
 │       │   │   ├── filter.py         # BaseFeatureFilter & FitContext (fit trên Train, transform trên all, n_initial_features)
