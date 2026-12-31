@@ -1,5 +1,5 @@
 # Quant AutoML Pipeline Default Configuration
-# Unified 9-Stage Feature Funnel (F1 -> F2a -> F2b -> F3 -> F4 GBDT Mix -> F5 -> F6 -> F7 -> F8)
+# Unified 9-Stage Feature Funnel (F1 -> F2a -> F2b -> F3 -> F6 -> F7 -> F5 -> F4 GBDT Mix -> F8)
 # Reference: docs/CONFIGURATION.md
 # Run manually (RULE-4): uv run quantautoml run --config config.default.toml --out runs/default
 
@@ -88,7 +88,7 @@ complexity_penalty = 0.10
 random_state = 42
 device = "auto"
 refit_on_train_cal = false
-enabled_models = ["lightgbm", "xgboost", "catboost"]
+enabled_models = ["catboost"]
 multiclass_mode = "factorized"
 regime_balance_power = 0.5
 direction_tier_power = 1.0
