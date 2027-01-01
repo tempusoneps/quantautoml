@@ -149,3 +149,15 @@ def test_transform_output_width_must_match_output_names() -> None:
     f = WrongWidthFilter().fit(X, y, _ctx())
     with pytest.raises(FeatureSelectionError, match="output_names_"):
         f.transform(X)
+
+
+def test_fit_context_v19_defaults_and_frozen() -> None:
+    ctx = _ctx()
+    assert ctx.n_classes is None
+    assert ctx.is_categorical == ()
+    assert ctx.icir_scores == {}
+    assert ctx.rank_ic_scores == {}
+    assert ctx.bool_columns == ()
+    assert ctx.string_columns == ()
+    with pytest.raises(AttributeError):
+        ctx.is_categorical = (True,)  # type: ignore[misc]

@@ -105,8 +105,10 @@ def test_p0_p1_config_schemas_and_example_toml_validation() -> None:
 
     fcfg = FeaturesConfig(ic_horizons={5: "fwd_ret_5"}, target_horizon=5)
     assert fcfg.min_features == 20
-    assert fcfg.max_features_ratio == pytest.approx(0.15)
-    assert fcfg.regime_max_ratio == pytest.approx(0.05)
+    assert fcfg.max_features == 50
+    assert fcfg.cat_max_unique == 32
+    assert fcfg.num_max_nan_ratio == pytest.approx(0.60)
+    assert fcfg.cat_max_nan_ratio == pytest.approx(0.9999)
 
     with pytest.raises(ValidationError):
         ExecutionConfig(edge_center_method="mode")  # type: ignore[arg-type]
@@ -117,7 +119,7 @@ def test_p0_p1_config_schemas_and_example_toml_validation() -> None:
     with pytest.raises(ValidationError):
         ModelsConfig(tail_inversion_penalty=-0.1)
 
-    default_path = Path(__file__).resolve().parents[2] / "config.default.toml"
+    default_path = Path(__file__).resolve().parents[2] / "config.toml"
     loaded = load_config(default_path)
     assert loaded.features is not None and loaded.features.min_features == 20
     assert loaded.models is not None and loaded.models.balance_direction_prior is True

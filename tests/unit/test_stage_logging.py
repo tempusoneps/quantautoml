@@ -285,7 +285,9 @@ def test_backtest_stage_logs_substeps(
     ds, split = _dummy_dataset_and_split()
 
     class _FakeBacktestRunner:
-        def __init__(self, *a: object, **k: object) -> None: ...
+        def __init__(self, *a: object, **k: object) -> None:
+            self.last_monte_carlo = None
+
         def run(self, *a: object, **k: object) -> tuple[object, object]:
             return SimpleNamespace(), None
 

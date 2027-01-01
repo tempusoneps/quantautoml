@@ -60,6 +60,7 @@ def test_run_pipeline_with_features_writes_funnel_reports(
             "features": FeaturesConfig(
                 ic_horizons={1: "fwd_ret_1", 5: "fwd_ret_5", 21: "fwd_ret_21"},
                 target_horizon=1,
+                min_features=1,
             )
         }
     )
@@ -71,13 +72,35 @@ def test_run_pipeline_with_features_writes_funnel_reports(
     feat_dir = out / "02_features"
     report = json.loads((feat_dir / "01_funnel_report.json").read_text())
     assert [r["stage"] for r in report] == [r.stage for r in result.funnel.reports_]
-    assert len(report) == 8
+    assert len(report) == 14
     for entry in report:
         assert set(entry) == {"stage", "n_in", "n_out", "dropped", "notes"}
-    for a, b in zip(report, report[1:]):
-        assert a["n_out"] == b["n_in"]
+    by_stage = {r["stage"]: r for r in report}
+    assert by_stage["f0_router"]["n_out"] == (
+        by_stage["f1_num"]["n_in"] + by_stage["f1_cat"]["n_in"]
+    )
+    for a, b in (
+        ("f1_num", "f2_num"),
+        ("f2_num", "f3_num"),
+        ("f3_num", "f4_num_spearman"),
+        ("f4_num_spearman", "f4_num_dcor"),
+        ("f4_num_dcor", "f4_num_cluster"),
+        ("f1_cat", "f2_cat"),
+        ("f2_cat", "f3_cat"),
+        ("f3_cat", "f4_cat_dedup"),
+        ("f5_cross_su", "f5_regime_synergy"),
+        ("f5_regime_synergy", "f6_jmi"),
+    ):
+        assert by_stage[a]["n_out"] == by_stage[b]["n_in"]
+    assert by_stage["f5_cross_su"]["n_in"] == (
+        by_stage["f4_num_cluster"]["n_out"] + by_stage["f4_cat_dedup"]["n_out"]
+    )
     selected = json.loads((feat_dir / "02_selected_features.json").read_text())
-    assert selected == {"selected_features": list(result.funnel.selected_features_)}
+    assert selected == {
+        "selected_features": list(result.funnel.selected_features_),
+        "numeric_features": list(result.funnel.numeric_features_),
+        "categorical_features": list(result.funnel.categorical_features_),
+    }
     assert "f_sig" in selected["selected_features"]
     assert result.funnel.transform(result.split.val).X.dtype == np.float32
 

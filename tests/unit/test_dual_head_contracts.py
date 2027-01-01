@@ -42,8 +42,10 @@ from quantautoml.stages.candidates import fit_oof_candidates, unpack_head_params
 def test_unified_features_config_rejects_removed_dual_gbdt_fields() -> None:
     cfg = FeaturesConfig(ic_horizons={5: "fwd_ret_5"}, target_horizon=5)
     assert cfg.min_features == 20
-    assert cfg.max_features_ratio == pytest.approx(0.15)
-    assert cfg.regime_max_ratio == pytest.approx(0.05)
+    assert cfg.max_features == 50
+    assert cfg.cat_max_unique == 32
+    assert cfg.num_max_nan_ratio == pytest.approx(0.60)
+    assert cfg.cat_max_nan_ratio == pytest.approx(0.9999)
 
     with pytest.raises(ValidationError):
         FeaturesConfig(mode="dual_gbdt", ic_horizons={5: "fwd_ret_5"}, target_horizon=5)  # type: ignore[call-arg]

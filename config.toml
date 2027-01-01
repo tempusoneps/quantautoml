@@ -1,7 +1,7 @@
 # Quant AutoML Pipeline Default Configuration
-# Unified 9-Stage Feature Funnel (F1 -> F2a -> F2b -> F3 -> F6 -> F7 -> F5 -> F4 GBDT Mix -> F8)
+# Dual-Branch Feature Funnel (F0 -> F1..F4 num | F1..F4 cat -> F5 -> F6 JMI)
 # Reference: docs/CONFIGURATION.md
-# Run manually (RULE-4): uv run quantautoml run --config config.default.toml --out runs/default
+# Run manually (RULE-4): uv run quantautoml run --config config.toml --out runs/default
 
 [data]
 features_path = "datasets/feature.parquet"
@@ -21,60 +21,60 @@ horizon_h = 52
 static_ratios = [60, 10, 10, 10, 10]
 
 [features]
-# Unified leakage-free 9-stage funnel (F2a variance & F4 GBDT importance mix always active)
-# All feature budgets are ratios of n_initial (initial feature count before F1)
+# Dual-branch leakage-free feature funnel (F0 -> F1..F4 num | F1..F4 cat -> F5 -> F6 JMI)
 ic_horizons = { 1 = "fwd_ret_1", 5 = "fwd_ret_5", 10 = "fwd_ret_10", 21 = "fwd_ret_21" }
 target_horizon = 5
 price_col = "Close"
 min_features = 20
+max_features = 50
+exclude_patterns = []
 
-# F1: NaN/Inf triage & winsorization
-max_nan_ratio = 0.45
+# F0: Type Router
+cat_max_unique = 32
+
+# F1: Branch-specific triage & optional numeric winsorization
+num_max_nan_ratio = 0.60
+cat_max_nan_ratio = 0.9999
 winsorize_quantiles = [0.005, 0.995]
 
-# F2a: Multi-metric variance check (auto-enabled)
-min_unique_ratio = 0.0
+# F2 (Numeric): Degenerate variance & stationarity
 max_top_freq_ratio = 0.995
 min_cv = 1e-6
-
-# F2b: Stationarity & temporal hygiene
+min_unique_ratio = 0.0
+# max_peak_var_ratio = 5.0  # optional (default disabled)
+max_lag1_autocorr = 0.995
 max_temporal_drift = 1.2
+stationarity_blocks = 4
 max_unconditional_drift = 1.2
 max_block_std_ratio = 3.5
 max_adjacent_equal_ratio = 0.85
+# max_temporal_eta2 = 0.5  # optional (default disabled)
 temporal_eta2_blocks = 8
-max_lag1_autocorr = 0.995
-stationarity_blocks = 4
-exclude_patterns = []
 
-# F3: Rolling IC stability, BH-FDR & barrier-regime rescue
+# F3 (Numeric): Rolling IC stability & BH-FDR
+rolling_window = 63
 icir_min = 0.30
 fdr_alpha = 0.05
-rolling_window = 63
 monotonic_tolerance = 0.05
 min_ic_sign_consistency = 0.75
-regime_mi_ir_min = 0.5
-regime_f3_max_ratio = 0.25
 
-# F4: 3-model GBDT importance mix (auto-enabled)
-gbdt_mix_models = ["xgboost", "catboost", "lightgbm"]
-gbdt_mix_top_ratio_per_model = 0.40
-gbdt_mix_strategy = "union"
-gbdt_mix_min_votes = 2
-gbdt_mix_n_folds = 1
-gbdt_mix_n_estimators = 150
-gbdt_mix_max_depth = 5
-gbdt_mix_device = "cpu"
-gbdt_mix_random_state = 42
-
-# F5 -> F8: Collinearity, IC clustering, regime synergy & JMI selection
+# F4: Intra-branch redundancy & clustering
+spearman_threshold = 0.90
 dcor_threshold = 0.85
 cluster_distance = 0.30
+cluster_keep_ratio = 0.50
+cat_su_threshold = 0.85
+
+# F5: Merge, cross-branch SU, regime causal & cross-type synergy
+cross_su_threshold = 0.85
+cat_max_bins = 32
 mi_floor = 0.0
+min_surviving_regimes = 1
 synergy_delta = 0.01
-synergy_top_ratio = 0.15
-max_features_ratio = 0.15
-regime_max_ratio = 0.05
+synergy_top_k_per_branch = 30
+
+# F6: JMI selection
+jmi_cat_max_bins = 16
 
 [models]
 tournament_trials = 30

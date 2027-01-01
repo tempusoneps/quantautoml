@@ -163,7 +163,7 @@ def test_rare_binary_indicator_does_not_trigger_drift_warning(tmp_path: Path) ->
     mod = _load(fx.dir)
     p = mod.Predictor(fx.dir)
     X = np.zeros((3, 6), dtype=np.float32)
-    X[1, 2] = np.nan  # flips the 0/1 is_nan_f2 indicator (rare in Train => |z| > 3)
+    X[1, 2] = np.nan  # NaN value on a feature column without NaN in Train
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         p.predict(X)

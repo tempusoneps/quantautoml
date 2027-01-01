@@ -52,9 +52,38 @@ def test_default_generated_config_loads_full_pipeline_sections(tmp_path: Path) -
     }
     assert cfg.features.target_horizon == 5
     assert cfg.features.price_col == "Close"
+    assert cfg.features.min_features == 20
+    assert cfg.features.max_features == 50
+    assert cfg.features.cat_max_unique == 32
+    assert cfg.features.num_max_nan_ratio == pytest.approx(0.60)
+    assert cfg.features.cat_max_nan_ratio == pytest.approx(0.9999)
+    assert cfg.features.winsorize_quantiles is None
     assert cfg.features.min_unique_ratio == 0.0
     assert cfg.features.max_top_freq_ratio == 0.995
     assert cfg.features.max_peak_var_ratio is None
+    assert cfg.features.spearman_threshold == pytest.approx(0.90)
+    assert cfg.features.dcor_threshold == pytest.approx(0.85)
+    assert cfg.features.cluster_distance == pytest.approx(0.30)
+    assert cfg.features.cluster_keep_ratio == pytest.approx(0.50)
+    assert cfg.features.cat_su_threshold == pytest.approx(0.85)
+    assert cfg.features.cross_su_threshold == pytest.approx(0.85)
+    assert cfg.features.cat_max_bins == 32
+    assert cfg.features.min_surviving_regimes == 1
+    assert cfg.features.synergy_top_k_per_branch == 30
+    assert cfg.features.jmi_cat_max_bins == 16
+    import tomllib
+
+    raw_features = tomllib.loads(content)["features"]
+    for removed in (
+        "max_nan_ratio",
+        "max_features_ratio",
+        "synergy_top_ratio",
+        "regime_max_ratio",
+        "regime_mi_ir_min",
+        "regime_f3_max_ratio",
+    ):
+        assert removed not in raw_features
+    assert not any(k.startswith("gbdt_mix_") for k in raw_features)
     assert cfg.models is not None
     assert cfg.ensemble is not None
     assert cfg.ensemble.bootstrap_block_size == 20
