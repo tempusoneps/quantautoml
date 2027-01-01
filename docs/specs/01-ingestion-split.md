@@ -39,7 +39,8 @@ flowchart TD
     DeriveFwd -- "Không" --> TrailCheck
     FwdRet --> TrailCheck["Kiểm tra max_trailing_nan <= horizon_h\nCắt n_drop = trailing[selected] dòng cuối"]
 
-    TrailCheck --> TaskInf["infer_task_type(y_raw)\nBinary / Multiclass / Unsupervised"]
+    TrailCheck --> SanitizeInf["Đếm n_inf rồi thay ±Inf -> NaN\n(đếm n_nan sau khi thay)"]
+    SanitizeInf --> TaskInf["infer_task_type(y_raw)\nBinary / Multiclass / Unsupervised"]
     TaskInf --> DS["Dataset\n(X: f32, y: i32, labels_aux: f32, timestamps)"]
 
     DS --> SplitMode{"N >= 10,000?"}
@@ -119,10 +120,11 @@ Toàn bộ cấu hình được nạp qua `load_config()` từ tệp TOML và x�
    - Với mỗi cặp `(h, col_name)` trong `cfg.features.ic_horizons` mà `col_name` chưa có trong `label_arrays` và `col_name != selected`: sử dụng cột `cfg.features.price_col` (mặc định `"Close"`) từ `x64` để tính:
      $$\text{fwd\_ret}_h[t] = \begin{cases} \dfrac{\text{price}[t + h]}{\text{price}[t]} - 1, & \text{nếu } t < N - h \text{ và } \text{price}[t + h] > 0 \text{ và } \text{price}[t] > 0 \\ \text{NaN}, & \text{ngược lại} \end{cases}$$
    - Nếu `price_col` không tồn tại trong `feature_cols` -> `InvalidDataError`.
-3. **Kiểm tra & Cắt Trailing NaN:**
+3. **Kiểm tra, Cắt Trailing NaN & Khử `±Inf -> NaN` (v1.9):**
    - Tính số `NaN` liên tiếp ở cuối mảng (`_trailing_nan`) cho mọi cột trong `label_arrays` (gồm `selected`, các cột nhãn phụ và các cột `fwd_ret_h` vừa suy xuất).
    - Nếu `max_trailing > horizon_h` -> ném `InvalidDataError` yêu cầu đặt `horizon_h >= max_trailing`.
    - Cắt bỏ `n_drop = trailing[selected]` dòng cuối của `x32`, `timestamps`, `y_raw`, và `labels_aux` (`keep = n_joined - n_drop`; nếu `keep <= 0` -> `InvalidDataError`). Toàn bộ `labels_aux` được ép về `np.float32`.
+   - **Khử `±Inf -> NaN` ngay tại Ingestion:** Đếm `n_inf = int(np.isinf(x32).sum())` **trước** khi thay thế để giữ nguyên thống kê dữ liệu thô trong `IngestionReport`, sau đó (nếu `n_inf > 0`) thay toàn bộ `±Inf` thành `np.nan` ngay trên `x32` (`np.where(np.isinf(x32), np.nan, x32).astype(np.float32, copy=False)`). Trường `n_nan = int(np.isnan(x32).sum())` được đếm **sau** bước thay thế này để phản ánh chính xác tổng số ô khuyết đi vào Phase `02_features`. Do đó `Dataset.X` xuất ra từ Phase `01_data` luôn sạch `±Inf`.
 
 ### 4.3. Suy luận Bài toán (`infer_task_type`)
 
@@ -198,7 +200,8 @@ Khi chạy `run_pipeline(config, out_dir)`, Giai đoạn 1 ghi các tệp sau d�
 | Quy tắc / Ngoại lệ | Điều kiện kiểm tra trong mã nguồn | Hành vi khi vi phạm |
 | :--- | :--- | :--- |
 | **RULE-1 (Zero Look-Ahead Leakage)** | Không xáo trộn dữ liệu (`shuffle=False`). `verify_split()` kiểm tra: (1) chỉ số `index` và `timestamps` tăng nghiêm ngặt trong mọi phân đoạn; (2) khoảng trống giữa mọi cặp phân đoạn kế tiếp thỏa `b.index[0] - a.index[-1] - 1 == horizon_h` và `a.timestamps[-1] < b.timestamps[0]`; (3) mọi fold OOF nằm gọn trong `train` và có đúng khoảng đệm `horizon_h`; (4) tính nhất quán giữa `mode` với `cal_a`/`cal_b`/`oof_folds`. | Ném `DataLeakageError` và dừng pipeline ngay lập tức. |
-| **Float32 Contract** | Mọi giá trị hữu hạn trong `x64` phải giữ nguyên tính hữu hạn sau khi ép sang `np.float32`; `labels_aux` cũng được ép `np.float32`. | Ném `InvalidDataError("feature values overflow float32 on cast")`. |
+| **Float32 & Finite-or-NaN Contract** | Mọi giá trị hữu hạn trong `x64` phải giữ nguyên tính hữu hạn sau khi ép sang `np.float32`; `±Inf` được đếm vào `n_inf` rồi thay bằng `np.nan` ngay trong `DataIngestion.load()` (trước khi đếm `n_nan`); `labels_aux` cũng được ép `np.float32`. | Ném `InvalidDataError("feature values overflow float32 on cast")` nếu tràn số khi ép kiểu. |
+| **Min Features Gate #1 (`stages/data.py`)** | Khi `cfg.features is not None`, kiểm tra `dataset.X.shape[1] >= cfg.features.min_features` ngay sau `DataIngestion.load()` trước khi split. | Ném `FeatureSelectionError` và dừng pipeline sớm. |
 | **Trailing-NaN vs Horizon Gate** | `max_trailing_nan <= cfg.split.horizon_h` trên toàn bộ cột nhãn và `ic_horizons`. | Ném `InvalidDataError` yêu cầu nâng `horizon_h`. |
 | **Timestamp Alignment Gate** | Không có null, không trùng lặp, tăng nghiêm ngặt; tỷ lệ khớp inner-join $\ge$ `min_match_ratio`. | Ném `TimestampAlignmentError`. |
 | **Data & Label Contract Gate** | Định dạng tệp hợp lệ, không trống sau cắt ngày, không trùng tên cột giữa features và labels, nhãn có `2 <= n_classes <= 10`, multiclass phải là số nguyên, `mapping` đầy đủ. | Ném `InvalidDataError`. |

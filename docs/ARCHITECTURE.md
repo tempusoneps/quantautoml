@@ -31,8 +31,8 @@ flowchart TD
         SplitCheck -->|"No (N < 5k)"| OOFSplit["OOF-Assisted Split (Purging & Embargo)\nTrain 80% (OOF for Cal-A/B) | Val 10% | OOS 10%"]
     end
 
-    subgraph FeatureStage["Giai đoạn 2: Leakage-Free Feature Funnel"]
-        StaticSplit -->|"Train only: fit()\nAll: transform()"| Funnel["7-Stage Feature Funnel\nF1 (NaN/Inf) -> F2 (Variance) -> F3+7 (IC Stability & FDR) ->\nF4 (Fast dCor) -> F5 (Cluster) -> F6 (Regime) -> F8 (JMI)"]
+    subgraph FeatureStage["Giai đoạn 2: Dual-Branch Leakage-Free Feature Funnel (v1.9)"]
+        StaticSplit -->|"Train only: fit()\nAll: transform()"| Funnel["7-Stage Dual-Branch Funnel (F0 -> F6)\nF0 TypeRouter -> Num (F1..F4) | Cat (F1, F4_dedup)\n-> F5 Cross-Branch SU / Regime / Synergy -> F6 Miller-Madow JMI"]
         OOFSplit -->|"Train only: fit()\nAll: transform()"| Funnel
     end
 

@@ -195,7 +195,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 1240 680" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-title architecture-desc">
         <title id="architecture-title">Quant AutoML Pipeline Architecture</title>
-        <desc id="architecture-desc">Complete 11-node architecture from input datasets and TOML configuration through data ingestion, adaptive temporal splitting with purging and embargo, unified 9-stage feature funnel, GBDT trio tournament, Optuna tuning, smooth SLSQP ensemble, temperature scaling, ONNX bundle packaging, dual-tier friction-aware OOS backtesting, and final output deliverables.</desc>
+        <desc id="architecture-desc">Complete 11-node architecture from input datasets and TOML configuration through data ingestion, adaptive temporal splitting with purging and embargo, v1.9 dual-branch feature funnel (F0 to F6), GBDT trio tournament, Optuna tuning, smooth SLSQP ensemble, temperature scaling, ONNX bundle packaging, dual-tier friction-aware OOS backtesting, and final output deliverables.</desc>
 
         <defs>
           <pattern id="grid-dots" width="20" height="20" patternUnits="userSpaceOnUse">
@@ -367,13 +367,13 @@
         <text x="68" y="476" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace">N &lt; 10k: OOF Metadata Split</text>
         <text x="68" y="496" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace">Train 60% · Cal 20% · Val/OOS 20%</text>
 
-        <!-- Node 3: 9-Stage Feature Funnel [FOCAL ACCENT 1] -->
+        <!-- Node 3: Dual-Branch Feature Funnel [FOCAL ACCENT 1] -->
         <rect x="336" y="112" width="212" height="92" rx="6" fill="#f5f5f5"/>
         <rect x="336" y="112" width="212" height="92" rx="6" fill="rgba(191, 69, 32, 0.08)" stroke="#bf4520" stroke-width="1.2"/>
         <rect x="348" y="124" width="84" height="12" rx="2" fill="#bf4520"/>
         <text x="390" y="133" fill="#ffffff" font-size="7" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">LEAKAGE &amp; FDR</text>
-        <text x="348" y="156" fill="#111111" font-size="12" font-family="'Geist', sans-serif" font-weight="600">9-Stage Feature Funnel</text>
-        <text x="348" y="174" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" font-weight="600">F1–F8: F2a+F4 · % n_init · &gt;=20</text>
+        <text x="348" y="156" fill="#111111" font-size="12" font-family="'Geist', sans-serif" font-weight="600">Dual-Branch Funnel</text>
+        <text x="348" y="174" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" font-weight="600">F0–F6: num | cat -&gt; F5 -&gt; JMI</text>
         <text x="348" y="188" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace">Fit Train only · Transform all splits</text>
 
         <!-- Node 4: GBDT Trio Tournament -->
@@ -483,7 +483,7 @@
         <ul>
           <li><strong>Input Contract:</strong> Nhận <code>config.toml</code> (sinh tự động qua <code>scripts/generate_config.py</code>) cùng <code>feature.parquet</code> và <code>label.csv</code>.</li>
           <li><strong>Adaptive Temporal Splitter:</strong> Cơ chế Purging &amp; Embargo ngăn cách các tập bằng <em>h=21</em> nến buffer, triệt tiêu hoàn toàn rò rỉ serial correlation.</li>
-          <li><strong>Strict Fit &amp; FDR:</strong> Bộ lọc 9 tầng thống nhất (F1–F8, tự động bật F2a &amp; F4, định mức theo % <code>n_initial</code>, kiểm định 2 lần <code>min_features &ge; 20</code>) chỉ gọi <code>fit()</code> trên Train và kiểm soát Benjamini-Hochberg FDR &le; 0.05 qua các kỳ hạn {1, 5, 10, 21}.</li>
+          <li><strong>Strict Fit &amp; FDR:</strong> Phễu hai nhánh 7 tầng v1.9 (F0–F6: <code>numeric</code> | <code>categorical</code> -&gt; F5 -&gt; Miller-Madow JMI, kiểm định 2 lần <code>min_features &ge; 20</code>) chỉ gọi <code>fit()</code> trên Train và kiểm soát Benjamini-Hochberg FDR &le; 0.05 qua các kỳ hạn {1, 5, 10, 21}.</li>
         </ul>
       </div>
 

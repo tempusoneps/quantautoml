@@ -47,7 +47,7 @@ quantautoml/
 │       │   └── types.py              # Enums (TaskType, SplitMode), Pydantic Schemas, Dataclasses
 │       ├── data/                     # Tầng nạp, đồng bộ và phân chia chuỗi thời gian
 │       │   ├── __init__.py
-│       │   ├── ingestion.py          # Đọc parquet/csv, đồng bộ timestamp UTC ISO-8601, ép kiểu float32
+│       │   ├── ingestion.py          # Đọc parquet/csv, đồng bộ UTC, bool/text->ordinal, ±Inf->NaN, float32
 │       │   ├── task_inference.py     # Suy luận bài toán Binary/Multiclass/Unsupervised từ nhãn Y
 │       │   └── splitter.py           # Adaptive Temporal Splitter (5-way static_ratios vs OOF) kèm Purging & Embargo
 │       ├── metrics/                  # Tầng tính toán chỉ số định lượng & thống kê
@@ -56,25 +56,28 @@ quantautoml/
 │       │   ├── fdr.py                # Kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (FDR)
 │       │   ├── calibration.py        # Đánh giá sai số hiệu chuẩn xác suất (ECE - Expected Calibration Error)
 │       │   └── classification.py     # OOS classification metrics (Accuracy, Macro/Weighted F1, AUC, ECE, class_multipliers)
-│       ├── features/                 # Tầng phễu lọc tính năng thống nhất 9 tầng chống rò rỉ (F1 -> F8)
-│       │   ├── __init__.py
-│       │   ├── funnel.py             # FeatureFunnel điều phối 9 tầng lọc tuần tự (F1 -> F2a -> F2b -> F3 -> F6 -> F7 -> F5 -> F4 -> F8) + validate min_features
-│       │   ├── base/                 # Nền tảng & tiền xử lý F1/F2a/F2b
+│       ├── features/                 # Tầng phễu lọc đặc trưng hai nhánh v1.9 chống rò rỉ (F0 -> F6)
+│       │   ├── __init__.py           # Public exports cho phễu hai nhánh
+│       │   ├── funnel.py             # FeatureFunnel điều phối 14 report (F0 -> num F1..F4 | cat F1..F4 -> F5 -> F6) + validate min_features
+│       │   ├── base/                 # Hợp đồng nền tảng, rời rạc hóa công bằng & F0 router
 │       │   │   ├── __init__.py
-│       │   │   ├── filter.py         # BaseFeatureFilter & FitContext (fit trên Train, transform trên all, n_initial_features)
-│       │   │   ├── _binning.py       # Hàm rời rạc hóa quantile dùng chung cho MI/JMI & barrier-regime
-│       │   │   ├── triage.py         # F1: NaN/Inf Triage, MCAR/MAR/MNAR indicator, winsorization Clip, MI score
-│       │   │   ├── variance.py       # F2a (tự động bật): Multi-Metric Variance Check (CV, PeakVar, top_freq_ratio, UniqueRatio)
-│       │   │   └── stationarity.py   # F2b: Stationarity Check (lag-1 autocorrelation, temporal drift, block_std, adj_eq, eta2)
-│       │   └── funnel_8/             # Các tầng lọc chuyên sâu (F3 -> F8) định mức theo % của n_initial
+│       │   │   ├── filter.py         # BaseFeatureFilter & FitContext (fit trên Train, transform trên all)
+│       │   │   ├── _binning.py       # quantile_bin_codes_with_missing, categorical_bin_codes, Miller-Madow MI & SU
+│       │   │   └── router.py         # F0: TypeRouter tách numeric vs categorical trên Train
+│       │   ├── numeric/              # Nhánh đặc trưng số liên tục (F1_num -> F4_num)
+│       │   │   ├── __init__.py
+│       │   │   ├── triage.py         # F1_num: exclude_patterns, num_max_nan_ratio, optional winsorize Clip
+│       │   │   ├── quality.py        # F2_num: degenerate variance & stationarity (unit-root AND + opt-in gates)
+│       │   │   ├── icir.py           # F3_num: Rolling Rank IC, |ICIR|, BH-FDR & monotonic decay
+│       │   │   └── redundancy.py     # F4_num: Spearman -> Fast AVL dCor -> IC-Behavior Cluster (top ceil 50%)
+│       │   ├── categorical/          # Nhánh đặc trưng phân loại rời rạc (F1_cat, skip F2/F3, F4_cat_dedup)
+│       │   │   ├── __init__.py
+│       │   │   ├── triage.py         # F1_cat: exclude_patterns, cat_max_nan_ratio, remap Train -> 0..K-1 (unseen -> NaN)
+│       │   │   └── dedup.py          # F4_cat_dedup: khử trùng lặp tham lam bằng SU (rank Miller-Madow MI)
+│       │   └── merged/               # Hợp nhất hai nhánh & chọn chốt (F5 -> F6)
 │       │       ├── __init__.py
-│       │       ├── barrier_regime.py # Dual-gate barrier-regime track (debiased MI-IR & G-test FDR)
-│       │       ├── ic_stability.py   # F3: Rolling IC Stability, Multi-Horizon Term Structure, FDR & regime_f3_max_ratio
-│       │       ├── gbdt_mix.py       # F4 (tự động bật): GBDTImportanceMixFilter (gộp top-% importance XGBoost/CatBoost/LightGBM)
-│       │       ├── collinearity.py   # F5: Fast Distance Correlation (dCor O(N log N))
-│       │       ├── clustering.py     # F6: IC-Behavior Hierarchical Clustering với Max-MI
-│       │       ├── regime_synergy.py # F7: Regime-Aware MI & Synergistic Pairs Detection (synergy_top_ratio)
-│       │       └── jmi.py            # F8: Joint Mutual Information feature selection (max_features_ratio & regime_max_ratio)
+│       │       ├── merge_synergy.py  # F5: CrossBranchSUFilter (num x cat) & RegimeSynergyFilter (chi2 0.99, top-k/branch)
+│       │       └── jmi.py            # F6: JMIFeatureSelector (Miller-Madow JMI <= max_features)
 │       ├── models/                   # Tầng đấu loại mô hình & tối ưu siêu tham số
 │       │   ├── __init__.py
 │       │   ├── candidates.py         # Modern GBDT Trio wrappers (LightGBM, CatBoost, XGBoost) hỗ trợ sample_weight
@@ -91,7 +94,7 @@ quantautoml/
 │       ├── packaging/                # Tầng đóng gói phân phối chuẩn ONNX Model Bundle
 │       │   ├── __init__.py
 │       │   ├── bundle.py             # Xuất gói Model Bundle (.onnx đơn/đa đầu, meta, schema, predictor.py)
-│       │   ├── preprocessor.py       # Dựng preprocessor.onnx từ PreprocessorSpec của FeatureFunnel
+│       │   ├── preprocessor.py       # Dựng preprocessor.onnx v1.9 (Opset 17: IsInf -> Gather -> Clip -> CatRemap)
 │       │   ├── converters.py         # Chuyển LightGBM/XGBoost/CatBoost sang ONNX (I/O thống nhất)
 │       │   ├── predictor_loader.py   # Nạp predictor.py của bundle (dùng bởi exporter, execution & backtest)
 │       │   ├── schema.py             # Sinh và kiểm tra features_schema.json (Data Contract)
@@ -172,7 +175,7 @@ flowchart TD
 | `common` | Định nghĩa các kiểu dữ liệu lõi, schemas, enums và custom exceptions. | `TaskType`, `SplitMode`, `SplitResult`, `QuantAutoMLError`, `DataLeakageError` | Thư viện chuẩn, `pydantic` |
 | `metrics` | Cung cấp các hàm toán học đo lường hiệu năng định lượng, kiểm định giả thuyết, đo sai số calibration và chỉ số phân lớp OOS. | `calc_rank_ic()`, `calc_ic_sharpe()`, `apply_fdr_correction()`, `calc_ece()`, `calc_classification_metrics()` | `numpy`, `scipy.stats`, `scikit-learn` |
 | `data` | Đọc dữ liệu, đồng bộ hóa chuỗi thời gian, suy luận bài toán và chia dữ liệu chống rò rỉ. | `DataIngestion`, `infer_task_type()`, `AdaptiveTimeSeriesSplitter` | `polars`, `pandas`, `numpy`, `common` |
-| `features` | Triển khai 8 tầng lọc tính năng thông minh (`funnel_stat`, `funnel_gbdt`, dual-gate barrier-regime) và chế độ tách 2 đầu `dual_gbdt`, cam kết chỉ `fit()` trên Train và `transform()` trên các tập còn lại. | `BaseFeatureFilter`, `FeatureFunnel`, `BarrierRegimeScorer`, `DualHeadGBDTFilter`, các bộ lọc `triage`, `variance`, `stationarity`, `collinearity`... | `numpy`, `scipy`, `sklearn`, `common`, `metrics` |
+| `features` | Triển khai phễu lọc đặc trưng hai nhánh v1.9 (`F0 -> num F1..F4 \| cat F1..F4 -> F5 -> F6`), chỉ `fit()` trên Train và `transform()` trên các tập còn lại. | `BaseFeatureFilter`, `TypeRouter`, `FeatureFunnel`, `Numeric*Filter`, `Categorical*Filter`, `CrossBranchSUFilter`, `RegimeSynergyFilter`, `JMIFeatureSelector` | `numpy`, `scipy`, `dcor`, `common`, `metrics` |
 | `models` | Quản lý pool mô hình GBDT Trio (và `FactorizedGBDCandidate`), tổ chức đấu loại 30 trials và tối ưu siêu tham số bằng Optuna. | `GBDTTrioPool`, `FactorizedGBDCandidate`, `ModelTournament`, `EnsembleDecisionEngine`, `DeepOptunaTuner` | `lightgbm`, `catboost`, `xgboost`, `optuna`, `common`, `metrics` |
 | `ensemble` | Tối ưu hóa trọng số lồi SLSQP khả vi $C^2$, hiệu chuẩn xác suất Temperature Scaling (kèm ECE guard) và prior-power class decoding. | `SmoothSLSQPOptimizer`, `BootstrapShrinkageEnsemble`, `TemperatureCalibrator` | `scipy.optimize`, `numpy`, `common`, `metrics` |
 | `packaging` | Xuất toàn bộ mô hình (đơn/đa đầu factorized) và tiền xử lý thành ONNX Model Bundle độc lập, kiểm tra sai số số học $< 10^{-4}$. | `ONNXBundleExporter`, `validate_numerical_precision()`, `FeatureSchemaContract` | `onnx`, `onnxruntime`, `common` |

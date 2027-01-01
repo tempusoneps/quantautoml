@@ -66,20 +66,32 @@ flowchart TD
 
 ## 4. Chi tiết thuật toán & Xử lý (Algorithm & Implementation Details)
 
-### 4.1. Biểu diễn ONNX cho Bộ tiền xử lý (`preprocessor.py`)
-Triển khai tại [`src/quantautoml/packaging/preprocessor.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/packaging/preprocessor.py#L15-L67), xuất đồ thị ONNX với **`_OPSET = 17`** và **`_IR_VERSION = 9`**.
+### 4.1. Biểu diễn ONNX cho Bộ tiền xử lý (`preprocessor.py` — v1.9)
+Triển khai tại [`src/quantautoml/packaging/preprocessor.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/packaging/preprocessor.py), xuất đồ thị ONNX với **`_OPSET = 17`** và **`_IR_VERSION = 9`**.
 
-Từ `PreprocessorSpec` (lấy từ `funnel.preprocessor_spec()`, hoặc `_identity_spec(dataset.feature_names)` nếu bỏ qua Phase 02), đồ thị ánh xạ `X: float32[N, n_in]` $\to$ `Xp: float32[N, len(final_idx)]` qua đúng **10 nút ONNX**:
-1. `IsInf(X) -> is_inf`
-2. `Where(is_inf, nan, X) -> Xc` (chuyển mọi `±Inf` thành `NaN`)
-3. `IsNaN(Xc) -> is_nan`
-4. `Gather(is_nan, ind_idx, axis=1) -> ind_b` (trích cột cờ thiếu dữ liệu)
-5. `Cast(ind_b, to=FLOAT) -> ind`
-6. `And(is_nan, fill_mask) -> do_fill` (xác định vị trí `NaN` trên các cột trong `bool_fill`)
-7. `Where(do_fill, fill_val, Xc) -> Xf` (điền giá trị mặc định cho cột boolean/triage)
-8. `Gather(Xf, keep_idx, axis=1) -> Xk`
-9. `Concat([Xk, ind], axis=1) -> T`
-10. `Gather(T, final_idx, axis=1) -> Xp`
+`PreprocessorSpec` (định nghĩa tại [`src/quantautoml/common/types.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/common/types.py)) gồm 6 trường:
+- `n_in: int` — số cột thô đầu vào `X[N, n_in]`.
+- `final_idx: tuple[int, ...]` — chỉ số các cột giữ lại trong `X` thô ban đầu (cắt sớm ngay đầu đồ thị).
+- `output_names: tuple[str, ...]` — tên cột đầu ra (`len == len(final_idx)`).
+- `clip_bounds: tuple[tuple[int, float, float], ...] = ()` — bộ `(out_pos, lo, hi)` cho cột `numeric` bật `winsorize_quantiles`.
+- `cat_remap: tuple[tuple[int, tuple[float, ...]], ...] = ()` — bộ `(out_pos, sorted_train_vals)` cho cột `categorical` để ánh xạ chính xác về `0..K-1`, còn `NaN`/`±Inf`/unseen category $\to$ `NaN`.
+- `categorical_output_idx: tuple[int, ...] = ()` — các vị trí `out_pos` thuộc nhánh `categorical`.
+
+Đồ thị ánh xạ `X: float32[N, n_in]` $\to$ `Xp: float32[N, len(final_idx)]` theo chuỗi **gather-first**:
+1. **Sanitize live input:** `IsInf(X) -> is_inf` và `Where(is_inf, nan, X) -> Xc` (chốt an toàn `±Inf -> NaN` cho dữ liệu suy luận thực tế).
+2. **Gather sớm:** `Gather(Xc, final_idx, axis=1) -> Xs` (hoặc xuất thẳng `Xp` nếu không có `clip_bounds` và không có `cat_remap`).
+3. **Winsorize bảo toàn `NaN` (nếu `clip_bounds` khác rỗng):** dựng mảng hằng `clip_lo`, `clip_hi` (`[1, n_out]`, mặc định `−inf`/`+inf`), chạy `IsNaN(src) -> xs_nan`, `Min(src, clip_hi) -> X_hi`, `Max(X_hi, clip_lo) -> X_clip`, `Where(xs_nan, nan, X_clip) -> Xw` (hoặc `Xp` nếu không có `cat_remap`).
+4. **Ánh xạ danh mục (nếu `cat_remap` khác rỗng):** với từng vị trí `pos in 0..n_out-1`, trích lát cột `Gather(src, pos_idx_pos, axis=1) -> col_pos`; nếu `pos` nằm trong `cat_remap`:
+   - `Equal(col_pos, train_vals_pos) -> eq_pos` (khớp từng bit với `F1_cat.transform()`)
+   - `Cast(eq_pos, INT64) -> eq_i64_pos`
+   - `ReduceSum(eq_i64_pos, axes_1, keepdims=1) -> cnt_pos` (chuẩn Opset 17 với `axes_1 = int64([1])`)
+   - `Greater(cnt_pos, 0) -> matched_pos`
+   - `ArgMax(eq_i64_pos, axis=1, keepdims=1) -> argmax_pos`
+   - `Cast(argmax_pos, FLOAT) -> code_pos`
+   - `Where(matched_pos, code_pos, nan) -> out_pos`
+   - Cuối cùng ghép lại bằng `Identity` (nếu `n_out == 1`) hoặc `Concat(out_cols, axis=1) -> Xp`.
+
+*(Trường hợp biên `len(final_idx) == 0` xuất tensor rỗng `[N, 0]` hợp lệ. Khi bỏ qua Phase `02_features`, `identity_spec(dataset.feature_names)` trong `stages/packaging.py` đặt `final_idx = tuple(range(n_in))` không kèm `clip_bounds`/`cat_remap`.)*
 
 Đồ thị được kiểm tra hợp lệ bằng `onnx.checker.check_model(model)` trước khi lưu. Hàm hỗ trợ `run_preprocessor_onnx(path, X)` chạy qua `CPUExecutionProvider` với mảng liên tục `np.float32`.
 
@@ -103,7 +115,7 @@ Triển khai tại [`src/quantautoml/packaging/converters.py`](file:///mnt/Share
 Triển khai tại [`src/quantautoml/packaging/schema.py`](file:///mnt/Shares/GIT/the-new-algo/quantautoml/src/quantautoml/packaging/schema.py#L16-L87):
 - `FeatureSchemaContract.from_train(...)` nhận `x_train_model = run_preprocessor_onnx(pre_path, X_train_raw)`:
   - Tính `train_mean` và `train_std` bằng `np.nanmean` / `np.nanstd` ở độ chính xác `float64` (trả về toàn 0 nếu `X_model_train` có 0 dòng), khử `NaN`/`Inf` qua `np.nan_to_num`, và áp sàn `std = np.maximum(std, std_floor)`.
-  - Xác định `is_binary` cho từng cột: `True` nếu cột có ít nhất một giá trị không `NaN` và mọi giá trị không `NaN` đều thuộc `{0.0, 1.0}` (ví dụ cột boolean hoặc cờ `is_nan_*`). Các cột này bị loại khỏi kiểm tra drift.
+  - Xác định `is_binary` cho từng cột: `True` nếu cột có ít nhất một giá trị không `NaN` và mọi giá trị không `NaN` đều thuộc `{0.0, 1.0}` (ví dụ cột boolean hoặc biến categorical nhị phân). Các cột này bị loại khỏi kiểm tra drift.
 - `check_input(X, names=None)` xác nhận `X` là mảng 2D, đúng `len(input_features)` cột, `dtype == np.float32`, và (nếu truyền `names`) khớp chính xác thứ tự tên cột; vi phạm sẽ ném `SchemaMismatchError`.
 
 ### 4.4. Kiểm định sai số số học (`validator.py` & `bundle.py`)

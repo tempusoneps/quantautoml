@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 1240 620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="step02-features-title step02-features-desc" id="d-02-feature-selection-root">
-        <title id="step02-features-title">Step 02 Unified 9-Stage Leakage-Free Feature Selection Funnel</title>
-        <desc id="step02-features-desc">Unified nine-stage feature selection funnel fitted strictly on Train in fast-first order: F1 NaN/Inf Triage, auto-enabled F2a Multi-Metric Variance, F2b Stationarity, F3 IC Stability &amp; Barrier-Regime, F6 IC-Behavior Clustering, F7 Regime &amp; Synergy MI, F5 Fast Nonlinear Collinearity, auto-enabled F4 GBDT Importance Mix, and F8 JMI Selector. All stage caps scale as ratios of n_initial, with dual min_features (>= 20) fail-fast gates before Step 02 and before Step 03.</desc>
+        <title id="step02-features-title">Step 02 Dual-Branch Feature Selection Funnel (v1.9: F0 to F6)</title>
+        <desc id="step02-features-desc">v1.9 dual-branch leakage-free feature selection funnel fitted strictly on Train: F0 TypeRouter partitions X into numeric and categorical branches. Numeric runs F1_num triage, F2_num quality and stationarity, F3_num ICIR and BH-FDR, and F4_num Spearman, fast AVL dCor, and top-50% IC clustering. Categorical runs F1_cat triage and Train-vocab remap to 0..K-1 (unseen to NaN), skips F2_cat and F3_cat, and runs F4_cat_dedup SU deduplication. Branches merge at F5 (cross-branch SU and causal regime/cross-type synergy) and finish with F6 Miller-Madow JMI selector (max_features=50) and Gate #2 (min_features=20), emitting 14 FilterReports and PreprocessorSpec.</desc>
 
         <defs>
       <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
@@ -42,185 +42,217 @@
         <rect width="100%" height="100%" fill="url(#d-02-feature-selection-step02-grid-dots)" opacity="0.6"/>
 
         <!-- 2. Zones -->
-        <!-- Zone 1: Hygiene, Variance, Stationarity & Signal -->
-        <rect x="36" y="48" width="348" height="484" rx="8"
+        <!-- Zone 1: F0 TypeRouter & Gate #1 -->
+        <rect x="36" y="48" width="192" height="484" rx="8"
               fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
-        <rect x="52" y="52" width="316" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="210" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
-              text-anchor="middle" letter-spacing="0.14em">1 · HYGIENE, VARIANCE &amp; SIGNAL (GATE #1)</text>
+        <rect x="52" y="52" width="160" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="132" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">1 · F0 ROUTER &amp; GATE #1</text>
 
-        <!-- Zone 2: Cluster, Synergy, dCor & GBDT Mix -->
-        <rect x="424" y="48" width="392" height="484" rx="8"
+        <!-- Zone 2: Dual Sub-Pipelines (F1..F4) -->
+        <rect x="252" y="48" width="636" height="484" rx="8"
               fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
-        <rect x="454" y="52" width="332" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="620" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
-              text-anchor="middle" letter-spacing="0.14em">2 · CLUSTER, SYNERGY, DCOR &amp; GBDT MIX</text>
+        <rect x="412" y="52" width="316" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="570" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">2 · DUAL SUB-PIPELINES (F1..F4 · FIT TRAIN ONLY)</text>
 
-        <!-- Zone 3: JMI Selection, Gate #2 & ONNX Spec -->
-        <rect x="856" y="48" width="348" height="484" rx="8"
+        <!-- Lane headers inside Zone 2 -->
+        <text x="269" y="92" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              letter-spacing="0.10em">NUMERIC BRANCH (X_num)</text>
+        <line x1="269" y1="286" x2="871" y2="286" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10" stroke-dasharray="4,4"/>
+        <text x="269" y="318" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              letter-spacing="0.10em">CATEGORICAL BRANCH (X_cat)</text>
+
+        <!-- Zone 3: Merge (F5), JMI (F6) & Artifacts -->
+        <rect x="912" y="48" width="292" height="484" rx="8"
               fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.10"/>
-        <rect x="880" y="52" width="300" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1030" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
-              text-anchor="middle" letter-spacing="0.14em">3 · JMI, GATE #2 &amp; ONNX SPEC</text>
+        <rect x="936" y="52" width="244" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1058" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600"
+              text-anchor="middle" letter-spacing="0.14em">3 · MERGE, F6 JMI &amp; OUTPUT</text>
 
-        <!-- 3. Connectors (unified sequential 9-stage flow, drawn before nodes) -->
-        <!-- C1: F1 -> F2a -->
-        <line x1="210" y1="168" x2="210" y2="200" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#d-02-feature-selection-arrow)"/>
-
-        <!-- C2: F2a -> F2b -->
-        <line x1="210" y1="284" x2="210" y2="316" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#d-02-feature-selection-arrow)"/>
-
-        <!-- C3: F2b -> F3 -->
-        <line x1="210" y1="400" x2="210" y2="432" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-02-feature-selection-arrow-accent)"/>
-
-        <!-- C4: F3 -> F6 Clustering (unified elbow x=404) -->
-        <path d="M 344,474 H 396 Q 404,474 404,466 V 134 Q 404,126 412,126 H 464"
+        <!-- 3. Connectors (drawn before nodes) -->
+        <!-- F0 -> F1_num (upper route via x=240 gutter) -->
+        <path d="M 214,248 H 232 Q 240,248 240,240 V 184 Q 240,176 248,176 H 269"
               fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-02-feature-selection-arrow-accent)"/>
 
-        <!-- C5: F6 -> F7 Regime & Synergy -->
-        <line x1="620" y1="168" x2="620" y2="200" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#d-02-feature-selection-arrow)"/>
+        <!-- F0 -> F1_cat (lower route via x=240 gutter) -->
+        <path d="M 214,332 H 232 Q 240,332 240,340 V 396 Q 240,404 248,404 H 269"
+              fill="none" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#d-02-feature-selection-arrow-link)"/>
 
-        <!-- C6: F7 -> F5 Collinearity -->
-        <line x1="620" y1="284" x2="620" y2="316" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#d-02-feature-selection-arrow)"/>
+        <!-- Numeric lane: F1_num -> F2_num -> F3_num -> F4_num -->
+        <line x1="409" y1="176" x2="423" y2="176" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#d-02-feature-selection-arrow)"/>
+        <line x1="563" y1="176" x2="577" y2="176" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-02-feature-selection-arrow-accent)"/>
+        <line x1="717" y1="176" x2="731" y2="176" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#d-02-feature-selection-arrow)"/>
 
-        <!-- C7: F5 -> F4 GBDT Mix -->
-        <line x1="620" y1="400" x2="620" y2="432" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#d-02-feature-selection-arrow)"/>
+        <!-- Categorical lane: F1_cat -> F2_cat (skip) -> F3_cat (skip) -> F4_cat_dedup -->
+        <line x1="409" y1="404" x2="423" y2="404" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d-02-feature-selection-arrow-link)"/>
+        <line x1="563" y1="404" x2="577" y2="404" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#d-02-feature-selection-arrow-link)"/>
+        <line x1="717" y1="404" x2="731" y2="404" stroke="#2e5aa8" stroke-width="1.3" marker-end="url(#d-02-feature-selection-arrow-link)"/>
 
-        <!-- C8: F4 -> F8 JMI Selector (unified elbow x=836) -->
-        <path d="M 776,474 H 828 Q 836,474 836,466 V 170 Q 836,162 844,162 H 892"
+        <!-- F4_num -> F5 (via x=896 upper port y=132) -->
+        <path d="M 871,176 H 888 Q 896,176 896,168 V 140 Q 896,132 904,132 H 928"
               fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-02-feature-selection-arrow-accent)"/>
 
-        <!-- C9: F8 -> Gate #2 & Output -->
-        <line x1="1030" y1="236" x2="1030" y2="300" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-02-feature-selection-arrow-accent)"/>
+        <!-- F4_cat_dedup -> F5 (via x=900 lower port y=176) -->
+        <path d="M 871,404 H 892 Q 900,404 900,396 V 184 Q 900,176 908,176 H 928"
+              fill="none" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#d-02-feature-selection-arrow-link)"/>
 
-        <!-- 4. Arrow Labels (opaque paper masks) -->
-        <!-- Label C4 -->
-        <rect x="408" y="106" width="84" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="450" y="115" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FAST FIRST</text>
+        <!-- F5 -> F6 -->
+        <line x1="1058" y1="212" x2="1058" y2="240" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-02-feature-selection-arrow-accent)"/>
 
-        <!-- Label C8 -->
-        <rect x="844" y="256" width="80" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="884" y="265" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">FIT TRAIN</text>
+        <!-- F6 -> Gate #2 & Output -->
+        <line x1="1058" y1="356" x2="1058" y2="384" stroke="#bf4520" stroke-width="1.4" marker-end="url(#d-02-feature-selection-arrow-accent)"/>
 
-        <!-- Label C9 -->
-        <rect x="1038" y="262" width="128" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1102" y="271" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">GATE #2 &gt;= MIN_FEAT</text>
+        <!-- 4. Nodes -->
 
-        <!-- 5. Nodes -->
+        <!-- F0: TypeRouter -->
+        <rect x="50" y="204" width="164" height="172" rx="6" fill="#f5f5f5"/>
+        <rect x="50" y="204" width="164" height="172" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <rect x="60" y="212" width="84" height="14" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="102" y="222" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F0 · GATE #1</text>
+        <text x="132" y="248" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">TypeRouter</text>
+        <text x="132" y="268" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">f0_router (Train only)</text>
+        <text x="132" y="286" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">bool / str OR integer</text>
+        <text x="132" y="302" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">unique &lt;= 32 -&gt; X_cat</text>
+        <text x="132" y="318" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">remaining -&gt; X_num</text>
+        <text x="132" y="340" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">n_init &gt;= min_features</text>
+        <text x="132" y="356" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">±Inf -&gt; NaN (parity)</text>
 
-        <!-- N1: F1 NaN/Inf Triage (+ Gate #1 check) -->
-        <rect x="76" y="84" width="268" height="84" rx="6" fill="#f5f5f5"/>
-        <rect x="76" y="84" width="268" height="84" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
-        <rect x="86" y="92" width="96" height="14" rx="2" fill="none" stroke="#2e5aa8" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="134" y="102" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F1 · n_init &gt;= 20</text>
-        <text x="210" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">NaN / Inf Triage</text>
-        <text x="210" y="142" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">±Inf -&gt; NaN · nan_ratio · Clip</text>
-        <text x="210" y="158" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">MAR/MNAR -&gt; is_nan_* · bool_fill</text>
+        <!-- NUMERIC BRANCH -->
+        <!-- F1_num -->
+        <rect x="269" y="104" width="140" height="144" rx="6" fill="#f5f5f5"/>
+        <rect x="269" y="104" width="140" height="144" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="279" y="112" width="48" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="303" y="122" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F1_NUM</text>
+        <text x="339" y="146" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Numeric Triage</text>
+        <text x="339" y="168" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">exclude_patterns</text>
+        <text x="339" y="184" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">nan_ratio &lt;= 0.60</text>
+        <text x="339" y="200" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">opt. winsorize Clip</text>
+        <text x="339" y="220" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">no is_nan_* cols</text>
 
-        <!-- N2: F2a Variance (Auto-Enabled) -->
-        <rect x="76" y="200" width="268" height="84" rx="6" fill="#f5f5f5"/>
-        <rect x="76" y="200" width="268" height="84" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
-        <rect x="86" y="208" width="68" height="14" rx="2" fill="none" stroke="#2e5aa8" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="120" y="218" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F2a · AUTO</text>
-        <text x="210" y="240" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Multi-Metric Variance</text>
-        <text x="210" y="258" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">n_unique &gt;= 2 · CV &gt;= 1e-6</text>
-        <text x="210" y="274" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">top_freq &lt;= 0.995 · peak_var</text>
+        <!-- F2_num -->
+        <rect x="423" y="104" width="140" height="144" rx="6" fill="#f5f5f5"/>
+        <rect x="423" y="104" width="140" height="144" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="433" y="112" width="48" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="457" y="122" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F2_NUM</text>
+        <text x="493" y="146" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Quality &amp; Drift</text>
+        <text x="493" y="168" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">n_uniq&gt;=2 · CV&gt;=1e-6</text>
+        <text x="493" y="184" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">top_freq &lt;= 0.995</text>
+        <text x="493" y="200" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">rho1&gt;.995 &amp; drift&gt;1.5</text>
+        <text x="493" y="220" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">+4 opt-in gates</text>
 
-        <!-- N3: F2b Stationarity -->
-        <rect x="76" y="316" width="268" height="84" rx="6" fill="#f5f5f5"/>
-        <rect x="76" y="316" width="268" height="84" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
-        <rect x="86" y="324" width="36" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="104" y="334" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">F2b</text>
-        <text x="210" y="356" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Stationarity &amp; Hygiene</text>
-        <text x="210" y="374" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">lag1_ac &amp; drift · block_std</text>
-        <text x="210" y="390" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">adj_eq_ratio · temporal_eta2</text>
+        <!-- F3_num (FOCAL) -->
+        <rect x="577" y="104" width="140" height="144" rx="6" fill="#f5f5f5"/>
+        <rect x="577" y="104" width="140" height="144" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <rect x="587" y="112" width="48" height="14" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="611" y="122" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F3_NUM</text>
+        <text x="647" y="146" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">ICIR &amp; BH-FDR</text>
+        <text x="647" y="168" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">|ICIR| &gt; 0.30 (w=63)</text>
+        <text x="647" y="184" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">BH-FDR &lt;= 0.05</text>
+        <text x="647" y="200" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">sign &amp; mono tol 0.05</text>
+        <text x="647" y="220" fill="#bf4520" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">cache ICIR/IC -&gt; F4</text>
 
-        <!-- N4: F3 IC Stability & Barrier (FOCAL #1) -->
-        <rect x="76" y="432" width="268" height="84" rx="6" fill="#f5f5f5"/>
-        <rect x="76" y="432" width="268" height="84" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
-        <rect x="86" y="440" width="60" height="14" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
-        <text x="116" y="450" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">F3 · GATE</text>
-        <text x="210" y="472" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">IC Stability &amp; Barrier</text>
-        <text x="210" y="490" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">|ICIR|&gt;0.30 · sign · FDR&lt;=0.05</text>
-        <text x="210" y="506" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">regime_f3_max_ratio = 25% n_init</text>
+        <!-- F4_num -->
+        <rect x="731" y="104" width="140" height="144" rx="6" fill="#f5f5f5"/>
+        <rect x="731" y="104" width="140" height="144" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="741" y="112" width="48" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="765" y="122" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F4_NUM</text>
+        <text x="801" y="146" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Redundancy</text>
+        <text x="801" y="168" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">1. Spearman &lt;= 0.90</text>
+        <text x="801" y="184" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">2. AVL dCor &lt;= 0.85</text>
+        <text x="801" y="200" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">3. IC Cluster &lt;= 0.30</text>
+        <text x="801" y="220" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">keep top ceil(50%)/cl</text>
 
-        <!-- N5: F6 IC-Behavior Clustering -->
-        <rect x="464" y="84" width="312" height="84" rx="6" fill="#f5f5f5"/>
-        <rect x="464" y="84" width="312" height="84" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
-        <rect x="474" y="92" width="32" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="490" y="102" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">F6</text>
-        <text x="620" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">IC-Behavior Clustering</text>
-        <text x="620" y="142" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">d_ij = 1 - |Pearson(Rolling IC)|</text>
-        <text x="620" y="158" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">avg linkage &lt;= 0.30 · 1 Max-MI/cluster</text>
+        <!-- CATEGORICAL BRANCH -->
+        <!-- F1_cat -->
+        <rect x="269" y="332" width="140" height="144" rx="6" fill="#f5f5f5"/>
+        <rect x="269" y="332" width="140" height="144" rx="6" fill="#2e5aa8" stroke="#2e5aa8" stroke-width="1.2" fill-opacity="0.06"/>
+        <rect x="279" y="340" width="48" height="14" rx="2" fill="none" stroke="#2e5aa8" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="303" y="350" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F1_CAT</text>
+        <text x="339" y="374" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Cat Triage</text>
+        <text x="339" y="396" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">nan_ratio &lt;= 0.9999</text>
+        <text x="339" y="412" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">remap -&gt; 0..K-1</text>
+        <text x="339" y="428" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">unseen -&gt; NaN</text>
+        <text x="339" y="448" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">drop &lt; 2 eff. states</text>
 
-        <!-- N6: F7 Regime & Synergy MI -->
-        <rect x="464" y="200" width="312" height="84" rx="6" fill="#f5f5f5"/>
-        <rect x="464" y="200" width="312" height="84" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
-        <rect x="474" y="208" width="32" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="490" y="218" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">F7</text>
-        <text x="620" y="240" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Regime &amp; Synergy MI</text>
-        <text x="620" y="258" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">causal Bull/Bear/Sideways (shift 1)</text>
-        <text x="620" y="274" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">chi2-MI OR Synergy (top 15% n_init)</text>
+        <!-- F2_cat (skipped) -->
+        <rect x="423" y="332" width="140" height="144" rx="6" fill="#f5f5f5"/>
+        <rect x="423" y="332" width="140" height="144" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="433" y="340" width="48" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="457" y="350" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F2_CAT</text>
+        <text x="493" y="388" fill="#4f5d75" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Skipped</text>
+        <text x="493" y="410" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">variance / AR(1) N/A</text>
+        <text x="493" y="426" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">logged in report</text>
 
-        <!-- N7: F5 Nonlinear Collinearity -->
-        <rect x="464" y="316" width="312" height="84" rx="6" fill="#f5f5f5"/>
-        <rect x="464" y="316" width="312" height="84" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
-        <rect x="474" y="324" width="32" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="490" y="334" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">F5</text>
-        <text x="620" y="356" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Nonlinear Collinearity</text>
-        <text x="620" y="374" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">greedy order by |Rank IC| / dual rank</text>
-        <text x="620" y="390" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">fast dCor O(N log N) AVL &lt;= 0.85</text>
+        <!-- F3_cat (skipped) -->
+        <rect x="577" y="332" width="140" height="144" rx="6" fill="#f5f5f5"/>
+        <rect x="577" y="332" width="140" height="144" rx="6" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="587" y="340" width="48" height="14" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="611" y="350" fill="#4f5d75" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F3_CAT</text>
+        <text x="647" y="388" fill="#4f5d75" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Skipped</text>
+        <text x="647" y="410" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Rank IC / ICIR N/A</text>
+        <text x="647" y="426" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">logged in report</text>
 
-        <!-- N8: F4 GBDT Importance Mix (Auto-Enabled) -->
-        <rect x="464" y="432" width="312" height="84" rx="6" fill="#f5f5f5"/>
-        <rect x="464" y="432" width="312" height="84" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
-        <rect x="474" y="440" width="64" height="14" rx="2" fill="none" stroke="#2e5aa8" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="506" y="450" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F4 · AUTO</text>
-        <text x="620" y="472" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">GBDT Importance Mix</text>
-        <text x="620" y="490" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">XGB + CatBoost + LGBM (Train only)</text>
-        <text x="620" y="506" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">top 40% n_init/model · union/rrf/vote</text>
+        <!-- F4_cat_dedup -->
+        <rect x="731" y="332" width="140" height="144" rx="6" fill="#f5f5f5"/>
+        <rect x="731" y="332" width="140" height="144" rx="6" fill="#2e5aa8" stroke="#2e5aa8" stroke-width="1.2" fill-opacity="0.06"/>
+        <rect x="741" y="340" width="60" height="14" rx="2" fill="none" stroke="#2e5aa8" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="771" y="350" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F4_CAT</text>
+        <text x="801" y="374" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">SU Dedup</text>
+        <text x="801" y="396" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">f4_cat_dedup</text>
+        <text x="801" y="412" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">greedy SU &lt;= 0.85</text>
+        <text x="801" y="428" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">rank Miller-Madow MI</text>
+        <text x="801" y="448" fill="#2e5aa8" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">NaN = MISSING bin</text>
 
-        <!-- N9: F8 JMI Feature Selector (FOCAL #2) -->
-        <rect x="892" y="100" width="276" height="136" rx="6" fill="#f5f5f5"/>
-        <rect x="892" y="100" width="276" height="136" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
-        <rect x="902" y="108" width="60" height="14" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
-        <text x="932" y="118" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.08em">F8 · JMI</text>
-        <text x="1030" y="144" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">JMI Feature Selector</text>
-        <text x="1030" y="166" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">10 quantile bins · greedy J(f)</text>
-        <text x="1030" y="184" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">max_features_ratio = 15% n_init</text>
-        <text x="1030" y="200" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">regime_max_ratio = 5% n_init</text>
-        <text x="1030" y="220" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">fit() strictly on split.train</text>
+        <!-- ZONE 3: F5, F6, Gate #2 & Output -->
+        <!-- F5: Merge, Cross-Branch SU & Regime Synergy -->
+        <rect x="928" y="88" width="260" height="124" rx="6" fill="#f5f5f5"/>
+        <rect x="928" y="88" width="260" height="124" rx="6" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <rect x="938" y="96" width="68" height="14" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="972" y="106" fill="#2d3142" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F5 · MERGE</text>
+        <text x="1058" y="130" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Cross-SU &amp; Regime Synergy</text>
+        <text x="1058" y="150" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">f5_cross_su: num x cat SU &lt;= 0.85</text>
+        <text x="1058" y="166" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">f5_regime_synergy (h=1 causal shift)</text>
+        <text x="1058" y="182" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">chi2(0.99) MI OR pair &gt; 0.01 nats</text>
+        <text x="1058" y="198" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">pool: top 30/branch (MI_MM)</text>
 
-        <!-- N10: Gate #2, Transform & PreprocessorSpec -->
-        <rect x="892" y="300" width="276" height="196" rx="6" fill="#f5f5f5"/>
-        <rect x="892" y="300" width="276" height="196" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
-        <rect x="902" y="308" width="112" height="14" rx="2" fill="none" stroke="#2e5aa8" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="958" y="318" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">GATE #2 &amp; OUTPUT</text>
-        <text x="1030" y="346" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Validate &amp; PreprocessorSpec</text>
-        <text x="1030" y="368" fill="#bf4520" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">if n_selected &lt; min_features: STOP</text>
-        <text x="1030" y="388" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">transform() -&gt; Train/Cal/Val/OOS</text>
-        <text x="1030" y="406" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">PreprocessorSpec -&gt; Phase 05 ONNX</text>
-        <text x="1030" y="428" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">02_features/01_funnel_report.json</text>
-        <text x="1030" y="444" fill="#5a6580" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">02_features/02_selected_features.json</text>
-        <text x="1030" y="468" fill="#2e5aa8" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">2-D float32 contract enforced</text>
+        <!-- F6: JMIFeatureSelector (FOCAL #2) -->
+        <rect x="928" y="240" width="260" height="116" rx="6" fill="#f5f5f5"/>
+        <rect x="928" y="240" width="260" height="116" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <rect x="938" y="248" width="60" height="14" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="968" y="258" fill="#bf4520" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">F6 · JMI</text>
+        <text x="1058" y="282" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Miller-Madow JMI Selector</text>
+        <text x="1058" y="302" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">f6_jmi: num 10b · cat &lt;= 16b + MISS</text>
+        <text x="1058" y="318" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">greedy J(f) = sum I_MM(f, s; Y)</text>
+        <text x="1058" y="338" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">max_features = 50 (restore order)</text>
 
-        <!-- 6. Legend Strip (horizontal at bottom) -->
+        <!-- Gate #2 & Output Artifacts -->
+        <rect x="928" y="384" width="260" height="128" rx="6" fill="#f5f5f5"/>
+        <rect x="928" y="384" width="260" height="128" rx="6" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="938" y="392" width="104" height="14" rx="2" fill="none" stroke="#2e5aa8" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="990" y="402" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle" letter-spacing="0.06em">GATE #2 &amp; OUTPUT</text>
+        <text x="1058" y="426" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Validate &amp; PreprocessorSpec</text>
+        <text x="1058" y="446" fill="#bf4520" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">if n_selected &lt; min_features (20): STOP</text>
+        <text x="1058" y="464" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">14 reports: 01_funnel_report.json</text>
+        <text x="1058" y="480" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">02_selected_features.json (3 keys)</text>
+        <text x="1058" y="498" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" text-anchor="middle">PreprocessorSpec -&gt; Phase 05 ONNX</text>
+
+        <!-- 5. Legend Strip -->
         <line x1="36" y1="556" x2="1204" y2="556" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
         <text x="36" y="576" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="600" letter-spacing="0.14em">LEGEND</text>
 
-        <!-- Item 1: Focal Gate -->
-        <rect x="120" y="567" width="16" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
-        <text x="144" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Focal Gate (F3 IC/Barrier &amp; F8 JMI)</text>
+        <rect x="116" y="567" width="16" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <text x="140" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Focal Gate (F0 / F3_num / F6 JMI)</text>
 
-        <!-- Item 2: Unified Funnel Stage -->
-        <rect x="372" y="567" width="16" height="12" rx="2" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
-        <text x="396" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Unified 9-Stage Filter (F2a &amp; F4 auto-enabled)</text>
+        <rect x="356" y="567" width="16" height="12" rx="2" fill="#f5f5f5" stroke="#2d3142" stroke-width="1"/>
+        <text x="380" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Numeric / Merge Stage</text>
 
-        <!-- Item 3: Dual min_features Gate -->
-        <rect x="668" y="567" width="16" height="12" rx="2" fill="#ffffff" stroke="#2e5aa8" stroke-width="1"/>
-        <text x="692" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Dual min_features (&gt;=20) Fail-Fast Validation</text>
+        <rect x="528" y="567" width="16" height="12" rx="2" fill="#2e5aa8" stroke="#2e5aa8" stroke-width="1.2" fill-opacity="0.06"/>
+        <text x="552" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Categorical Branch Stage</text>
 
-        <!-- Item 4: Ratios -->
-        <line x1="956" y1="573" x2="984" y2="573" stroke="#bf4520" stroke-width="1.4"/>
-        <text x="992" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">All budgets scale by % of n_initial</text>
+        <rect x="720" y="567" width="16" height="12" rx="2" fill="#f5f5f5" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="744" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Skipped (F2_cat / F3_cat)</text>
+
+        <rect x="912" y="567" width="16" height="12" rx="2" fill="#ffffff" stroke="#4f5d75" stroke-width="1"/>
+        <text x="936" y="576" fill="#4f5d75" font-size="9" font-family="'Geist', system-ui, sans-serif">Gate #2 &amp; Artifacts (14 FilterReports)</text>
       </svg>

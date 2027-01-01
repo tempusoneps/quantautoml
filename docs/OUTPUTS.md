@@ -21,8 +21,8 @@ runs/default/
 │       ├── val.npz                          # Dữ liệu phân đoạn Validation (kiểm tra sai số số học ONNX < 1e-4)
 │       └── oos.npz                          # Dữ liệu phân đoạn Out-of-Sample (chỉ đọc bởi OOSBacktestRunner)
 ├── 02_features/
-│   ├── 01_funnel_report.json                # Nhật ký chi tiết 8 tầng lọc đặc trưng (F1 -> F8): số cột vào/ra & lý do loại
-│   └── 02_selected_features.json            # Danh sách các đặc trưng tinh tuyển cuối cùng (Golden Feature Set)
+│   ├── 01_funnel_report.json                # Nhật ký chi tiết 14 bước phễu hai nhánh (f0_router -> f6_jmi): số cột vào/ra & lý do loại
+│   └── 02_selected_features.json            # Danh sách selected_features, numeric_features & categorical_features
 ├── 03_models/
 │   ├── 01_tournament_report.json            # Kết quả đấu loại 30 trials x N mô hình (bỏ qua nếu enabled_models chỉ có 1 mô hình)
 │   ├── 02_decision_report.json              # Quyết định chọn Single Best Model hay Ensemble (Diversity, Marginal Gain, WF)
@@ -36,7 +36,7 @@ runs/default/
 │       ├── bundle_manifest.json             # Danh mục file trong bundle & sai số max_abs_diff thực tế trên tập Val
 │       ├── ensemble_meta.json               # Trọng số mô hình, tham số nhiệt độ T, class_multipliers, ngưỡng drift_z_threshold
 │       ├── features_schema.json             # Hợp đồng dữ liệu (input_features, model_features, train_mean, train_std)
-│       ├── preprocessor.onnx                # Đồ thị ONNX tiền xử lý (Inf/NaN, bool fill, sinh cột is_nan_*, trích cột)
+│       ├── preprocessor.onnx                # Đồ thị ONNX tiền xử lý v1.9 (Opset 17: IsInf -> Gather -> Clip -> CatRemap)
 │       ├── model_0.onnx                     # Mô hình GBDT ONNX (hoặc model_0_dir.onnx + model_0_regime.onnx khi bật factorized)
 │       └── predictor.py                     # Engine suy luận độc lập thuần numpy + onnxruntime (predict, predict_proba, predict_class)
 ├── 06_execution/
@@ -61,8 +61,8 @@ runs/default/
 
 Có **3 file** giúp bạn tra cứu và kiểm toán các đặc trưng (features) được chọn:
 
-1. **`selected_features.json` (Tra cứu nhanh danh sách cuối cùng):**
-   Lưu mảng `"selected_features"` chứa tên các đặc trưng sống sót sau tầng lọc cuối cùng (F8 JMI).
+1. **`02_selected_features.json` (Tra cứu nhanh danh sách cuối cùng):**
+   Lưu 3 mảng: `"selected_features"` (theo thứ tự đầu ra `transform()`), `"numeric_features"`, và `"categorical_features"` sau tầng chốt cuối `f6_jmi`.
    ```json
    {
      "selected_features": [
@@ -70,13 +70,15 @@ Có **3 file** giúp bạn tra cứu và kiểm toán các đặc trưng (featur
        "close_vs_session_range",
        "vortex_diff",
        "kdjdk"
-     ]
+     ],
+     "numeric_features": ["rvi", "close_vs_session_range", "vortex_diff"],
+     "categorical_features": ["kdjdk"]
    }
    ```
 2. **`bundle/features_schema.json` (Hợp đồng đầu vào & thống kê chuẩn hóa):**
-   Lưu cả `input_features` (toàn bộ 824 cột thô đầu vào), `model_features` (các cột sau `preprocessor.onnx`), cùng vector `train_mean` và `train_std` được tính thuần túy trên tập `Train` để kiểm tra cảnh báo trôi phân phối (`DistributionShiftWarning` khi $|z| > 3.0$).
-3. **`funnel_report.json` (Giải thích vì sao từng đặc trưng được giữ hoặc bị loại):**
-   Ghi lại toàn bộ 8 bước lọc (`f1_triage` $\to$ `f2a_variance` $\to$ `f2b_stationarity` $\to$ `f3_ic_stability` $\to$ `f4_collinearity` $\to$ `f5_clustering` $\to$ `f6_regime_synergy` $\to$ `f8_jmi`). Với mỗi cột bị loại trong trường `"dropped"`, file ghi rõ lý do định lượng (ví dụ: `non-stationary: lag1_autocorr=0.99994 > 0.995 and temporal_drift=2.270 > 1.5`, `icir |0.154| <= icir_min 0.3`, `dcor=0.9850 > 0.85 with kept 'vortex_diff'`, hoặc `cluster 11: represented by 'close_vs_session_range'`).
+   Lưu cả `input_features` (toàn bộ cột thô đầu vào), `model_features` (các cột sau `preprocessor.onnx`), cùng vector `train_mean` và `train_std` được tính thuần túy trên tập `Train` để kiểm tra cảnh báo trôi phân phối (`DistributionShiftWarning` khi $|z| > 3.0$).
+3. **`01_funnel_report.json` (Giải thích vì sao từng đặc trưng được giữ hoặc bị loại):**
+   Ghi lại đủ 14 bước theo thứ tự cố định (`f0_router` $\to$ `f1_num` $\to$ `f2_num` $\to$ `f3_num` $\to$ `f4_num_spearman` $\to$ `f4_num_dcor` $\to$ `f4_num_cluster` $\to$ `f1_cat` $\to$ `f2_cat` $\to$ `f3_cat` $\to$ `f4_cat_dedup` $\to$ `f5_cross_su` $\to$ `f5_regime_synergy` $\to$ `f6_jmi`). Với mỗi cột bị loại trong trường `"dropped"`, file ghi rõ lý do định lượng (ví dụ: `non-stationary: lag1_autocorr=0.99994 > 0.995 and temporal_drift=2.270 > 1.5`, `icir |0.154| <= icir_min 0.3`, `dcor=0.9850 > 0.85 with kept 'vortex_diff'`, hoặc `cluster 0: not in top 1/2 (...)`).
 
 ---
 

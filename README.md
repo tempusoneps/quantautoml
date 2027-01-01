@@ -154,7 +154,7 @@ Tất cả các tham số thời gian trong `config.toml` đều được tính 
 | `split.horizon_h` | `21` | Nến (bars) | ~105 phút (~2 giờ giao dịch) | **Khoảng đệm Purging & Embargo:** Số cây nến bị cắt bỏ tại ranh giới giữa các tập (`Train`, `Cal-A`, `Cal-B`, `Val`, `OOS`) và giữa các fold Walk-Forward để triệt tiêu rò rỉ nhãn tương lai. **Bắt buộc $\ge$ kỳ hạn lớn nhất trong `ic_horizons` và $\ge$ số NaN ở cuối của mọi cột nhãn.** |
 | `features.ic_horizons` | `{1, 5, 10, 21}` | Nến $\to$ Cột | 5 phút, 25 phút, 50 phút, 105 phút | **Cấu trúc kỳ hạn đa chiều (Term Structure):** Ánh xạ từ độ trễ $h$ nến sang cột lợi suất tương lai `fwd_ret_h = Close[t+h]/Close[t] - 1`. Dùng ở tầng F3+7 để kiểm tra tính đơn điệu suy giảm của tín hiệu theo thời gian. |
 | `features.target_horizon` | `5` | Nến (bars) | 25 phút (5 nến 5 phút) | **Kỳ hạn mục tiêu chính ($h_{\text{target}}$):** Kỳ hạn chuẩn (phải thuộc khóa của `ic_horizons`) dùng để tính `ICIR`, kiểm định `Benjamini-Hochberg FDR` (F3+7), so sánh loại đa cộng tuyến `dCor` (F4) và gom cụm hành vi IC (F5). |
-| `features.rolling_window` | `63` | Nến (bars) | ~315 phút (~1.2 phiên giao dịch) | **Cửa sổ trượt tính đặc trưng (Feature Rolling Window):** Độ dài cửa sổ cuộn để tính: (1) Peak Rolling Variance ở tầng F2; (2) Chuỗi Rolling Spearman IC & ICIR ở tầng F3+7 và F5; (3) Phân vùng 3 pha thị trường Bull/Bear/Sideways ($\pm 0.5\sigma$) ở tầng F6. |
+| `features.rolling_window` | `63` | Nến (bars) | ~315 phút (~1.2 phiên giao dịch) | **Cửa sổ trượt tính đặc trưng (Feature Rolling Window):** Độ dài cửa sổ cuộn để tính: (1) Peak Rolling Variance ở tầng `F2_num`; (2) Chuỗi Rolling Spearman IC & ICIR ở tầng `F3_num` và `F4_num_cluster`; (3) Phân vùng 3 pha thị trường Bull/Bear/Sideways ($\pm 0.5\sigma$) ở tầng `F5b`. |
 | `backtest.rank_window` | `2000` | Nến (bars) | ~39 phiên (~2 tháng giao dịch) | **Cửa sổ xếp hạng phân vị nhân quả (Causal Percentile Window):** Tại mỗi nến OOS $t$, điểm dự báo `scores[t]` được xếp hạng phần trăm so với `2000` cây nến quá khứ gần nhất $[t - 1999, t]$ để quyết định vào/thoát lệnh qua `HysteresisBuffer`. (`2000 - 1` nến đầu tiên của OOS sẽ ở trạng thái đứng ngoài `pos = 0` để tích lũy đủ cửa sổ). |
 | `backtest.ic_window` | `500` | Nến (bars) | ~10 phiên (~2 tuần giao dịch) | **Cửa sổ đánh giá rủi ro OOS (OOS Rolling IC & Stress Window):** Dùng trong `OOSBacktestRunner` cho 2 mục đích: (1) Tính chuỗi Rolling Rank IC trên tập OOS để suy ra chỉ số `ICIR`; (2) Tính lợi suất thị trường trượt `500` nến để xác định các cây nến sụt giảm mạnh nhất (`downside_quantile` 20% thấp nhất) khi đo `Downside IC`. |
 
@@ -222,88 +222,109 @@ ignore_other_columns = true
 
 ---
 
-## Phase 2 — Unified 9-Stage Leakage-Free Feature Funnel (`[features]`)
+## Phase 2 — Dual-Branch Leakage-Free Feature Funnel (`[features]`, v1.9)
 
 ```toml
 [features]
+# Chung & Fail-fast gates
 ic_horizons = { 1 = "fwd_ret_1", 5 = "fwd_ret_5", 10 = "fwd_ret_10", 21 = "fwd_ret_21" }
 target_horizon = 5
 price_col = "Close"
 min_features = 20
-icir_min = 0.30
-fdr_alpha = 0.05
-rolling_window = 63
-dcor_threshold = 0.85
-cluster_distance = 0.30
-max_nan_ratio = 0.60
-min_unique_ratio = 0.0
+max_features = 50
+exclude_patterns = []
+
+# F0: Type Router
+cat_max_unique = 32
+
+# F1: Triage theo nhánh
+num_max_nan_ratio = 0.60
+cat_max_nan_ratio = 0.9999
+# winsorize_quantiles = [0.005, 0.995]   # tùy chọn (mặc định None = tắt; xuất node Clip vào preprocessor.onnx)
+
+# F2 (Numeric): Degenerate Variance & Stationarity
 max_top_freq_ratio = 0.995
 min_cv = 1e-6
+min_unique_ratio = 0.0
 # max_peak_var_ratio = 5.0               # tùy chọn (mặc định None = tắt)
-# max_block_std_ratio = 3.5              # tùy chọn (mặc định None = tắt; chặn drift phương sai giữa các block)
-# winsorize_quantiles = [0.005, 0.995]   # tùy chọn (mặc định None = tắt; xuất node Clip vào preprocessor.onnx)
-# exclude_patterns = []                  # tùy chọn: glob pattern tên cột (fnmatch) loại trừ ngay ở F1
-max_features_ratio = 0.15
-monotonic_tolerance = 0.05
-mi_floor = 0.0
-synergy_delta = 0.01
-synergy_top_ratio = 0.15
-regime_max_ratio = 0.05
-regime_mi_ir_min = 0.5
-regime_f3_max_ratio = 0.25
+max_lag1_autocorr = 0.995
+max_temporal_drift = 1.5
+stationarity_blocks = 4
+# max_unconditional_drift = 1.2          # tùy chọn (mặc định None = tắt)
+# max_block_std_ratio = 3.5              # tùy chọn (mặc định None = tắt)
+# max_adjacent_equal_ratio = 0.85        # tùy chọn (mặc định None = tắt)
+# max_temporal_eta2 = 0.5                # tùy chọn (mặc định None = tắt)
+temporal_eta2_blocks = 8
 
-# F4: Mix top feature importance từ 3 mô hình GBDT (tự động bật sau F5 collinearity, trước F8 JMI)
-gbdt_mix_models = ["xgboost", "catboost", "lightgbm"]
-gbdt_mix_top_ratio_per_model = 0.40
-gbdt_mix_strategy = "union"     # "union" | "rrf" | "vote"
-gbdt_mix_min_votes = 2
-# gbdt_mix_max_ratio = 0.50     # tùy chọn tỷ lệ theo n_initial (mặc định None = giữ toàn bộ sau union/vote)
-gbdt_mix_n_folds = 1            # >1 để lấy trung bình importance qua nhiều block thời gian
-gbdt_mix_n_estimators = 150
-gbdt_mix_max_depth = 5
-gbdt_mix_device = "cpu"
-gbdt_mix_random_state = 42
+# F3 (Numeric): ICIR & BH-FDR
+rolling_window = 63
+icir_min = 0.30
+fdr_alpha = 0.05
+monotonic_tolerance = 0.05
+# min_ic_sign_consistency = 0.75         # tùy chọn (mặc định None = tắt)
+
+# F4: Intra-branch Redundancy & Clustering
+spearman_threshold = 0.90
+dcor_threshold = 0.85
+cluster_distance = 0.30
+cluster_keep_ratio = 0.50
+cat_su_threshold = 0.85
+
+# F5: Merge, Cross-Branch SU, Regime Causal & Cross-Type Synergy
+cross_su_threshold = 0.85
+cat_max_bins = 32
+mi_floor = 0.0
+min_surviving_regimes = 1
+synergy_delta = 0.01
+synergy_top_k_per_branch = 30
+
+# F6: JMI
+jmi_cat_max_bins = 16
 ```
+
+Toàn bộ **39 khóa** hợp lệ trong `FeaturesConfig(_Strict)` (các khóa v1.8 cũ như `max_nan_ratio`, `max_features_ratio`, `synergy_top_ratio`, `regime_max_ratio`, `regime_mi_ir_min`, `regime_f3_max_ratio`, `gbdt_mix_*` đã bị xóa và sẽ bị từ chối với `extra="forbid"`):
 
 | Khóa | Mặc định | Ràng buộc | Tầng lọc | Ý nghĩa chi tiết |
 | :--- | :--- | :--- | :--- | :--- |
-| `features.ic_horizons` | `{}` | Bắt buộc (không rỗng) | **F3** | Từ điển ánh xạ kỳ hạn (số nến $h$) sang tên cột lợi suất tương lai. Nếu cột chưa có trong `labels_aux`, `DataIngestion` tự động tính `fwd_ret_h = Close[t+h]/Close[t] - 1` từ cột `price_col`. |
-| `features.target_horizon` | `None` | Bắt buộc, thuộc `ic_horizons` | **F3–F6** | Kỳ hạn mục tiêu chính ($h_{\text{target}}$) để chấm điểm IC và ICIR. |
+| `features.ic_horizons` | `{}` | Bắt buộc (không rỗng) | **F3_num, F5b** | Ánh xạ kỳ hạn (số nến $h$) sang tên cột lợi suất tương lai. `DataIngestion` tự suy `fwd_ret_h = Close[t+h]/Close[t] - 1` từ `price_col` nếu thiếu. |
+| `features.target_horizon` | `None` | Bắt buộc, thuộc `ic_horizons` | **F3_num, F4_num** | Kỳ hạn mục tiêu chính ($h_{\text{target}}$) dùng để tính ICIR, BH-FDR và ưu tiên khử trùng lặp. |
 | `features.price_col` | `"Close"` | Tên cột trong `X` | Ingestion | Tên cột giá đóng cửa trong file features dùng để tự suy `fwd_ret_*`. |
-| `features.min_features` | `20` | `>= 1` | **Validate #1 & #2** | Ngưỡng số lượng đặc trưng tối thiểu. Kiểm định 2 lần (ngay sau nạp dữ liệu ở `01_data` và cuối `02_features` trước khi vào `03_models`); nếu ít hơn sẽ ném `FeatureSelectionError` và dừng pipeline. |
-| `features.max_nan_ratio` | `0.60` | `(0.0, 1.0]` | **F1 (Triage)** | Loại bỏ ngay các cột có tỷ lệ giá trị thiếu (`NaN`/`Inf`) vượt quá 60% trên tập Train. |
-| `features.min_unique_ratio` | `0.0` | `[0.0, 1.0]` | **F2a (Variance)** | Tỷ lệ giá trị duy nhất tối thiểu $n_{\text{unique}} / N_{\text{train}}$ (tùy chọn opt-in; mặc định `0.0` để tránh loại nhầm biến rời rạc/chu kỳ khi $N$ lớn). |
-| `features.max_top_freq_ratio` | `0.995` | `(0.0, 1.0]` | **F2a (Variance)** | Tự động bật: tỷ lệ xuất hiện tối đa của giá trị phổ biến nhất (bất biến theo cỡ mẫu $N$); loại các cột gần như hằng số ($\ge 99.5\%$ một giá trị). |
-| `features.min_cv` | `1e-6` | `>= 0.0` | **F2a (Variance)** | Hệ số biến thiên tối thiểu $|\sigma / \mu|$; loại bỏ các cột gần như hằng số. |
-| `features.max_peak_var_ratio` | `None` | `> 0.0` hoặc `None` | **F2a (Variance)** | Tùy chọn: tỷ số tối đa giữa phân vị 90 của phương sai trượt (`rolling_window`) và phương sai toàn tập Train (mặc định tắt). |
-| `features.max_adjacent_equal_ratio` | `None` | `(0.0, 1.0)` hoặc `None` | **F2b (Stationarity)** | Tùy chọn: loại biến bậc thang / biến lịch (tỷ lệ cặp nến liền kề hữu hạn có $\|x_t - x_{t-1}\| \le 10^{-12}$ vượt ngưỡng, vd. `0.85`). |
-| `features.max_unconditional_drift` | `None` | `> 0.0` hoặc `None` | **F2b (Stationarity)** | Tùy chọn: kiểm tra `temporal_drift` độc lập không cần `AND lag1_autocorr > max_lag1_autocorr` (vd. `1.20`). |
-| `features.max_temporal_eta2` | `None` | `(0.0, 1.0)` hoặc `None` | **F2b (Stationarity)** | Tùy chọn: loại biến time-proxy toàn cục có ANOVA $\eta^2$ (phương sai giải thích bởi `temporal_eta2_blocks` khối thời gian) vượt ngưỡng. |
-| `features.temporal_eta2_blocks` | `8` | `>= 2` | **F2b** | Số khối thời gian liên tiếp trên Train dùng tính ANOVA $\eta^2$. |
-| `features.min_ic_sign_consistency` | `None` | `(0.0, 1.0]` hoặc `None` | **F3 (IC Stability)** | Tùy chọn: tỷ lệ tối thiểu các khối thời gian (`stationarity_blocks`) trong Train có trung bình Rolling IC tại `target_horizon` cùng dấu với toàn Train (vd. `0.75`). |
-| `features.rolling_window` | `63` | `>= 2` | **F2a, F3, F6, F7** | Kích thước cửa sổ cuộn (nến) để tính Rolling Variance, Rolling Rank IC và phân loại Regime. |
-| `features.icir_min` | `0.30` | float | **F3 (IC Stability)** | Ngưỡng $|\text{ICIR}(h_{\text{target}})|$ tối thiểu để đặc trưng được giữ lại. |
-| `features.fdr_alpha` | `0.05` | `(0.0, 0.05]` | **F3 (FDR Gate)** | Mức ý nghĩa kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (tối đa 5%). |
-| `features.monotonic_tolerance` | `0.05` | `>= 0.0` | **F3 (Term Struct)** | Dung sai cho phép khi kiểm tra tính đơn điệu suy giảm $|\text{ICIR}(h_i)| \ge |\text{ICIR}(h_{i+1})| - \epsilon$ qua các kỳ hạn $\{1, 5, 10, 21\}$. |
-| `features.regime_mi_ir_min` | `0.5` | `>= 0.0` | **F3 (Barrier-Regime)** | Ngưỡng Miller-Madow debiased MI-IR tối thiểu để đặc trưng phi hướng vượt qua cổng barrier-regime ở `f3_ic_stability`. |
-| `features.regime_f3_max_ratio` | `0.25` | `[0.0, 1.0]` hoặc `None` | **F3 (Barrier-Regime)** | Tỷ lệ tối đa theo `n_initial` các đặc trưng phi hướng `(mi_ir, mi)` cao nhất được cứu qua `f3_ic_stability` (`None` = không giới hạn, `0.0` = không cứu thêm). |
-| `features.gbdt_mix_models` | `["xgboost", "catboost", "lightgbm"]` | Không rỗng, thuộc GBDT Trio | **F4 (GBDT Mix)** | Tự động bật: danh sách mô hình GBDT dùng để chấm điểm feature importance trên tập Train. |
-| `features.gbdt_mix_top_ratio_per_model` | `0.40` | `(0.0, 1.0]` | **F4 (GBDT Mix)** | Tỷ lệ feature quan trọng nhất theo `n_initial` lấy từ mỗi mô hình trước khi gộp (`min(p, max(1, round(n_initial * ratio)))`). |
-| `features.gbdt_mix_strategy` | `"union"` | `"union"` \| `"rrf"` \| `"vote"` | **F4 (GBDT Mix)** | Cách gộp: `union` (hợp top), `rrf` (Reciprocal Rank Fusion), hoặc `vote` (đồng thuận $\ge$ `gbdt_mix_min_votes`). |
-| `features.gbdt_mix_min_votes` | `2` | `>= 1`, `<= len(gbdt_mix_models)` | **F4 (GBDT Mix)** | Số mô hình tối thiểu cùng xếp feature vào top khi `gbdt_mix_strategy = "vote"`. |
-| `features.gbdt_mix_max_ratio` | `None` | `(0.0, 1.0]` hoặc `None` | **F4 (GBDT Mix)** | Trần tỷ lệ theo `n_initial` sau khi gộp (`None` = không cắt với `union`/`vote`, dùng `top_k` với `rrf`). |
-| `features.gbdt_mix_n_folds` | `1` | `>= 1` | **F4 (GBDT Mix)** | Số block thời gian trên Train để lấy trung bình importance (`1` = fit 1 lần trên toàn bộ Train). |
-| `features.gbdt_mix_n_estimators` | `150` | `>= 10` | **F4 (GBDT Mix)** | Số cây của mỗi mô hình GBDT nhẹ trong bước chọn feature. |
-| `features.gbdt_mix_max_depth` | `5` | `[2, 12]` | **F4 (GBDT Mix)** | Độ sâu tối đa của cây GBDT trong bước chọn feature. |
-| `features.gbdt_mix_device` | `"cpu"` | `"auto"` \| `"cpu"` \| `"cuda"` | **F4 (GBDT Mix)** | Thiết bị chạy 3 GBDT (mặc định `"cpu"` để đảm bảo tái lập 100%). |
-| `features.gbdt_mix_random_state` | `42` | int | **F4 (GBDT Mix)** | Seed ngẫu nhiên cho bước chọn feature `f4_gbdt_mix`. |
-| `features.dcor_threshold` | `0.85` | `(0.0, 1.0]` | **F5 (Collinearity)** | Ngưỡng Fast Distance Correlation tối đa giữa 2 đặc trưng; nếu $\text{dCor} > \text{dcor\_threshold}$, loại đặc trưng có $|\text{Rank IC}|$ thấp hơn. |
-| `features.cluster_distance` | `0.30` | `(0.0, 1.0)` | **F6 (Clustering)** | Ngưỡng khoảng cách gom cụm phân cấp $d = 1 - |\text{corr}(\text{Rolling IC}_i, \text{Rolling IC}_j)|$; mỗi cụm chỉ giữ 1 đại diện có Mutual Information (MI) cao nhất. |
-| `features.mi_floor` | `0.0` | `>= 0.0` | **F7 (Regime MI)** | Ngưỡng MI hiệu chỉnh chi-square tối thiểu trong ít nhất một trạng thái thị trường (Bull / Bear / Sideways). |
-| `features.synergy_delta` | `0.01` | `>= 0.0` | **F7 (Synergy)** | Mức tăng tương tác thông tin tối thiểu $I(X_i, X_j; Y) - I(X_i; Y) - I(X_j; Y)$ (sau hiệu chỉnh bias) để bảo vệ cặp đặc trưng hiệp đồng. |
-| `features.synergy_top_ratio` | `0.15` | `(0.0, 1.0]` | **F7 (Synergy)** | Tỷ lệ top đặc trưng theo `n_initial` đưa vào kiểm định cặp hiệp đồng `O(K^2)`. |
-| `features.max_features_ratio` | `0.15` | `(0.0, 1.0]` | **F8 (JMI Selector)** | Tỷ lệ đặc trưng tối đa theo `n_initial` được chọn ở tầng chốt cuối `f8_jmi` (`target_k = max(min_features, round(n_initial * ratio))`). |
-| `features.regime_max_ratio` | `0.05` | `[0.0, 1.0]`, `0.0` hoặc `< max_features_ratio` | **F3, F8 (Barrier-Regime)** | Tỷ lệ hạn mức đặc trưng phi hướng (barrier-regime) theo `n_initial` ở `f8_jmi` (`0.0` để tắt nhánh barrier-regime). |
+| `features.min_features` | `20` | `>= 1`, `<= max_features` | **Validate #1 & #2** | Ngưỡng số đặc trưng tối thiểu (kiểm định 2 lần tại `01_data` và cuối `02_features`; dừng pipeline bằng `FeatureSelectionError`). |
+| `features.max_features` | `50` | `>= 1`, `>= min_features` | **F6 (JMI)** | Số lượng đặc trưng tối đa được chốt bởi bộ chọn tham lam `f6_jmi`. |
+| `features.exclude_patterns` | `[]` | `list[str]` | **F1_num, F1_cat** | Danh sách chuỗi con loại trừ tên cột (`pattern in name`) ngay ở bước triage của cả 2 nhánh. |
+| `features.cat_max_unique` | `32` | `>= 2` | **F0 (Router)** | Số giá trị nguyên duy nhất tối đa trên `Train` để định tuyến cột vào nhánh `categorical`. |
+| `features.num_max_nan_ratio` | `0.60` | `(0.0, 1.0]` | **F1_num** | Ngưỡng tỷ lệ `NaN` tối đa cho nhánh `numeric` trên tập `Train`. |
+| `features.cat_max_nan_ratio` | `0.9999` | `(0.0, 1.0]` | **F1_cat** | Ngưỡng tỷ lệ khuyết tối đa cho nhánh `categorical` (giữ các cờ sự kiện thưa `{1, NaN}`). |
+| `features.winsorize_quantiles` | `None` | `0 < lo < hi < 1` hoặc `None` | **F1_num** | Fit cận phân vị trên `Train` để cắt ngoại lai (bảo toàn `NaN`) và biên dịch thành node `Clip` trong `preprocessor.onnx`. |
+| `features.max_top_freq_ratio` | `0.995` | `(0.0, 1.0]` | **F2_num** | Tỷ lệ xuất hiện tối đa của một giá trị đơn lẻ (lọc cột gần hằng số bất biến theo $N$). |
+| `features.min_cv` | `1e-6` | `>= 0.0` | **F2_num** | Hệ số biến thiên `\|std / max(\|mean\|, 1e-12)\|` tối thiểu. |
+| `features.min_unique_ratio` | `0.0` | `[0.0, 1.0]` | **F2_num** | Tùy chọn opt-in: tỷ lệ `n_unique / n_valid` tối thiểu (chỉ áp khi `> 0.0` và `n_unique > 2`). |
+| `features.max_peak_var_ratio` | `None` | `> 0.0` hoặc `None` | **F2_num** | Tùy chọn: tỷ số tối đa giữa `P90(rolling_var)` và phương sai toàn tập `Train`. |
+| `features.max_lag1_autocorr` | `0.995` | `(0.0, 1.0)` | **F2_num** | Ngưỡng tự tương quan bậc 1 cho cổng AND unit-root (đi cùng `max_temporal_drift`). |
+| `features.max_temporal_drift` | `1.5` | `> 0.0` hoặc `None` | **F2_num** | Ngưỡng độ trôi trung bình giữa `stationarity_blocks` khối thời gian cho cổng AND unit-root (`None` = tắt). |
+| `features.stationarity_blocks` | `4` | `>= 2` | **F2_num, F3_num** | Số khối thời gian liên tiếp dùng tính `temporal_drift`, `block_std_ratio` và `block_sign_consistency`. |
+| `features.max_unconditional_drift` | `None` | `> 0.0` hoặc `None` | **F2_num** | Tùy chọn: loại biến trôi trung bình độc lập với `lag1_autocorr`. |
+| `features.max_block_std_ratio` | `None` | `> 1.0` hoặc `None` | **F2_num** | Tùy chọn: loại biến drift phương sai (`max(std_block) / min(std_block)` vượt ngưỡng). |
+| `features.max_adjacent_equal_ratio` | `None` | `(0.0, 1.0)` hoặc `None` | **F2_num** | Tùy chọn: loại biến bậc thang/lịch có tỷ lệ nến liền kề bằng nhau vượt ngưỡng. |
+| `features.max_temporal_eta2` | `None` | `(0.0, 1.0)` hoặc `None` | **F2_num** | Tùy chọn: loại biến time-proxy theo ANOVA $\eta^2$ qua `temporal_eta2_blocks` khối. |
+| `features.temporal_eta2_blocks` | `8` | `>= 2` | **F2_num** | Số khối thời gian liên tiếp tính ANOVA $\eta^2$. |
+| `features.rolling_window` | `63` | `>= 2` | **F2_num–F5b** | Cửa sổ trượt (bars) tính Rolling Variance, Rolling Rank IC, hành vi cụm và Regime nhân quả. |
+| `features.icir_min` | `0.30` | `float` | **F3_num** | Ngưỡng `\|ICIR(target_horizon)\| > icir_min`. |
+| `features.fdr_alpha` | `0.05` | `(0.0, 0.05]` | **F3_num** | Mức kiểm soát Benjamini-Hochberg FDR trên p-value Rolling Rank IC không chồng lấn. |
+| `features.monotonic_tolerance` | `0.05` | `>= 0.0` | **F3_num** | Dung sai kiểm tra suy giảm đơn điệu `\|ICIR\|` qua các kỳ hạn $h \ge h_{\text{target}}$. |
+| `features.min_ic_sign_consistency` | `None` | `(0.0, 1.0]` hoặc `None` | **F3_num** | Tùy chọn: tỷ lệ khối thời gian tối thiểu cùng dấu IC với toàn `Train`. |
+| `features.spearman_threshold` | `0.90` | `(0.0, 1.0]` | **F4_num_spearman** | Ngưỡng `\|Spearman rho\|` tối đa khi khử đa cộng tuyến đơn điệu tham lam. |
+| `features.dcor_threshold` | `0.85` | `(0.0, 1.0]` | **F4_num_dcor** | Ngưỡng Fast AVL Distance Correlation tối đa khi khử đa cộng tuyến phi tuyến. |
+| `features.cluster_distance` | `0.30` | `(0.0, 1.0)` | **F4_num_cluster** | Ngưỡng cắt cây `fcluster(..., method="average")` trên khoảng cách hành vi `1 - \|corr(RollingIC)\|`. |
+| `features.cluster_keep_ratio` | `0.50` | `(0.0, 1.0]` | **F4_num_cluster** | Tỷ lệ giữ lại mỗi cụm: `max(1, ceil(cluster_keep_ratio * len(members)))` xếp theo `(-MI_MM, -\|ICIR\|, j)`. |
+| `features.cat_su_threshold` | `0.85` | `(0.0, 1.0]` | **F4_cat_dedup** | Ngưỡng Symmetric Uncertainty tối đa khi khử trùng lặp nội bộ nhánh `categorical`. |
+| `features.cross_su_threshold` | `0.85` | `(0.0, 1.0]` | **F5a (`f5_cross_su`)** | Ngưỡng Symmetric Uncertainty tối đa giữa 2 cột khác nhánh (`numeric` vs `categorical`). |
+| `features.cat_max_bins` | `32` | `>= 2` | **F4_cat_dedup, F5a** | Số mức hữu hạn tối đa khi rời rạc hóa biến `categorical` để tính `MI_MM` và `SU`. |
+| `features.mi_floor` | `0.0` | `>= 0.0` | **F5b** | Ngưỡng sàn MI hiệu chỉnh $\chi^2_{0.99}$ trong mỗi chế độ thị trường Bull/Bear/Sideways. |
+| `features.min_surviving_regimes` | `1` | `[1, 3]` | **F5b** | Số chế độ tối thiểu vượt `mi_floor` (bị kẹp theo `n_valid_regimes`). |
+| `features.synergy_delta` | `0.01` | `>= 0.0` | **F5b** | Lợi ích tương tác tối thiểu sau trừ $\chi^2_{0.99}/(2N)$ (nats) để bảo vệ cặp Synergy. |
+| `features.synergy_top_k_per_branch` | `30` | `>= 2` | **F5b** | Số cột top theo `MI_MM` từ **mỗi nhánh** ghép vào pool xét cặp Synergy. |
+| `features.jmi_cat_max_bins` | `16` | `>= 2` | **F6 (`f6_jmi`)** | Số mức hữu hạn tối đa cho cột `categorical` khi tính Miller-Madow JMI. |
 
 ---
 
@@ -547,8 +568,8 @@ runs/default/
 │       ├── val.npz                          # Dữ liệu phân đoạn Validation (kiểm tra sai số số học ONNX < 1e-4)
 │       └── oos.npz                          # Dữ liệu phân đoạn Out-of-Sample (chỉ đọc bởi OOSBacktestRunner)
 ├── 02_features/
-│   ├── 01_funnel_report.json                # Nhật ký chi tiết 8 tầng lọc đặc trưng (F1 -> F8): số cột vào/ra & lý do loại
-│   └── 02_selected_features.json            # Danh sách các đặc trưng tinh tuyển cuối cùng (Golden Feature Set)
+│   ├── 01_funnel_report.json                # Nhật ký chi tiết 14 bước phễu hai nhánh (f0_router -> f6_jmi): số cột vào/ra & lý do loại
+│   └── 02_selected_features.json            # Danh sách selected_features, numeric_features & categorical_features
 ├── 03_models/
 │   ├── 01_tournament_report.json            # Kết quả đấu loại 30 trials x N mô hình (bỏ qua nếu enabled_models chỉ có 1 mô hình)
 │   ├── 02_decision_report.json              # Quyết định chọn Single Best Model hay Ensemble (Diversity, Marginal Gain, WF)
@@ -562,7 +583,7 @@ runs/default/
 │       ├── bundle_manifest.json             # Danh mục file trong bundle & sai số max_abs_diff thực tế trên tập Val
 │       ├── ensemble_meta.json               # Trọng số mô hình, tham số nhiệt độ T, class_multipliers, ngưỡng drift_z_threshold
 │       ├── features_schema.json             # Hợp đồng dữ liệu (input_features, model_features, train_mean, train_std)
-│       ├── preprocessor.onnx                # Đồ thị ONNX tiền xử lý (Inf/NaN, bool fill, sinh cột is_nan_*, trích cột)
+│       ├── preprocessor.onnx                # Đồ thị ONNX tiền xử lý v1.9 (Opset 17: IsInf -> Gather -> Clip -> CatRemap)
 │       ├── model_0.onnx                     # Mô hình GBDT ONNX (hoặc model_0_dir.onnx + model_0_regime.onnx khi bật factorized)
 │       └── predictor.py                     # Engine suy luận độc lập thuần numpy + onnxruntime (predict, predict_proba, predict_class)
 ├── 06_execution/
@@ -587,8 +608,8 @@ runs/default/
 
 Có **3 file** giúp bạn tra cứu và kiểm toán các đặc trưng (features) được chọn:
 
-1. **`selected_features.json` (Tra cứu nhanh danh sách cuối cùng):**
-   Lưu mảng `"selected_features"` chứa tên các đặc trưng sống sót sau tầng lọc cuối cùng (F8 JMI).
+1. **`02_selected_features.json` (Tra cứu nhanh danh sách cuối cùng):**
+   Lưu 3 mảng: `"selected_features"` (theo thứ tự đầu ra `transform()`), `"numeric_features"`, và `"categorical_features"` sau tầng chốt cuối `f6_jmi`.
    ```json
    {
      "selected_features": [
@@ -596,13 +617,15 @@ Có **3 file** giúp bạn tra cứu và kiểm toán các đặc trưng (featur
        "close_vs_session_range",
        "vortex_diff",
        "kdjdk"
-     ]
+     ],
+     "numeric_features": ["rvi", "close_vs_session_range", "vortex_diff"],
+     "categorical_features": ["kdjdk"]
    }
    ```
 2. **`bundle/features_schema.json` (Hợp đồng đầu vào & thống kê chuẩn hóa):**
-   Lưu cả `input_features` (toàn bộ 824 cột thô đầu vào), `model_features` (các cột sau `preprocessor.onnx`), cùng vector `train_mean` và `train_std` được tính thuần túy trên tập `Train` để kiểm tra cảnh báo trôi phân phối (`DistributionShiftWarning` khi $|z| > 3.0$).
-3. **`funnel_report.json` (Giải thích vì sao từng đặc trưng được giữ hoặc bị loại):**
-   Ghi lại toàn bộ 8 bước lọc (`f1_triage` $\to$ `f2a_variance` $\to$ `f2b_stationarity` $\to$ `f3_ic_stability` $\to$ `f4_collinearity` $\to$ `f5_clustering` $\to$ `f6_regime_synergy` $\to$ `f8_jmi`). Với mỗi cột bị loại trong trường `"dropped"`, file ghi rõ lý do định lượng (ví dụ: `non-stationary: lag1_autocorr=0.99994 > 0.995 and temporal_drift=2.270 > 1.5`, `icir |0.154| <= icir_min 0.3`, `dcor=0.9850 > 0.85 with kept 'vortex_diff'`, hoặc `cluster 11: represented by 'close_vs_session_range'`).
+   Lưu cả `input_features` (toàn bộ cột thô đầu vào), `model_features` (các cột sau `preprocessor.onnx`), cùng vector `train_mean` và `train_std` được tính thuần túy trên tập `Train` để kiểm tra cảnh báo trôi phân phối (`DistributionShiftWarning` khi $|z| > 3.0$).
+3. **`01_funnel_report.json` (Giải thích vì sao từng đặc trưng được giữ hoặc bị loại):**
+   Ghi lại đủ 14 bước theo thứ tự cố định (`f0_router` $\to$ `f1_num` $\to$ `f2_num` $\to$ `f3_num` $\to$ `f4_num_spearman` $\to$ `f4_num_dcor` $\to$ `f4_num_cluster` $\to$ `f1_cat` $\to$ `f2_cat` $\to$ `f3_cat` $\to$ `f4_cat_dedup` $\to$ `f5_cross_su` $\to$ `f5_regime_synergy` $\to$ `f6_jmi`). Với mỗi cột bị loại trong trường `"dropped"`, file ghi rõ lý do định lượng (ví dụ: `non-stationary: lag1_autocorr=0.99994 > 0.995 and temporal_drift=2.270 > 1.5`, `icir |0.154| <= icir_min 0.3`, `dcor=0.9850 > 0.85 with kept 'vortex_diff'`, hoặc `cluster 0: not in top 1/2 (...)`).
 
 ---
 
@@ -626,147 +649,86 @@ File `backtest_report.json` tổng hợp toàn bộ chỉ số kiểm định m�
 
 ---
 
-# Feature Funnel Specification & Policies: Quant AutoML Pipeline
+# Feature Funnel Specification & Policies: Quant AutoML Pipeline (v1.9)
 
-Tài liệu này cung cấp đặc tả kỹ thuật chi tiết cho phễu lọc tính năng thông minh **9 tầng thống nhất** theo thứ tự nhanh trước — nặng sau (**Feature Funnel: F1 $\to$ F2a $\to$ F2b $\to$ F3 $\to$ F6 $\to$ F7 $\to$ F5 $\to$ F4 $\to$ F8**), bao gồm các công thức toán học, ngưỡng lọc, định mức giữ feature theo `%` của `n_initial`, kiểm định `min_features` 2 lần, cơ chế kiểm soát rò rỉ dữ liệu và chính sách xử lý đặc thù cho từng loại đặc trưng (Continuous, Boolean, Categorical).
+Tài liệu này mô tả kiến trúc và chính sách của **Phễu Lọc Đặc Trưng Hai Nhánh 7 tầng (`F0 -> F6`)** ở phiên bản `v1.9`. Toàn bộ trạng thái chỉ được `fit()` trên **`split.train`** (`RULE-1`), tuân thủ chuẩn `np.float32` và biên dịch trực tiếp thành đồ thị `preprocessor.onnx` (Opset 17, `RULE-2`).
 
 ---
 
-## 1. Kiến Trúc Tổng Thể & Luồng Dữ Liệu (Funnel Architecture)
+## 1. Kiến Trúc Hai Nhánh (`Numeric` / `Categorical`)
 
-Phễu thanh lọc tính năng được thiết kế theo nguyên tắc **Single Responsibility Principle (SRP)** và tuân thủ tuyệt đối quy tắc **Zero Look-Ahead Leakage (RULE-1)**:
-- **`fit()`** chỉ được nhận phân đoạn **Train** của dữ liệu.
-- Mọi phân đoạn khác (**Cal-A, Cal-B, Val, OOS**) chỉ được gọi **`transform()`** theo đúng metadata và tham số đã học được từ Train.
-- Dữ liệu đầu vào và đầu ra của mọi bộ lọc luôn đảm bảo chuẩn số học **`np.float32`**.
+Ở `v1.9`, các phễu đơn nhánh 9 tầng cũ (`GBDT Mix`, `BarrierRegimeScorer`, cột `is_nan_*` và `bool_fill`) đã được thay thế hoàn toàn bằng kiến trúc **Dual Sub-Pipelines**:
+- Khâu khử `±Inf -> NaN` và chuyển `bool`/`text` sang mã số rời rạc diễn ra ngay tại **Phase 01 (`DataIngestion`)** (và `FeatureFunnel.transform()` cùng `preprocessor.onnx` giữ chốt phòng thủ `±Inf -> NaN`).
+- **F0 (`TypeRouter`)** tách ma trận `X` thành hai luồng `X_num` và `X_cat` dựa trên metadata và thống kê `Train`.
+- `F1..F4` xử lý chuyên biệt theo đúng bản chất toán học của từng kiểu dữ liệu (`f2_cat` và `f3_cat` được bỏ qua có ghi log).
+- **F5** hợp nhất hai nhánh bằng Symmetric Uncertainty liên luồng và kiểm định Regime / Cross-Type Synergy; **F6** chốt tập tinh tuyển bằng **Miller-Madow JMI**.
 
 ```mermaid
 flowchart TD
-    Raw["Tập đặc trưng đầu vào (float32, n_initial >= min_features)\n[Continuous, Bool, Categorical]"] --> F1["F1: NaN/Inf Triage & MI Score\n(Hard Gate NaN, Winsorize Clip, Discrete-aware MI)"]
-    F1 --> F2a["F2a: Multi-Metric Variance Check (tự động bật)\n(n_unique, top_freq_ratio, |CV|, peak_var_ratio)"]
-    F2a --> F2b["F2b: Stationarity Filter\n(AND gate: lag1_autocorr & temporal_drift, adj_eq, eta2)"]
-    F2b --> F3["F3: IC Stability, FDR Gate, Term Structure & Barrier-Regime\n(Rolling ICIR, BH-FDR <= 0.05, regime_f3_max_ratio)"]
-    F3 --> F6["F6: IC-Behavior Hierarchical Clustering\n(Distance: 1 - |corr(IC_i, IC_j)|, Max-MI)"]
-    F6 --> F7["F7: Regime-Aware MI & Synergy\n(Bull/Bear/Sideways MI, Synergistic Pairs theo synergy_top_ratio)"]
-    F7 --> F5["F5: Fast Nonlinear Collinearity\n(Fast dCor AVL O(N log N))"]
-    F5 --> F4["F4: GBDT Importance Mix (tự động bật)\n(XGBoost + CatBoost + LightGBM top gbdt_mix_top_ratio_per_model)"]
-    F4 --> F8["F8: Joint Mutual Information (JMI)\n(Chốt tập theo max_features_ratio & regime_max_ratio, validate >= min_features)"]
-    F8 --> Final["Tập đặc trưng tinh tuyển (Golden Features)\nĐầu vào cho Model Tournament (Phase 3)"]
+    Ing["Phase 01: DataIngestion\n±Inf -> NaN | bool/text -> float32 ordinal\nValidate #1: n_initial >= min_features (20)"] --> F0["F0: TypeRouter (f0_router)\nTách X -> X_num & X_cat trên Train"]
+
+    F0 --> F1N["F1_num: Triage\nexclude_patterns · nan_ratio <= 0.60 · optional Clip"]
+    F1N --> F2N["F2_num: Quality\nVariance + Stationarity (unit-root AND + opt-in gates)"]
+    F2N --> F3N["F3_num: ICIR & BH-FDR\nRolling Rank IC · |ICIR| > 0.30 · FDR <= 0.05 · monotonic"]
+    F3N --> F4N["F4_num: Redundancy\nSpearman (0.90) -> Fast dCor (0.85) -> IC Cluster (top 50%)"]
+
+    F0 --> F1C["F1_cat: Triage & Remap\nexclude_patterns · nan_ratio <= 0.9999\nTrain -> 0..K-1 (giữ NaN, unseen -> NaN), < 2 states drop"]
+    F1C --> F23C["F2_cat / F3_cat\nBỏ qua (skipped: categorical branch)"]
+    F23C --> F4C["F4_cat_dedup\nGreedy SU <= 0.85 (rank Miller-Madow MI)"]
+
+    F4N --> F5["F5: Merge\nf5_cross_su (num x cat SU <= 0.85)\nf5_regime_synergy (chi2 0.99 · top 30/branch)"]
+    F4C --> F5
+    F5 --> F6["F6: JMI Selector (f6_jmi)\nMiller-Madow JMI <= max_features (50)\nValidate #2: n_out >= min_features (20)"]
 ```
 
 ---
 
-## 2. Đặc Tả Chi Tiết 8 Tầng Lọc Tính Năng
+## 2. Chính Sách Từng Giai Đoạn (`F0 -> F6`)
 
-### 2.1. Tầng F1: NaN/Inf Triage & MI Score (`triage.py`)
-- **Mục tiêu:** Dọn dẹp dữ liệu bất thường ($\pm\text{Inf}$), loại bỏ đặc trưng rác thiếu hụt trầm trọng, phân loại cơ chế thiếu hụt (MCAR/MAR/MNAR) và chấm điểm chất lượng ban đầu.
-- **Quy tắc & Ngưỡng:**
-  - Thay thế $\pm\text{Inf} \to \text{NaN}$.
-  - **Hard Gate:** Loại bỏ bất kỳ cột nào có $\text{NaN\_Ratio} > \text{max\_nan\_ratio}$ (mặc định $0.60$) hoặc toàn bộ giá trị là $\text{NaN}$.
-  - **Điểm số chất lượng:** $\text{Score} = \text{MI}(X, Y) \times (1 - \text{NaN\_Ratio})$.
-- **Chính sách phân loại Missing:**
-  - `MNAR` (Missing Not At Random) nếu $\text{MI}(\text{indicator}, Y) > \text{indicator\_mi\_min}$.
-  - `MAR` (Missing At Random) nếu $\max |\text{Spearman}(\text{indicator}, X_{\text{other}})| > 0.30$.
-  - Còn lại là `MCAR` (Missing Completely At Random).
-  - Chỉ các cột `MNAR` và `MAR` mới sinh thêm cột chỉ báo $\text{is\_nan\_<col>}$ ($0.0 / 1.0$).
-- **Chính sách xử lý biến Boolean & Categorical:**
-  - **Không bỏ qua (No Skip):** Biến bool và categorical vẫn phải chịu kiểm tra Hard Gate bình đẳng để dọn sạch dữ liệu rác.
-  - **Tối ưu hóa MI rời rạc:** Nhận biết danh sách `discrete_features` từ `FitContext` (truy xuất từ `IngestionReport.bool_cols` và `string_maps.keys()`), truyền mask vào `mutual_info_classif(..., discrete_features=mask)` để tính toán MI theo phân phối xác suất rời rạc giải tích, tránh sai số do xấp xỉ $k$-NN liên tục và tăng tốc độ $3-5$ lần.
-  - **Chống cột đối ngẫu trùng lặp (Anti-Dual Indicator):** Với biến boolean vốn chỉ có một giá trị kèm $\text{NaN}$ (ví dụ chỉ có $\{1.0, \text{NaN}\}$ hoặc $\{0.0, \text{NaN}\}$), không sinh thêm cột $\text{is\_nan\_<col>}$ (để tránh tạo bản sao đối ngẫu $1 - X$), mà chỉ impute giá trị bù đối ứng ($0.0$ hoặc $1.0$).
+### 2.1. `F0` — `TypeRouter` (`base/router.py`)
+Đưa cột vào nhánh **`categorical`** nếu:
+1. Nằm trong `bool_columns_cast` hoặc `string_columns_encoded` từ `IngestionReport`, **HOẶC**
+2. Trên `Train`, có ít nhất 1 giá trị hữu hạn, mọi giá trị hữu hạn đều là số nguyên (`|v - round(v)| <= 1e-6`), và số giá trị duy nhất `<= cat_max_unique` (mặc định `32`).
 
----
+Các cột còn lại (gồm cột toàn `NaN` không phải bool/string) đi vào nhánh **`numeric`**.
 
-### 2.2. Tầng F2: Multi-Metric Variance Check (`variance.py`)
-- **Mục tiêu:** Loại bỏ các đặc trưng hằng số, gần như hằng số (bất biến theo cỡ mẫu $N$), hoặc có biến động phương sai cục bộ bất thường.
-- **Quy tắc & Ngưỡng:**
-  - **Cột hằng số:** Nếu $n_{\text{unique}} < 2$ $\to$ Loại.
-  - **Tỷ lệ giá trị phổ biến nhất (Near-Constant, bất biến theo $N$):** Nếu $\text{top\_freq\_ratio} = \frac{\max_v \text{count}(X_j = v)}{N_{\text{valid}}} > \text{max\_top\_freq\_ratio}$ (mặc định $0.995$) $\to$ Loại. Giữ lại đầy đủ các đặc trưng rời rạc/chu kỳ/lượng tử hóa (`session_progress`, `hour`, `body`, `cluster_kmeans_*`) ngay cả khi $N$ lớn.
-  - **Tỷ lệ giá trị duy nhất (tùy chọn opt-in):** Chỉ áp dụng khi `min_unique_ratio > 0.0` (mặc định `0.0`): nếu $n_{\text{unique}} > 2$ và $\frac{n_{\text{unique}}}{N} < \text{min\_unique\_ratio}$ $\to$ Loại.
-  - **Hệ số biến thiên:** $|CV| = \frac{\sigma}{\max(|\mu|, \epsilon)} < \text{min\_cv}$ ($10^{-6}$) $\to$ Loại.
-  - **Đột biến phương sai cuộn (tùy chọn):** Khi `max_peak_var_ratio` được cấu hình (mặc định `None`): $\text{peak\_var\_ratio} = \frac{\text{Percentile}_{90}(\text{Var}_{w=63})}{\text{Var}_{\text{train}}} > \text{max\_peak\_var\_ratio}$ $\to$ Loại.
+### 2.2. Nền Tảng Lý Thuyết Thông Tin Công Bằng (`base/_binning.py`)
+- **`numeric`:** Rời rạc hóa `quantile_bin_codes_with_missing` giữ `NaN` ở một bin `MISSING` riêng thay vì điền median.
+- **`categorical`:** Dùng trực tiếp mã `0..K-1` + bin `MISSING` cho `NaN`; khi $K > \text{max\_bins}$ (`cat_max_bins = 32` ở F4/F5, `jmi_cat_max_bins = 16` ở F6) chỉ nhóm phần đuôi ít gặp vào `OTHER` **trong lúc chấm điểm** (giữ nguyên giá trị thật cho GBDT).
+- **Miller-Madow MI:** $I_{\text{MM}}(A; Y) = \max\left(0,\; I_{\text{plugin}}(A; Y) - \frac{(B_{\text{eff}} - 1)(C_{\text{eff}} - 1)}{2 N}\right)$ khử thiên lệch số mức.
+- **Symmetric Uncertainty:** $\text{SU}(A, B) = \text{clip}\!\left(\frac{2 I_{\text{plugin}}(A; B)}{H(A) + H(B)},\; 0,\; 1\right)$.
 
----
+### 2.3. Nhánh `numeric` (`numeric/`)
+- **`F1_num` (`numeric/triage.py`):** Loại theo chuỗi con `exclude_patterns`, loại cột toàn `NaN` hoặc `nan_ratio > num_max_nan_ratio` (`0.60`). Tùy chọn `winsorize_quantiles` fit cận `(lo, hi)` trên `Train`, bảo toàn `NaN` và biên dịch thành node `Clip` trong ONNX. Không sinh cột `is_nan_*`.
+- **`F2_num` (`numeric/quality.py`):** Gom kiểm tra phương sai suy biến (`n_unique >= 2`, `top_freq_ratio <= 0.995`, `|CV| >= 1e-6`, tùy chọn `min_unique_ratio` / `max_peak_var_ratio`) và tính dừng (cổng AND `lag1_autocorr > 0.995 & temporal_drift > 1.5`, cùng các cổng opt-in `max_adjacent_equal_ratio`, `max_unconditional_drift`, `max_block_std_ratio`, `max_temporal_eta2`).
+- **`F3_num` (`numeric/icir.py`):** Tính Rolling Rank IC không chồng lấn đa kỳ hạn (`rolling_window = 63`). Yêu cầu `|ICIR(target_horizon)| > icir_min` (`0.30`), đồng nhất dấu qua các kỳ hạn, vượt **Benjamini-Hochberg FDR** (`fdr_alpha <= 0.05` từ t-test 1 mẫu), suy giảm đơn điệu `|ICIR|` với $h \ge h_{\text{target}}$ (dung sai `0.05`), và (opt-in) `min_ic_sign_consistency`.
+- **`F4_num` (`numeric/redundancy.py`):** Thực thi 3 bước liên tiếp (tái sử dụng `|ICIR|`, `|Rank IC|` từ F3):
+  1. `f4_num_spearman`: khử đa cộng tuyến đơn điệu tham lam (`|rho| > 0.90`).
+  2. `f4_num_dcor`: khử đa cộng tuyến phi tuyến bằng Fast AVL Distance Correlation (`dCor > 0.85`).
+  3. `f4_num_cluster`: phân cụm phân cấp `d = 1 - |Pearson(RollingIC)|` (`average linkage`, ngưỡng `0.30`), giữ **top `max(1, ceil(cluster_keep_ratio * m))`** (mặc định `50%`) mỗi cụm theo `(-MI_MM, -|ICIR|, j)`.
 
-### 2.3. Tầng F3: IC Stability, FDR Gate & Term Structure (`ic_stability.py`)
-- **Mục tiêu:** Đảm bảo khả năng dự báo bền vững theo thời gian, kiểm soát đa giả thuyết (FDR) an toàn trước tự tương quan chuỗi, và kiểm tra tính đơn điệu suy giảm của cấu trúc kỳ hạn.
-- **Quy tắc & Ngưỡng:**
-  1. **ICIR trên Target Horizon:** $\text{ICIR}(h_{\text{target}}) = \frac{\text{Mean}(\text{Rolling\_IC})}{\text{Std}(\text{Rolling\_IC})} > \text{icir\_min}$ ($0.30$) với cửa sổ cuộn không chồng lấn $w=63$. Dấu của IC phải đồng nhất qua các kỳ hạn.
-  2. **Kiểm soát đa giả thuyết Benjamini-Hochberg:** Tính $p$-value bằng kiểm định **1-sample t-test trên chuỗi `Rolling_IC` không chồng lấn** tại $h_{\text{target}}$ (tránh thổi phồng t-stat do overlapping forward returns), sau đó áp Benjamini-Hochberg:
-     $$p_{(1)} \le p_{(2)} \le \dots \le p_{(M)}, \quad k = \max \left\{ i : p_{(i)} \le \frac{i}{M} \alpha \right\} \quad (\alpha = 0.05)$$
-     Chỉ giữ các feature có $p \le p_{(k)}$.
-  3. **Cấu trúc kỳ hạn đơn điệu (Term Structure Monotonicity):** Từ `target_horizon` trở đi ($h_i \ge h_{\text{target}}$), mức độ thông tin phải suy giảm tự nhiên (không loại nhầm alpha trung hạn khi $h < h_{\text{target}}$ bị nhiễu microstructure):
-     $$|\text{ICIR}(h_i)| \ge |\text{ICIR}(h_{i+1})| - \epsilon_{\text{tolerance}} \quad (\epsilon = 0.05)$$
-  4. **Các cổng vệ sinh dữ liệu tự động bật/tắt độc lập (Train-only, thay thế hoàn toàn chặn tay):**
-     - `max_adjacent_equal_ratio` (F2): loại biến lịch / biến bậc thang theo ngày/giờ có tỷ lệ nến liền kề bằng nhau vượt ngưỡng.
-     - `max_unconditional_drift` & `max_temporal_eta2` (F2b): loại biến trôi trung bình độc lập và biến time-proxy theo ANOVA $\eta^2$.
-     - `min_ic_sign_consistency` (F3): yêu cầu tỷ lệ block thời gian trong Train giữ cùng dấu IC đạt ngưỡng tối thiểu.
+### 2.4. Nhánh `categorical` (`categorical/`)
+- **`F1_cat` (`categorical/triage.py`):** Loại theo `exclude_patterns`, loại cột toàn khuyết hoặc `nan_ratio > cat_max_nan_ratio` (`0.9999`, bảo toàn các cờ sự kiện thưa `{1, NaN}`). Chuẩn hóa `-0.0 -> +0.0`, ánh xạ giá trị quan sát trên `Train` $\to$ `0..K-1`, giữ `NaN`, chuyển unseen category $\to$ `NaN` (`RULE-1`), và loại cột có `< 2` trạng thái hiệu dụng.
+- **`F2_cat` & `F3_cat`:** Bỏ qua có chủ đích (phương sai liên tục, tính dừng AR(1) và Rank IC vô nghĩa với biến rời rạc).
+- **`F4_cat_dedup` (`categorical/dedup.py`):** Xếp hạng theo `Miller-Madow MI` giảm dần và khử trùng lặp tham lam bằng `SU > cat_su_threshold` (`0.85`).
 
----
-
-### 2.4. Tầng F4: GBDT Importance Mix (`gbdt_mix.py` — tự động bật)
-- **Mục tiêu:** Sàng lọc đặc trưng giàu đóng góp phi tuyến ngay sau F3 bằng gain importance của bộ ba GBDT (`xgboost`, `catboost`, `lightgbm`) huấn luyện hoàn toàn trên `Train`.
-- **Quy tắc & Chiến lược gộp:**
-  - Lấy top `round(n_initial * gbdt_mix_top_ratio_per_model)` (mặc định `40%` của `n_initial`, kẹp theo số cột vào F4) từ mỗi mô hình.
-  - Gộp theo `gbdt_mix_strategy` (`"union"`, `"rrf"`, hoặc `"vote"`), có thể giới hạn thêm bằng `gbdt_mix_max_ratio`.
-
----
-
-### 2.5. Tầng F5: Fast Nonlinear Collinearity (`collinearity.py`)
-- **Mục tiêu:** Loại bỏ đặc trưng đa cộng tuyến phi tuyến mà Pearson/Spearman bỏ sót.
-- **Phương pháp:** Tính Distance Correlation bằng thuật toán Fast AVL $\mathcal{O}(N \log N)$ (thông qua thư viện `dcor`).
-- **Quy tắc:**
-  - Nếu $\text{dCor}(X_i, X_j) > \text{dcor\_threshold}$ ($0.85$):
-  - So sánh $|Rank IC(h_{\text{target}})|$ giữa 2 đặc trưng; loại bỏ đặc trưng có IC thấp hơn.
-  - Duyệt tham lam từ feature có $|Rank IC|$ cao nhất, độ phức tạp $\mathcal{O}(F \cdot K)$, không bao giờ tạo ma trận $N \times N$.
-
----
-
-### 2.6. Tầng F6: IC-Behavior Hierarchical Clustering (`clustering.py`)
-- **Mục tiêu:** Gom cụm các chỉ báo có hành vi dự báo biến thiên đồng pha theo thời gian, tránh nhồi nhét nhiều biến thể của cùng một họ tín hiệu.
-- **Phương pháp:**
-  - Ma trận đặc trưng: Chuỗi $\text{Rolling\_IC}_{w=63}(t)$ của từng feature trên target horizon.
-  - Khoảng cách hành vi: $d(i, j) = 1 - |\text{corr}(\text{IC}_i, \text{IC}_j)|$.
-  - Thuật toán gom cụm: `scipy.cluster.hierarchy.linkage(method="average")` kết hợp `fcluster(criterion="distance", t=0.30)`.
-  - Trong mỗi cụm, chọn **1 đại diện duy nhất** có $\text{MI}(X, Y)$ cao nhất (hòa $\to$ chọn $|Rank IC|$ cao hơn).
-
----
-
-### 2.7. Tầng F7: Regime-Aware MI & Synergy Detection (`regime_synergy.py`)
-- **Mục tiêu:** Bảo vệ các đặc trưng chuyên biệt cho từng pha thị trường và các cặp tương tác phi tuyến (Synergy / XOR).
-- **Quy tắc:**
-  1. **Xác định Regime:** Chia Bull ($+1$), Bear ($-1$), Sideways ($0$) dựa trên tỷ suất lợi nhuận $h=1$ đã realized ($\text{ret}_{h1}[:t]$ dịch 1 nến), ngưỡng $\pm 0.5\sigma$ trên cửa sổ $w=63$.
-  2. **Regime MI Floor:** Giữ lại feature nếu $\max_{\text{regime}} \text{MI}_{\text{regime}}(X, Y) \ge \text{mi\_floor}$ (bảo vệ feature chỉ hiệu quả khi Bear hoặc Sideways).
-  3. **Cặp Hiệp Đồng (Synergy Gate):** Phát hiện cặp $(X_i, X_j)$ thỏa mãn:
-     $$I(X_i, X_j; Y) - I(X_i; Y) - I(X_j; Y) > \text{synergy\_delta}$$
-     Cả 2 feature thuộc cặp hiệp đồng sẽ được tự động bảo vệ qua vòng này.
-
----
-
-### 2.8. Tầng F8: Joint Mutual Information Selector (`jmi.py`)
-- **Mục tiêu:** Chốt tập đặc trưng tinh tuyển cuối cùng (**Golden Feature Set**) đa dạng, giàu thông tin bổ sung và ít trùng lặp.
-- **Thuật toán JMI:**
-  - Bước 1: Chọn feature đầu tiên có $\text{MI}(X, Y)$ cao nhất.
-  - Bước $k$: Chọn feature $f \notin S$ tối đa hóa:
-    $$J(f) = \sum_{s \in S} I(f, s; Y)$$
-  - Dừng lại khi đạt `min(p, max(min_features, round(n_initial * max_features_ratio)))` (mặc định `max_features_ratio = 0.15`, `regime_max_ratio = 0.05`).
+### 2.5. Hợp Nhất & Chốt Tập (`merged/`)
+- **`f5_cross_su` (`merged/merge_synergy.py`):** Ghép `[X_num | X_cat]`, xếp hạng theo `MI_MM`, chỉ kiểm tra `SU > cross_su_threshold` (`0.85`) giữa các cặp **khác nhánh** (`num x cat`). Pass-through nếu chỉ còn 1 nhánh.
+- **`f5_regime_synergy` (`merged/merge_synergy.py`):** Phân chế độ nhân quả `Bull/Bear/Sideways` từ `ret_h1[:t]` (dịch 1 nến, `window = rolling_window`, `band = 0.5`). Giữ đặc trưng nếu:
+  - Đạt cổng **Regime Causal Survival**: ít nhất `min(min_surviving_regimes, n_valid_regimes)` chế độ (mặc định `1`) có `MI_corr` (đã trừ $\chi^2_{0.99}/(2n_r)$) `> mi_floor` (`0.0`), **HOẶC**
+  - Thuộc cặp **Synergy** (`gain` sau trừ $\chi^2_{0.99}/(2N)$ `> synergy_delta = 0.01`) trên pool cân bằng gồm top `synergy_top_k_per_branch` (`30`) cột từ mỗi nhánh.
+- **`f6_jmi` (`merged/jmi.py`):** Chọn tham lam tối đa `min(p, max_features)` (mặc định `50`) bằng **Miller-Madow JMI** $J(f) = \sum_{s \in S} I_{\text{MM}}(f, s; Y)$ trên `y != -1` (`num_bins = 10`, `jmi_cat_max_bins = 16`).
 
 ---
 
 ## 3. Báo Cáo Phễu Lọc & Kiểm Định `min_features`
 
-Mỗi tầng lọc trả về một đối tượng `FilterReport`:
-```python
-@dataclass(frozen=True)
-class FilterReport:
-    stage: str                  # Tên tầng lọc (f1_triage, f2a_variance, ...)
-    n_in: int                   # Số lượng feature nhận vào
-    n_out: int                  # Số lượng feature sống sót
-    dropped: dict[str, str]     # Ánh xạ: tên feature -> lý do bị loại
-    notes: tuple[str, ...] = () # Ghi chú vận hành (cảnh báo, missing kind, ...)
-```
-
-Khi kết thúc Step 2, toàn bộ kết quả lọc được ghi ra `01_funnel_report.json` và `02_selected_features.json`. Hệ thống kiểm tra ngưỡng **`min_features` (mặc định `20`) đúng 2 lần** để dừng sớm (fail-fast) bằng `FeatureSelectionError`:
-1. **Lần 1 (sau nạp dữ liệu `01_data`, trước khi split & vào `02_features`):** dừng ngay nếu `n_initial < min_features`.
-2. **Lần 2 (cuối `02_features`, sau khi lưu `01_funnel_report.json` và trước khi vào `03_models`):** dừng ngay nếu `len(selected_features_) < min_features`.
+- `02_features/01_funnel_report.json` luôn ghi đủ **14** đối tượng `FilterReport` theo thứ tự cố định:
+  `f0_router` $\to$ `f1_num` $\to$ `f2_num` $\to$ `f3_num` $\to$ `f4_num_spearman` $\to$ `f4_num_dcor` $\to$ `f4_num_cluster` $\to$ `f1_cat` $\to$ `f2_cat` $\to$ `f3_cat` $\to$ `f4_cat_dedup` $\to$ `f5_cross_su` $\to$ `f5_regime_synergy` $\to$ `f6_jmi`.
+- `02_features/02_selected_features.json` ghi 3 khóa: `selected_features`, `numeric_features`, và `categorical_features`.
+- Pipeline kiểm định ngưỡng `min_features` (mặc định `20`) đúng **2 lần** (ném `FeatureSelectionError` để dừng sớm):
+  1. **Lần 1 (`stages/data.py` & đầu `FeatureFunnel.fit()`):** nếu `n_initial < min_features`.
+  2. **Lần 2 (cuối `02_features`, sau khi lưu báo cáo):** nếu `len(selected_features_) < min_features`.
 
 ---
 
@@ -803,8 +765,8 @@ flowchart TD
         SplitCheck -->|"No (N < 5k)"| OOFSplit["OOF-Assisted Split (Purging & Embargo)\nTrain 80% (OOF for Cal-A/B) | Val 10% | OOS 10%"]
     end
 
-    subgraph FeatureStage["Giai đoạn 2: Leakage-Free Feature Funnel"]
-        StaticSplit -->|"Train only: fit()\nAll: transform()"| Funnel["7-Stage Feature Funnel\nF1 (NaN/Inf) -> F2 (Variance) -> F3+7 (IC Stability & FDR) ->\nF4 (Fast dCor) -> F5 (Cluster) -> F6 (Regime) -> F8 (JMI)"]
+    subgraph FeatureStage["Giai đoạn 2: Dual-Branch Leakage-Free Feature Funnel (v1.9)"]
+        StaticSplit -->|"Train only: fit()\nAll: transform()"| Funnel["7-Stage Dual-Branch Funnel (F0 -> F6)\nF0 TypeRouter -> Num (F1..F4) | Cat (F1, F4_dedup)\n-> F5 Cross-Branch SU / Regime / Synergy -> F6 Miller-Madow JMI"]
         OOFSplit -->|"Train only: fit()\nAll: transform()"| Funnel
     end
 
@@ -985,7 +947,7 @@ quantautoml/
 │       │   └── types.py              # Enums (TaskType, SplitMode), Pydantic Schemas, Dataclasses
 │       ├── data/                     # Tầng nạp, đồng bộ và phân chia chuỗi thời gian
 │       │   ├── __init__.py
-│       │   ├── ingestion.py          # Đọc parquet/csv, đồng bộ timestamp UTC ISO-8601, ép kiểu float32
+│       │   ├── ingestion.py          # Đọc parquet/csv, đồng bộ UTC, bool/text->ordinal, ±Inf->NaN, float32
 │       │   ├── task_inference.py     # Suy luận bài toán Binary/Multiclass/Unsupervised từ nhãn Y
 │       │   └── splitter.py           # Adaptive Temporal Splitter (5-way static_ratios vs OOF) kèm Purging & Embargo
 │       ├── metrics/                  # Tầng tính toán chỉ số định lượng & thống kê
@@ -994,25 +956,28 @@ quantautoml/
 │       │   ├── fdr.py                # Kiểm soát tỷ lệ phát hiện sai Benjamini-Hochberg (FDR)
 │       │   ├── calibration.py        # Đánh giá sai số hiệu chuẩn xác suất (ECE - Expected Calibration Error)
 │       │   └── classification.py     # OOS classification metrics (Accuracy, Macro/Weighted F1, AUC, ECE, class_multipliers)
-│       ├── features/                 # Tầng phễu lọc tính năng thống nhất 9 tầng chống rò rỉ (F1 -> F8)
-│       │   ├── __init__.py
-│       │   ├── funnel.py             # FeatureFunnel điều phối 9 tầng lọc tuần tự (F1 -> F2a -> F2b -> F3 -> F6 -> F7 -> F5 -> F4 -> F8) + validate min_features
-│       │   ├── base/                 # Nền tảng & tiền xử lý F1/F2a/F2b
+│       ├── features/                 # Tầng phễu lọc đặc trưng hai nhánh v1.9 chống rò rỉ (F0 -> F6)
+│       │   ├── __init__.py           # Public exports cho phễu hai nhánh
+│       │   ├── funnel.py             # FeatureFunnel điều phối 14 report (F0 -> num F1..F4 | cat F1..F4 -> F5 -> F6) + validate min_features
+│       │   ├── base/                 # Hợp đồng nền tảng, rời rạc hóa công bằng & F0 router
 │       │   │   ├── __init__.py
-│       │   │   ├── filter.py         # BaseFeatureFilter & FitContext (fit trên Train, transform trên all, n_initial_features)
-│       │   │   ├── _binning.py       # Hàm rời rạc hóa quantile dùng chung cho MI/JMI & barrier-regime
-│       │   │   ├── triage.py         # F1: NaN/Inf Triage, MCAR/MAR/MNAR indicator, winsorization Clip, MI score
-│       │   │   ├── variance.py       # F2a (tự động bật): Multi-Metric Variance Check (CV, PeakVar, top_freq_ratio, UniqueRatio)
-│       │   │   └── stationarity.py   # F2b: Stationarity Check (lag-1 autocorrelation, temporal drift, block_std, adj_eq, eta2)
-│       │   └── funnel_8/             # Các tầng lọc chuyên sâu (F3 -> F8) định mức theo % của n_initial
+│       │   │   ├── filter.py         # BaseFeatureFilter & FitContext (fit trên Train, transform trên all)
+│       │   │   ├── _binning.py       # quantile_bin_codes_with_missing, categorical_bin_codes, Miller-Madow MI & SU
+│       │   │   └── router.py         # F0: TypeRouter tách numeric vs categorical trên Train
+│       │   ├── numeric/              # Nhánh đặc trưng số liên tục (F1_num -> F4_num)
+│       │   │   ├── __init__.py
+│       │   │   ├── triage.py         # F1_num: exclude_patterns, num_max_nan_ratio, optional winsorize Clip
+│       │   │   ├── quality.py        # F2_num: degenerate variance & stationarity (unit-root AND + opt-in gates)
+│       │   │   ├── icir.py           # F3_num: Rolling Rank IC, |ICIR|, BH-FDR & monotonic decay
+│       │   │   └── redundancy.py     # F4_num: Spearman -> Fast AVL dCor -> IC-Behavior Cluster (top ceil 50%)
+│       │   ├── categorical/          # Nhánh đặc trưng phân loại rời rạc (F1_cat, skip F2/F3, F4_cat_dedup)
+│       │   │   ├── __init__.py
+│       │   │   ├── triage.py         # F1_cat: exclude_patterns, cat_max_nan_ratio, remap Train -> 0..K-1 (unseen -> NaN)
+│       │   │   └── dedup.py          # F4_cat_dedup: khử trùng lặp tham lam bằng SU (rank Miller-Madow MI)
+│       │   └── merged/               # Hợp nhất hai nhánh & chọn chốt (F5 -> F6)
 │       │       ├── __init__.py
-│       │       ├── barrier_regime.py # Dual-gate barrier-regime track (debiased MI-IR & G-test FDR)
-│       │       ├── ic_stability.py   # F3: Rolling IC Stability, Multi-Horizon Term Structure, FDR & regime_f3_max_ratio
-│       │       ├── gbdt_mix.py       # F4 (tự động bật): GBDTImportanceMixFilter (gộp top-% importance XGBoost/CatBoost/LightGBM)
-│       │       ├── collinearity.py   # F5: Fast Distance Correlation (dCor O(N log N))
-│       │       ├── clustering.py     # F6: IC-Behavior Hierarchical Clustering với Max-MI
-│       │       ├── regime_synergy.py # F7: Regime-Aware MI & Synergistic Pairs Detection (synergy_top_ratio)
-│       │       └── jmi.py            # F8: Joint Mutual Information feature selection (max_features_ratio & regime_max_ratio)
+│       │       ├── merge_synergy.py  # F5: CrossBranchSUFilter (num x cat) & RegimeSynergyFilter (chi2 0.99, top-k/branch)
+│       │       └── jmi.py            # F6: JMIFeatureSelector (Miller-Madow JMI <= max_features)
 │       ├── models/                   # Tầng đấu loại mô hình & tối ưu siêu tham số
 │       │   ├── __init__.py
 │       │   ├── candidates.py         # Modern GBDT Trio wrappers (LightGBM, CatBoost, XGBoost) hỗ trợ sample_weight
@@ -1029,7 +994,7 @@ quantautoml/
 │       ├── packaging/                # Tầng đóng gói phân phối chuẩn ONNX Model Bundle
 │       │   ├── __init__.py
 │       │   ├── bundle.py             # Xuất gói Model Bundle (.onnx đơn/đa đầu, meta, schema, predictor.py)
-│       │   ├── preprocessor.py       # Dựng preprocessor.onnx từ PreprocessorSpec của FeatureFunnel
+│       │   ├── preprocessor.py       # Dựng preprocessor.onnx v1.9 (Opset 17: IsInf -> Gather -> Clip -> CatRemap)
 │       │   ├── converters.py         # Chuyển LightGBM/XGBoost/CatBoost sang ONNX (I/O thống nhất)
 │       │   ├── predictor_loader.py   # Nạp predictor.py của bundle (dùng bởi exporter, execution & backtest)
 │       │   ├── schema.py             # Sinh và kiểm tra features_schema.json (Data Contract)
@@ -1110,7 +1075,7 @@ flowchart TD
 | `common` | Định nghĩa các kiểu dữ liệu lõi, schemas, enums và custom exceptions. | `TaskType`, `SplitMode`, `SplitResult`, `QuantAutoMLError`, `DataLeakageError` | Thư viện chuẩn, `pydantic` |
 | `metrics` | Cung cấp các hàm toán học đo lường hiệu năng định lượng, kiểm định giả thuyết, đo sai số calibration và chỉ số phân lớp OOS. | `calc_rank_ic()`, `calc_ic_sharpe()`, `apply_fdr_correction()`, `calc_ece()`, `calc_classification_metrics()` | `numpy`, `scipy.stats`, `scikit-learn` |
 | `data` | Đọc dữ liệu, đồng bộ hóa chuỗi thời gian, suy luận bài toán và chia dữ liệu chống rò rỉ. | `DataIngestion`, `infer_task_type()`, `AdaptiveTimeSeriesSplitter` | `polars`, `pandas`, `numpy`, `common` |
-| `features` | Triển khai 8 tầng lọc tính năng thông minh (`funnel_stat`, `funnel_gbdt`, dual-gate barrier-regime) và chế độ tách 2 đầu `dual_gbdt`, cam kết chỉ `fit()` trên Train và `transform()` trên các tập còn lại. | `BaseFeatureFilter`, `FeatureFunnel`, `BarrierRegimeScorer`, `DualHeadGBDTFilter`, các bộ lọc `triage`, `variance`, `stationarity`, `collinearity`... | `numpy`, `scipy`, `sklearn`, `common`, `metrics` |
+| `features` | Triển khai phễu lọc đặc trưng hai nhánh v1.9 (`F0 -> num F1..F4 \| cat F1..F4 -> F5 -> F6`), chỉ `fit()` trên Train và `transform()` trên các tập còn lại. | `BaseFeatureFilter`, `TypeRouter`, `FeatureFunnel`, `Numeric*Filter`, `Categorical*Filter`, `CrossBranchSUFilter`, `RegimeSynergyFilter`, `JMIFeatureSelector` | `numpy`, `scipy`, `dcor`, `common`, `metrics` |
 | `models` | Quản lý pool mô hình GBDT Trio (và `FactorizedGBDCandidate`), tổ chức đấu loại 30 trials và tối ưu siêu tham số bằng Optuna. | `GBDTTrioPool`, `FactorizedGBDCandidate`, `ModelTournament`, `EnsembleDecisionEngine`, `DeepOptunaTuner` | `lightgbm`, `catboost`, `xgboost`, `optuna`, `common`, `metrics` |
 | `ensemble` | Tối ưu hóa trọng số lồi SLSQP khả vi $C^2$, hiệu chuẩn xác suất Temperature Scaling (kèm ECE guard) và prior-power class decoding. | `SmoothSLSQPOptimizer`, `BootstrapShrinkageEnsemble`, `TemperatureCalibrator` | `scipy.optimize`, `numpy`, `common`, `metrics` |
 | `packaging` | Xuất toàn bộ mô hình (đơn/đa đầu factorized) và tiền xử lý thành ONNX Model Bundle độc lập, kiểm tra sai số số học $< 10^{-4}$. | `ONNXBundleExporter`, `validate_numerical_precision()`, `FeatureSchemaContract` | `onnx`, `onnxruntime`, `common` |
