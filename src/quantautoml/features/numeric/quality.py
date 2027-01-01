@@ -204,31 +204,41 @@ class NumericQualityFilter(BaseFeatureFilter):
 
 
 def _peak_var_ratio(X: NDArray[np.float32], window: int) -> NDArray[np.float64]:
-    """P90 of rolling variance / full variance per column via O(N) cumulative sums."""
-    _, p = X.shape
+    """P90 of rolling variance / full variance per column via O(N) working memory."""
+    n, p = X.shape
     out = np.zeros(p, dtype=np.float64)
-    Xd = X.astype(np.float64)
-    isnan = np.isnan(Xd)
-    center = np.zeros(p, dtype=np.float64)
-    has_valid = ~isnan.all(axis=0)
-    center[has_valid] = np.nanmean(Xd[:, has_valid], axis=0)
-    Z = np.where(isnan, 0.0, Xd - center)
-    zeros = np.zeros((1, p), dtype=np.float64)
-    s1 = np.vstack([zeros, np.cumsum(Z, axis=0)])
-    s2 = np.vstack([zeros, np.cumsum(Z * Z, axis=0)])
-    cnt = np.vstack([zeros, np.cumsum(isnan, axis=0, dtype=np.float64)])
-    valid_cnt = window - (cnt[window:] - cnt[:-window])
-    w1 = s1[window:] - s1[:-window]
-    w2 = s2[window:] - s2[:-window]
-    full_var = np.zeros(p, dtype=np.float64)
-    full_var[has_valid] = np.nanvar(Xd[:, has_valid], axis=0)
+    if n < window or window < 1:
+        return out
+    s1 = np.empty(n + 1, dtype=np.float64)
+    s2 = np.empty(n + 1, dtype=np.float64)
+    cnt = np.empty(n + 1, dtype=np.float64)
+    s1[0] = 0.0
+    s2[0] = 0.0
+    cnt[0] = 0.0
     for j in range(p):
-        ok = valid_cnt[:, j] >= 2.0
-        if not has_valid[j] or not ok.any() or full_var[j] <= 0.0:
+        col = X[:, j].astype(np.float64)
+        isnan = np.isnan(col)
+        valid_mask = ~isnan
+        if not valid_mask.any():
             continue
-        m = valid_cnt[ok, j]
-        rv = np.maximum(w2[ok, j] / m - (w1[ok, j] / m) ** 2, 0.0)
-        out[j] = float(np.percentile(rv, _PEAK_PERCENTILE) / full_var[j])
+        vals = col[valid_mask]
+        center = float(vals.mean())
+        full_var = float(np.var(vals))
+        if full_var <= 0.0:
+            continue
+        z = np.where(isnan, 0.0, col - center)
+        np.cumsum(z, out=s1[1:])
+        np.cumsum(z * z, out=s2[1:])
+        np.cumsum(isnan, out=cnt[1:], dtype=np.float64)
+        valid_cnt = window - (cnt[window:] - cnt[:-window])
+        ok = valid_cnt >= 2.0
+        if not ok.any():
+            continue
+        m = valid_cnt[ok]
+        w1 = (s1[window:] - s1[:-window])[ok]
+        w2 = (s2[window:] - s2[:-window])[ok]
+        rv = np.maximum(w2 / m - (w1 / m) ** 2, 0.0)
+        out[j] = float(np.percentile(rv, _PEAK_PERCENTILE) / full_var)
     return out
 
 

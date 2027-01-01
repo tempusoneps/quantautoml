@@ -37,7 +37,7 @@ flowchart TD
 ### 2.1. `F0` — `TypeRouter` (`base/router.py`)
 Đưa cột vào nhánh **`categorical`** nếu:
 1. Nằm trong `bool_columns_cast` hoặc `string_columns_encoded` từ `IngestionReport`, **HOẶC**
-2. Trên `Train`, có ít nhất 1 giá trị hữu hạn, mọi giá trị hữu hạn đều là số nguyên (`|v - round(v)| <= 1e-6`), và số giá trị duy nhất `<= cat_max_unique` (mặc định `32`).
+2. Trên `Train`, có ít nhất 1 giá trị hữu hạn, mọi giá trị hữu hạn đều là số nguyên chính xác (`v == round(v)`), và số giá trị duy nhất `<= cat_max_unique` (mặc định `32`).
 
 Các cột còn lại (gồm cột toàn `NaN` không phải bool/string) đi vào nhánh **`numeric`**.
 

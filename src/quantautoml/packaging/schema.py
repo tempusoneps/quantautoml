@@ -27,7 +27,7 @@ class FeatureSchemaContract(BaseModel):
     dtype: Literal["float32"] = "float32"
     train_mean: list[float]
     train_std: list[float]
-    is_binary: list[bool]  # 0/1 columns (bool features, is_nan_* flags): excluded from drift check
+    is_binary: list[bool]  # 0/1 columns (e.g. binary categorical features): excluded from drift check
     task_type: str
     classes: list[int] | None
 

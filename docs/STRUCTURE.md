@@ -139,7 +139,7 @@ quantautoml/
 │   ├── unit/                         # Unit tests cho từng module riêng lẻ
 │   └── integration/                  # Integration tests (Zero Leakage, End-to-End, Friction Backtest)
 ├── datasets/                         # Thư mục chứa dữ liệu mẫu local (được .gitignore bảo vệ)
-└── config.default.toml               # File cấu hình mặc định chuẩn cho toàn bộ pipeline
+└── config.toml                       # File cấu hình mặc định chuẩn cho toàn bộ pipeline
 ```
 
 ---

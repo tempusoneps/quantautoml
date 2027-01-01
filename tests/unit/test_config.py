@@ -276,6 +276,6 @@ def test_repo_config_toml_parses_v19_features() -> None:
     assert cfg.features.min_features == 20
     assert cfg.features.max_features == 50
     assert cfg.features.cat_max_unique == 32
-    assert cfg.features.num_max_nan_ratio == pytest.approx(0.60)
+    assert cfg.features.num_max_nan_ratio == pytest.approx(0.45)
     assert cfg.features.cat_max_nan_ratio == pytest.approx(0.9999)
     assert cfg.features.jmi_cat_max_bins == 16

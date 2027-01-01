@@ -112,7 +112,7 @@ Dùng chung cho **F4_num_cluster**, **F4_cat_dedup**, **F5a**, **F5b**, và **F6
 
 Chạy trên `Train` (`split.train.X`). Cột `j` (tên `name`) được định tuyến vào **`categorical`** nếu thỏa ít nhất 1 điều kiện:
 1. `name in bool_columns_cast` hoặc `name in string_columns_encoded` (từ `IngestionReport`).
-2. Trên `Train`, có ít nhất 1 giá trị hữu hạn (`valid = col[np.isfinite(col)]`, `valid.size > 0`), toàn bộ giá trị hữu hạn là số nguyên (`np.all(np.abs(valid - np.round(valid)) <= 1e-6)`), **VÀ** `np.unique(np.round(valid)).size <= cfg.cat_max_unique` (`32`).
+2. Trên `Train`, có ít nhất 1 giá trị hữu hạn (`valid = col[np.isfinite(col)]`, `valid.size > 0`), toàn bộ giá trị hữu hạn là số nguyên chính xác (`rounded = np.round(valid)`, `np.all(valid == rounded)`), **VÀ** `np.unique(rounded).size <= cfg.cat_max_unique` (`32`).
 
 Các cột còn lại (bao gồm cột toàn `NaN` không nằm trong bool/string) đi vào nhánh **`numeric`**. F0 không loại cột nào và ghi `FilterReport(stage="f0_router", n_in=P, n_out=P, dropped={}, notes=(f"numeric={len(num_idx_)}", f"categorical={len(cat_idx_)}"))`.
 

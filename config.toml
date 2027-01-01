@@ -33,7 +33,7 @@ exclude_patterns = []
 cat_max_unique = 32
 
 # F1: Branch-specific triage & optional numeric winsorization
-num_max_nan_ratio = 0.60
+num_max_nan_ratio = 0.45
 cat_max_nan_ratio = 0.9999
 winsorize_quantiles = [0.005, 0.995]
 

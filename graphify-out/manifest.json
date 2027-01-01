@@ -95,8 +95,8 @@
     "semantic_hash": ""
   },
   "tests/unit/test_config.py": {
-    "mtime": 1798772233.7317493,
-    "ast_hash": "46b710d398e4de6046f8d21cfc45402c",
+    "mtime": 1798773181.3262446,
+    "ast_hash": "e750f8c5018787207491daf7896b069d",
     "semantic_hash": ""
   },
   "tests/unit/test_ingestion.py": {
@@ -110,38 +110,38 @@
     "semantic_hash": ""
   },
   "AGENTS.md": {
-    "mtime": 1798772695.5736835,
-    "ast_hash": "fa0936c2b0b19eed5002e7ce475f17b5",
+    "mtime": 1798773155.4725904,
+    "ast_hash": "7d121afdcabb984bbc0306c620d74f2c",
     "semantic_hash": ""
   },
   "GEMINI.md": {
-    "mtime": 1798772695.5747108,
-    "ast_hash": "fa0936c2b0b19eed5002e7ce475f17b5",
+    "mtime": 1798773155.473644,
+    "ast_hash": "7d121afdcabb984bbc0306c620d74f2c",
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1798772695.5757515,
-    "ast_hash": "fa0936c2b0b19eed5002e7ce475f17b5",
+    "mtime": 1798773155.4746258,
+    "ast_hash": "7d121afdcabb984bbc0306c620d74f2c",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1798772695.5579786,
-    "ast_hash": "2e48cfd274c7b76a695d6e347ae133a5",
+    "mtime": 1798773155.4559383,
+    "ast_hash": "766def248a97d4cac2b1b78e49cdb8ea",
     "semantic_hash": ""
   },
   "docs/FEATURES.md": {
-    "mtime": 1798772630.1746523,
-    "ast_hash": "04f5e3b8c8edea7be527dea9bef6fee3",
+    "mtime": 1798773152.4075892,
+    "ast_hash": "13eceb791d40d1a577d3f0311b0f0ac6",
     "semantic_hash": ""
   },
   "docs/CONFIGURATION.md": {
-    "mtime": 1798772630.18046,
-    "ast_hash": "03e98dc184ea7df10ffc5dc7351ecc6b",
+    "mtime": 1798772881.9307363,
+    "ast_hash": "bf0b79764a4621a9a5f3c8fb5c2f1096",
     "semantic_hash": ""
   },
   "docs/STRUCTURE.md": {
-    "mtime": 1798772630.1857798,
-    "ast_hash": "bb009e5e905736835ca5de37d0e2acf2",
+    "mtime": 1798773152.3943677,
+    "ast_hash": "ed2504d05bf5d7dd93200e16b193b8c0",
     "semantic_hash": ""
   },
   "pyproject.toml": {
@@ -510,8 +510,8 @@
     "semantic_hash": ""
   },
   "src/quantautoml/packaging/schema.py": {
-    "mtime": 1796944826.1090562,
-    "ast_hash": "b201b223c657d6c69b8759c07a14d647",
+    "mtime": 1798773152.3885326,
+    "ast_hash": "21a59005d39db086c767803d8a2970ed",
     "semantic_hash": ""
   },
   "src/quantautoml/packaging/templates/predictor_template.py": {
@@ -2225,8 +2225,8 @@
     "semantic_hash": ""
   },
   "docs/OBJECTIVE.md": {
-    "mtime": 1796944825.96939,
-    "ast_hash": "1e2efd7454a4258a5e3f447813d2cd04",
+    "mtime": 1798772881.9385903,
+    "ast_hash": "9e28cd2c06d441897e5931cf08d57145",
     "semantic_hash": ""
   },
   "src/quantautoml/backtest/diagnostics.py": {
@@ -2430,8 +2430,8 @@
     "semantic_hash": ""
   },
   "docs/specs/02-feature-selection.md": {
-    "mtime": 1798772630.1646945,
-    "ast_hash": "2c9a5fe30fa39c8171a07db9bf703a0a",
+    "mtime": 1798773152.4012244,
+    "ast_hash": "dfe4dde379578da9853ed6d889e4fe82",
     "semantic_hash": ""
   },
   "docs/specs/03a-model-selection.md": {
@@ -2920,8 +2920,8 @@
     "semantic_hash": ""
   },
   "src/quantautoml/features/base/router.py": {
-    "mtime": 1798770390.357128,
-    "ast_hash": "3826475ebbe5e924d83dc67dd26cafaa",
+    "mtime": 1798773152.3585517,
+    "ast_hash": "f757f8e67605328272da328d4e7c9550",
     "semantic_hash": ""
   },
   "src/quantautoml/features/categorical/__init__.py": {
@@ -2965,8 +2965,8 @@
     "semantic_hash": ""
   },
   "src/quantautoml/features/numeric/quality.py": {
-    "mtime": 1798770593.4551668,
-    "ast_hash": "5f302755d5dd6d5a983e9fa0887bde62",
+    "mtime": 1798773152.3708696,
+    "ast_hash": "86f4cf71cd3a39a6188858554c016e97",
     "semantic_hash": ""
   },
   "src/quantautoml/features/numeric/redundancy.py": {
@@ -2995,13 +2995,13 @@
     "semantic_hash": ""
   },
   "tests/unit/test_numeric_stages.py": {
-    "mtime": 1798770554.9642918,
-    "ast_hash": "41a01332f33ac6cb3275aabd00a4f97f",
+    "mtime": 1798773178.7214053,
+    "ast_hash": "10c07c8f840140633a89385c6ef5d06e",
     "semantic_hash": ""
   },
   "tests/unit/test_router.py": {
-    "mtime": 1798770344.0695612,
-    "ast_hash": "8b8aa37bb205eafe834d163fc8860ddd",
+    "mtime": 1798773152.3642733,
+    "ast_hash": "95f2899388bdc20c341d468c8c759b8f",
     "semantic_hash": ""
   },
   ".agents/skills/get-lessons/SKILL.md": {

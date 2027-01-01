@@ -155,6 +155,52 @@ def test_f2_num_opt_in_gates_and_validation() -> None:
     assert "skipped: no features left" in f2_empty.report_.notes
 
 
+def test_f2_num_peak_var_ratio_drops_spike_and_matches_nan_reference() -> None:
+    from quantautoml.features.numeric.quality import _peak_var_ratio
+
+    rng = np.random.default_rng(42)
+    n, w = 80, 10
+    stat = rng.normal(0, 1, n).astype(np.float32)
+    spike = rng.normal(0, 0.1, n).astype(np.float32)
+    spike[30:40] = np.array([10.0, -10.0] * 5, dtype=np.float32)
+    with_nan = stat.copy()
+    with_nan[5:14] = np.nan  # leaves a window with only 1 valid value
+    all_nan = np.full(n, np.nan, dtype=np.float32)
+    X = np.column_stack([stat, spike, with_nan, all_nan])
+
+    actual = _peak_var_ratio(X, w)
+    expected = np.zeros(X.shape[1], dtype=np.float64)
+    for j in range(X.shape[1]):
+        col = X[:, j].astype(np.float64)
+        valid = col[~np.isnan(col)]
+        if valid.size == 0 or np.var(valid) <= 0.0:
+            continue
+        rvs = []
+        for i in range(n - w + 1):
+            win = col[i : i + w]
+            win_v = win[~np.isnan(win)]
+            if win_v.size >= 2:
+                rvs.append(float(np.var(win_v)))
+        if rvs:
+            expected[j] = float(np.percentile(rvs, 90.0) / np.var(valid))
+    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
+    assert actual[1] > 3.5 and actual[0] < 3.0
+
+    cfg = FeaturesConfig(
+        ic_horizons={1: "fwd_1"},
+        target_horizon=1,
+        rolling_window=w,
+        max_temporal_drift=None,
+        max_peak_var_ratio=3.5,
+    )
+    y = (stat > 0).astype(np.int32)
+    ctx = FitContext(("stat", "spike", "with_nan", "all_nan"), {}, TaskType.BINARY_CLASSIFICATION)
+    f2 = NumericQualityFilter(cfg).fit(X, y, ctx)
+    assert "stat" in f2.output_names_
+    assert "spike" not in f2.output_names_
+    assert "peak_var_ratio" in f2.report_.dropped["spike"]
+
+
 def test_f3_num_keeps_stable_icir_and_drops_noise() -> None:
     rng = np.random.default_rng(7)
     n = 300

@@ -74,3 +74,24 @@ def test_type_router_edge_cases_and_validation() -> None:
         router.split(np.zeros((3, 2), dtype=np.float32))
     with pytest.raises(FeatureSelectionError):
         router.split(X_num_only.astype(np.float64))
+
+
+def test_type_router_near_integer_float32_routes_to_numeric() -> None:
+    cfg = FeaturesConfig(ic_horizons={1: "fwd_1"}, target_horizon=1, cat_max_unique=5)
+    X = np.array(
+        [
+            [1.0000005, 10.0],
+            [2.0000005, 20.0],
+            [1.0000005, 10.0],
+            [2.0000005, 20.0],
+        ],
+        dtype=np.float32,
+    )
+    ctx = FitContext(
+        feature_names=("near_int", "exact_int"),
+        labels_aux={},
+        task_type=TaskType.BINARY_CLASSIFICATION,
+    )
+    router = TypeRouter(cfg).fit(X, ctx)
+    assert router.num_names_ == ("near_int",)
+    assert router.cat_names_ == ("exact_int",)

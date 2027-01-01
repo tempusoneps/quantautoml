@@ -50,12 +50,13 @@ class TypeRouter:
             if not is_cat:
                 col = X[:, j]
                 valid = col[np.isfinite(col)]
-                if (
-                    valid.size > 0
-                    and bool(np.all(np.abs(valid - np.round(valid)) <= 1e-6))
-                    and int(np.unique(np.round(valid)).size) <= self._cfg.cat_max_unique
-                ):
-                    is_cat = True
+                if valid.size > 0:
+                    rounded = np.round(valid)
+                    if (
+                        bool(np.all(valid == rounded))
+                        and int(np.unique(rounded).size) <= self._cfg.cat_max_unique
+                    ):
+                        is_cat = True
             if is_cat:
                 cat_idx.append(j)
                 cat_names.append(name)
