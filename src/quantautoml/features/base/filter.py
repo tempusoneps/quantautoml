@@ -18,11 +18,12 @@ class FitContext:
     feature_names: tuple[str, ...]
     labels_aux: dict[str, NDArray[np.float32]]
     task_type: TaskType
-    discrete_features: tuple[str, ...] = ()
     n_classes: int | None = None
-    regime_only_features: tuple[str, ...] = ()
-    regime_mi_scores: dict[str, float] = field(default_factory=dict)
-    n_initial_features: int | None = None
+    is_categorical: tuple[bool, ...] = ()
+    icir_scores: dict[str, float] = field(default_factory=dict)
+    rank_ic_scores: dict[str, float] = field(default_factory=dict)
+    bool_columns: tuple[str, ...] = ()
+    string_columns: tuple[str, ...] = ()
 
 
 class BaseFeatureFilter(ABC):

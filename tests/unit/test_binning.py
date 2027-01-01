@@ -9,7 +9,15 @@ import numpy as np
 import pytest
 from sklearn.metrics import mutual_info_score
 
-from quantautoml.features.base._binning import contingency_mi, quantile_bin_codes
+from quantautoml.features.base._binning import (
+    categorical_bin_codes,
+    contingency_mi,
+    discrete_entropy,
+    miller_madow_mi,
+    quantile_bin_codes,
+    quantile_bin_codes_with_missing,
+    symmetric_uncertainty,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -69,3 +77,45 @@ def test_quantile_bin_codes_degenerate_columns() -> None:
     assert len(set(codes[:10, 3].tolist())) == 1  # NaN rows share the median's bin
     assert nb[4] == 3 and len(set(codes[:, 4].tolist())) == 2  # duplicate edges collapse
     assert quantile_bin_codes(np.empty((0, 2), np.float32), 5)[0].shape == (0, 2)
+
+
+def test_quantile_bin_codes_with_missing_keeps_missing_bin() -> None:
+    X = np.array([[0.0], [1.0], [2.0], [3.0], [np.nan], [np.nan]], dtype=np.float32)
+    codes, n_bins = quantile_bin_codes_with_missing(X, n_bins=2)
+    assert codes.dtype == np.intp and n_bins.dtype == np.intp
+    assert codes[4, 0] == codes[5, 0]
+    assert codes[4, 0] == n_bins[0] - 1
+    assert codes[0, 0] != codes[4, 0]
+
+    # All-NaN column gets code 0 and n_bins == 1
+    all_nan = np.full((3, 1), np.nan, dtype=np.float32)
+    c_nan, nb_nan = quantile_bin_codes_with_missing(all_nan, n_bins=4)
+    np.testing.assert_array_equal(c_nan[:, 0], 0)
+    assert nb_nan[0] == 1
+
+
+def test_categorical_bin_codes_tail_cap_and_missing() -> None:
+    X = np.array([[0.0], [0.0], [1.0], [1.0], [2.0], [3.0], [np.nan]], dtype=np.float32)
+    codes, n_bins = categorical_bin_codes(X, max_bins=3)
+    assert codes.dtype == np.intp and n_bins.dtype == np.intp
+    assert codes[-1, 0] != codes[0, 0]
+    assert n_bins[0] <= 4  # up to 3 finite states (incl. OTHER) + MISSING
+    # Deterministic tie-break by value ascending: 0 and 1 kept, 2 and 3 folded into OTHER
+    assert codes[0, 0] == codes[1, 0]
+    assert codes[2, 0] == codes[3, 0]
+    assert codes[0, 0] != codes[2, 0]
+    assert codes[4, 0] == codes[5, 0] == 2
+    assert codes[6, 0] == 3
+
+
+def test_miller_madow_mi_and_symmetric_uncertainty() -> None:
+    a = np.array([0, 0, 1, 1, 0, 0, 1, 1], dtype=np.intp)
+    b = np.array([1, 1, 0, 0, 1, 1, 0, 0], dtype=np.intp)
+    assert discrete_entropy(a, 2) == pytest.approx(np.log(2.0), abs=1e-12)
+    assert discrete_entropy(np.zeros(4, dtype=np.intp), 2) == 0.0
+    assert discrete_entropy(np.empty(0, dtype=np.intp), 2) == 0.0
+    assert symmetric_uncertainty(a, 2, b, 2) == pytest.approx(1.0, abs=1e-6)
+    assert symmetric_uncertainty(np.zeros(4, dtype=np.intp), 2, np.zeros(4, dtype=np.intp), 2) == 0.0
+    assert miller_madow_mi(a, 2, b, 2) < contingency_mi(a, 2, b, 2)
+    assert miller_madow_mi(a, 2, b, 2) > 0.0
+    assert miller_madow_mi(np.empty(0, dtype=np.intp), 2, np.empty(0, dtype=np.intp), 2) == 0.0
