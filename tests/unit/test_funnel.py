@@ -253,6 +253,8 @@ def test_preprocessor_spec_matches_transform_including_clip_and_unseen_cat(fitte
             X_probe[0, orig_j] = np.float32(1e6)
             X_probe[1, orig_j] = np.float32(-1e6)
             X_probe[2, orig_j] = np.float32(np.nan)
+            X_probe[3, orig_j] = np.float32(np.inf)
+            X_probe[4, orig_j] = np.float32(-np.inf)
     probe_seg = replace(split.val, X=X_probe)
     got = funnel.transform(probe_seg).X
     expected = _apply_spec(X_probe, spec)
@@ -261,6 +263,10 @@ def test_preprocessor_spec_matches_transform_including_clip_and_unseen_cat(fitte
     for pos in spec.categorical_output_idx:
         assert np.isnan(got[0, pos])
         assert np.isnan(got[1, pos])
+    for pos in range(len(spec.output_names)):
+        if pos not in spec.categorical_output_idx:
+            assert np.isnan(got[3, pos])
+            assert np.isnan(got[4, pos])
 
 
 def test_branch_emptiness_safety_numeric_empty_cat_survives() -> None:

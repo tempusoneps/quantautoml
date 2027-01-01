@@ -334,7 +334,11 @@ class FeatureFunnel:
             raise FeatureSelectionError(
                 f"FeatureFunnel: expected {self._n_features_in} columns, got shape {seg.X.shape}"
             )
-        X_num, X_cat = self._router.split(seg.X)
+        X_in = seg.X
+        inf_mask = np.isinf(X_in)
+        if inf_mask.any():
+            X_in = np.where(inf_mask, np.float32(np.nan), X_in)
+        X_num, X_cat = self._router.split(X_in)
         if not self._num_stages:
             X_num = np.empty((seg.X.shape[0], 0), dtype=np.float32)
         else:
