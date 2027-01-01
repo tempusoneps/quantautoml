@@ -29,8 +29,7 @@ def identity_spec(feature_names: tuple[str, ...]) -> PreprocessorSpec:
     """Preprocessor for a pipeline without a feature funnel: models see every raw column."""
     idx = tuple(range(len(feature_names)))
     return PreprocessorSpec(
-        n_in=len(idx), bool_fill=(), indicator_idx=(), keep_idx=idx, final_idx=idx,
-        output_names=tuple(feature_names),
+        n_in=len(idx), final_idx=idx, output_names=tuple(feature_names),
     )
 
 

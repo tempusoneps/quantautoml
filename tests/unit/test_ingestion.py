@@ -1,9 +1,11 @@
 from datetime import date, timedelta
+from pathlib import Path
 
 import numpy as np
 import polars as pl
 import pytest
 
+from quantautoml.common.config import DataConfig, PipelineConfig, SplitConfig
 from quantautoml.common.exceptions import InvalidDataError, TimestampAlignmentError
 from quantautoml.common.types import TaskType
 from quantautoml.data.ingestion import DataIngestion
@@ -103,7 +105,7 @@ def test_float32_overflow_is_rejected(make_frames, build_config) -> None:
         _load(build_config(f, l))
 
 
-def test_nan_and_inf_in_features_are_preserved_and_counted(make_frames, build_config) -> None:
+def test_nan_and_inf_in_features_are_sanitized_and_counted(make_frames, build_config) -> None:
     f, l = make_frames(n=100)
     f = f.with_columns(
         pl.when(pl.int_range(pl.len()) == 3).then(float("nan"))
@@ -111,8 +113,31 @@ def test_nan_and_inf_in_features_are_preserved_and_counted(make_frames, build_co
         .otherwise(pl.col("f1")).alias("f1")
     )
     ds = _load(build_config(f, l))
-    assert np.isnan(ds.X[3, 1]) and np.isinf(ds.X[4, 1])
-    assert ds.report.n_nan == 1 and ds.report.n_inf == 1
+    assert np.isnan(ds.X[3, 1]) and np.isnan(ds.X[4, 1])
+    assert not np.isinf(ds.X).any()
+    assert ds.report.n_nan == 2 and ds.report.n_inf == 1
+
+
+def test_ingestion_converts_inf_to_nan_and_logs_n_inf(tmp_path: Path) -> None:
+    ts = [f"2024-01-01T00:{i:02d}:00Z" for i in range(6)]
+    df = pl.DataFrame(
+        {
+            "timestamp": ts,
+            "num": [1.0, float("inf"), float("-inf"), 4.0, 5.0, 6.0],
+            "flag": [True, False, None, True, False, True],
+            "txt": ["a", "b", None, "a", "b", "a"],
+        }
+    ).with_columns(pl.col("timestamp").str.to_datetime(time_zone="UTC"))
+    fp = tmp_path / "f.parquet"
+    df.write_parquet(fp)
+    cfg = PipelineConfig(data=DataConfig(features_path=fp), split=SplitConfig(horizon_h=1))
+    ds = DataIngestion(cfg).load()
+    assert ds.report.n_inf == 2
+    assert not np.isinf(ds.X).any()
+    assert np.isnan(ds.X[1, 0]) and np.isnan(ds.X[2, 0])
+    assert ds.report.n_nan == int(np.isnan(ds.X).sum())
+    assert ds.report.bool_columns_cast == ["flag"]
+    assert "txt" in ds.report.string_columns_encoded
 
 
 def test_label_columns_must_not_collide_with_feature_columns(make_frames, build_config) -> None:

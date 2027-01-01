@@ -117,6 +117,9 @@ class DataIngestion:
         if keep <= 0:
             raise InvalidDataError("no rows left after dropping trailing NaN labels")
         x32, timestamps = x32[:keep], timestamps[:keep]
+        n_inf = int(np.isinf(x32).sum())
+        if n_inf > 0:
+            x32 = np.where(np.isinf(x32), np.nan, x32).astype(np.float32, copy=False)
 
         y = classes = task = None
         labels_aux: dict[str, NDArray[np.float32]] = {}
@@ -146,7 +149,7 @@ class DataIngestion:
             naive_utc_assumed=_NAIVE in (f_tz, l_tz),
             n_features=len(feature_cols),
             n_nan=int(np.isnan(x32).sum()),
-            n_inf=int(np.isinf(x32).sum()),
+            n_inf=n_inf,
             t_min=str(np.datetime_as_string(timestamps[0])),
             t_max=str(np.datetime_as_string(timestamps[-1])),
             label_nan_counts=label_nan_counts,

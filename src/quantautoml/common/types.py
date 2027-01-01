@@ -126,15 +126,14 @@ class FilterReport:
 class PreprocessorSpec:
     """Composed description of ``FeatureFunnel.transform`` for ONNX export.
 
-    Semantics: ``Xc = inf -> NaN``; ``indicators = isnan(Xc[:, indicator_idx])``;
-    NaNs in ``bool_fill`` columns are replaced by their fill value; the intermediate matrix is
-    ``[Xc[:, keep_idx] | indicators]`` and the output is that matrix at ``final_idx``.
+    Semantics: ``Xc = inf -> NaN``; ``Xs = Xc[:, final_idx]``; numeric columns in
+    ``clip_bounds`` are clipped preserving NaN; categorical columns in ``cat_remap``
+    are exact-matched against Train values to ``0..K-1`` with unseen/NaN mapped to NaN.
     """
 
     n_in: int
-    bool_fill: tuple[tuple[int, float], ...]
-    indicator_idx: tuple[int, ...]
-    keep_idx: tuple[int, ...]
     final_idx: tuple[int, ...]
     output_names: tuple[str, ...]
     clip_bounds: tuple[tuple[int, float, float], ...] = ()
+    cat_remap: tuple[tuple[int, tuple[float, ...]], ...] = ()
+    categorical_output_idx: tuple[int, ...] = ()

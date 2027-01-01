@@ -146,23 +146,70 @@ def test_features_section_parses(write_toml, valid_toml: str) -> None:
     assert cfg.features is not None
     assert cfg.features.ic_horizons == {1: "fwd_ret_1", 5: "fwd_ret_5", 10: "fwd_ret_10", 21: "fwd_ret_21"}
     assert cfg.features.target_horizon == 5
-    assert cfg.features.icir_min == 0.30
-    assert cfg.features.fdr_alpha == 0.05
-    assert cfg.features.rolling_window == 63
-    assert cfg.features.dcor_threshold == 0.85
-    assert cfg.features.cluster_distance == 0.30
-    assert cfg.features.max_nan_ratio == 0.6
-    assert cfg.features.min_unique_ratio == 0.0
+    assert cfg.features.price_col == "Close"
+    assert cfg.features.min_features == 20
+    assert cfg.features.max_features == 50
+    assert cfg.features.exclude_patterns == []
+    assert cfg.features.cat_max_unique == 32
+    assert cfg.features.num_max_nan_ratio == pytest.approx(0.60)
+    assert cfg.features.cat_max_nan_ratio == pytest.approx(0.9999)
+    assert cfg.features.winsorize_quantiles is None
     assert cfg.features.max_top_freq_ratio == 0.995
     assert cfg.features.min_cv == 1e-6
+    assert cfg.features.min_unique_ratio == 0.0
     assert cfg.features.max_peak_var_ratio is None
-    assert cfg.features.min_features == 20
-    assert cfg.features.max_features_ratio == pytest.approx(0.15)
-    assert cfg.features.regime_max_ratio == pytest.approx(0.05)
-    assert cfg.features.regime_f3_max_ratio == pytest.approx(0.25)
-    assert cfg.features.gbdt_mix_top_ratio_per_model == pytest.approx(0.40)
-    assert cfg.features.synergy_top_ratio == pytest.approx(0.15)
+    assert cfg.features.max_lag1_autocorr == 0.995
+    assert cfg.features.max_temporal_drift == 1.5
+    assert cfg.features.stationarity_blocks == 4
+    assert cfg.features.max_unconditional_drift is None
+    assert cfg.features.max_block_std_ratio is None
+    assert cfg.features.max_adjacent_equal_ratio is None
+    assert cfg.features.max_temporal_eta2 is None
+    assert cfg.features.temporal_eta2_blocks == 8
+    assert cfg.features.rolling_window == 63
+    assert cfg.features.icir_min == 0.30
+    assert cfg.features.fdr_alpha == 0.05
     assert cfg.features.monotonic_tolerance == 0.05
+    assert cfg.features.min_ic_sign_consistency is None
+    assert cfg.features.spearman_threshold == pytest.approx(0.90)
+    assert cfg.features.dcor_threshold == 0.85
+    assert cfg.features.cluster_distance == 0.30
+    assert cfg.features.cluster_keep_ratio == pytest.approx(0.50)
+    assert cfg.features.cat_su_threshold == pytest.approx(0.85)
+    assert cfg.features.cross_su_threshold == pytest.approx(0.85)
+    assert cfg.features.cat_max_bins == 32
+    assert cfg.features.mi_floor == 0.0
+    assert cfg.features.min_surviving_regimes == 1
+    assert cfg.features.synergy_delta == 0.01
+    assert cfg.features.synergy_top_k_per_branch == 30
+    assert cfg.features.jmi_cat_max_bins == 16
+
+
+def test_min_features_must_not_exceed_max_features(write_toml, valid_toml: str) -> None:
+    toml = valid_toml + _FEATURES_TOML.replace(
+        "target_horizon = 5", "target_horizon = 5\nmin_features = 60\nmax_features = 50"
+    )
+    with pytest.raises(pydantic.ValidationError):
+        load_config(write_toml(toml))
+
+
+@pytest.mark.parametrize(
+    "legacy_line",
+    [
+        'gbdt_mix_models = ["lightgbm"]',
+        "max_features_ratio = 0.15",
+        "max_nan_ratio = 0.60",
+        "regime_max_ratio = 0.05",
+    ],
+)
+def test_removed_v18_feature_keys_are_rejected(
+    write_toml, valid_toml: str, legacy_line: str
+) -> None:
+    toml = valid_toml + _FEATURES_TOML.replace(
+        "target_horizon = 5", f"target_horizon = 5\n{legacy_line}"
+    )
+    with pytest.raises(pydantic.ValidationError):
+        load_config(write_toml(toml))
 
 
 def test_target_horizon_must_be_in_ic_horizons(write_toml, valid_toml: str) -> None:

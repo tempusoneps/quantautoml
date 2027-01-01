@@ -91,54 +91,62 @@ _ALLOWED_MODELS = {"lightgbm", "xgboost", "catboost"}
 
 
 class FeaturesConfig(_Strict):
+    # Shared & fail-fast gates
     ic_horizons: dict[int, str] = Field(default_factory=dict)
     target_horizon: int | None = None
     # Ingestion derives any ic_horizons column missing from the labels file as
     # fwd_ret_h = price[t+h] / price[t] - 1 using this feature column.
     price_col: str = "Close"
     min_features: int = Field(default=20, ge=1)
-    icir_min: float = 0.30
-    fdr_alpha: float = Field(default=0.05, gt=0.0, le=0.05)
-    rolling_window: int = Field(default=63, ge=2)
-    dcor_threshold: float = Field(default=0.85, gt=0.0, le=1.0)
-    cluster_distance: float = Field(default=0.30, gt=0.0, lt=1.0)
-    max_nan_ratio: float = Field(default=0.6, gt=0.0, le=1.0)
-    min_unique_ratio: float = Field(default=0.0, ge=0.0, le=1.0)
+    max_features: int = Field(default=50, ge=1)
+    exclude_patterns: list[str] = Field(default_factory=list)
+
+    # F0: Type Router
+    cat_max_unique: int = Field(default=32, ge=2)
+
+    # F1: Branch-specific triage
+    num_max_nan_ratio: float = Field(default=0.60, gt=0.0, le=1.0)
+    cat_max_nan_ratio: float = Field(default=0.9999, gt=0.0, le=1.0)
+    winsorize_quantiles: tuple[float, float] | None = None
+
+    # F2 (Numeric): Degenerate Variance & Stationarity
     max_top_freq_ratio: float = Field(default=0.995, gt=0.0, le=1.0)
     min_cv: float = Field(default=1e-6, ge=0.0)
+    min_unique_ratio: float = Field(default=0.0, ge=0.0, le=1.0)
     max_peak_var_ratio: float | None = Field(default=None, gt=0.0)
+    max_lag1_autocorr: float = Field(default=0.995, gt=0.0, lt=1.0)
     max_temporal_drift: float | None = Field(default=1.5, gt=0.0)
+    stationarity_blocks: int = Field(default=4, ge=2)
     max_unconditional_drift: float | None = Field(default=None, gt=0.0)
     max_block_std_ratio: float | None = Field(default=None, gt=1.0)
     max_adjacent_equal_ratio: float | None = Field(default=None, gt=0.0, lt=1.0)
     max_temporal_eta2: float | None = Field(default=None, gt=0.0, lt=1.0)
     temporal_eta2_blocks: int = Field(default=8, ge=2)
-    max_lag1_autocorr: float = Field(default=0.995, gt=0.0, lt=1.0)
-    stationarity_blocks: int = Field(default=4, ge=2)
-    min_ic_sign_consistency: float | None = Field(default=None, gt=0.0, le=1.0)
-    winsorize_quantiles: tuple[float, float] | None = None
-    exclude_patterns: list[str] = Field(default_factory=list)
-    max_features_ratio: float = Field(default=0.15, gt=0.0, le=1.0)
+
+    # F3 (Numeric): ICIR & FDR
+    rolling_window: int = Field(default=63, ge=2)
+    icir_min: float = 0.30
+    fdr_alpha: float = Field(default=0.05, gt=0.0, le=0.05)
     monotonic_tolerance: float = Field(default=0.05, ge=0.0)
+    min_ic_sign_consistency: float | None = Field(default=None, gt=0.0, le=1.0)
+
+    # F4: Intra-branch Redundancy & Clustering
+    spearman_threshold: float = Field(default=0.90, gt=0.0, le=1.0)
+    dcor_threshold: float = Field(default=0.85, gt=0.0, le=1.0)
+    cluster_distance: float = Field(default=0.30, gt=0.0, lt=1.0)
+    cluster_keep_ratio: float = Field(default=0.50, gt=0.0, le=1.0)
+    cat_su_threshold: float = Field(default=0.85, gt=0.0, le=1.0)
+
+    # F5: Merge, Cross-Branch SU, Regime Causal & Cross-Type Synergy
+    cross_su_threshold: float = Field(default=0.85, gt=0.0, le=1.0)
+    cat_max_bins: int = Field(default=32, ge=2)
     mi_floor: float = Field(default=0.0, ge=0.0)
+    min_surviving_regimes: int = Field(default=1, ge=1, le=3)
     synergy_delta: float = Field(default=0.01, ge=0.0)
-    synergy_top_ratio: float = Field(default=0.15, gt=0.0, le=1.0)
-    regime_max_ratio: float = Field(default=0.05, ge=0.0, le=1.0)
-    regime_mi_ir_min: float = Field(default=0.5, ge=0.0)
-    regime_f3_max_ratio: float | None = Field(default=0.25, ge=0.0, le=1.0)
-    # F4: 3-model GBDT importance mix (before collinearity/clustering/regime/JMI)
-    gbdt_mix_models: list[str] = Field(
-        default_factory=lambda: ["xgboost", "catboost", "lightgbm"]
-    )
-    gbdt_mix_top_ratio_per_model: float = Field(default=0.40, gt=0.0, le=1.0)
-    gbdt_mix_strategy: Literal["union", "rrf", "vote"] = "union"
-    gbdt_mix_min_votes: int = Field(default=2, ge=1)
-    gbdt_mix_max_ratio: float | None = Field(default=None, gt=0.0, le=1.0)
-    gbdt_mix_n_folds: int = Field(default=1, ge=1)
-    gbdt_mix_n_estimators: int = Field(default=150, ge=10)
-    gbdt_mix_max_depth: int = Field(default=5, ge=2, le=12)
-    gbdt_mix_device: Literal["auto", "cpu", "cuda"] = "cpu"
-    gbdt_mix_random_state: int = Field(default=42)
+    synergy_top_k_per_branch: int = Field(default=30, ge=2)
+
+    # F6: JMI
+    jmi_cat_max_bins: int = Field(default=16, ge=2)
 
     @field_validator("winsorize_quantiles")
     @classmethod
@@ -153,18 +161,6 @@ class FeaturesConfig(_Strict):
                 )
         return v
 
-    @field_validator("gbdt_mix_models")
-    @classmethod
-    def _validate_gbdt_mix_models(cls, v: list[str]) -> list[str]:
-        if not v:
-            raise ValueError("features.gbdt_mix_models cannot be empty")
-        for m in v:
-            if m not in _ALLOWED_MODELS:
-                raise ValueError(
-                    f"Unknown model {m!r} in features.gbdt_mix_models; allowed: {sorted(_ALLOWED_MODELS)}"
-                )
-        return v
-
     @model_validator(mode="after")
     def _validate_feature_constraints(self) -> Self:
         if not self.ic_horizons or self.target_horizon is None:
@@ -173,14 +169,8 @@ class FeaturesConfig(_Strict):
             )
         if self.target_horizon not in self.ic_horizons:
             raise ValueError("features.target_horizon must be a key of features.ic_horizons")
-        if self.gbdt_mix_strategy == "vote" and self.gbdt_mix_min_votes > len(self.gbdt_mix_models):
-            raise ValueError(
-                "features.gbdt_mix_min_votes cannot exceed len(features.gbdt_mix_models)"
-            )
-        if self.regime_max_ratio > 0.0 and self.regime_max_ratio >= self.max_features_ratio:
-            raise ValueError(
-                "features.regime_max_ratio must be 0.0 or strictly less than features.max_features_ratio"
-            )
+        if self.min_features > self.max_features:
+            raise ValueError("features.min_features must be <= features.max_features")
         return self
 
 

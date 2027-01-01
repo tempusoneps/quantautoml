@@ -13,6 +13,7 @@ from quantautoml.common.exceptions import (
 from quantautoml.common.types import (
     Dataset,
     IngestionReport,
+    PreprocessorSpec,
     Segment,
     SegmentSummary,
     SplitMode,
@@ -138,3 +139,24 @@ def test_split_result_optional_parts_for_oof_mode() -> None:
     )
     assert res.cal_a is None and res.cal_b is None
     assert res.oof_folds is not None
+
+
+def test_preprocessor_spec_v19_contract() -> None:
+    spec = PreprocessorSpec(
+        n_in=4,
+        final_idx=(0, 3),
+        output_names=("a", "d"),
+        clip_bounds=((0, -1.0, 1.0),),
+        cat_remap=((1, (0.0, 2.0)),),
+        categorical_output_idx=(1,),
+    )
+    assert spec.n_in == 4
+    assert spec.final_idx == (0, 3)
+    assert spec.output_names == ("a", "d")
+    assert spec.clip_bounds == ((0, -1.0, 1.0),)
+    assert spec.cat_remap == ((1, (0.0, 2.0)),)
+    assert spec.categorical_output_idx == (1,)
+    minimal = PreprocessorSpec(n_in=2, final_idx=(0, 1), output_names=("x", "y"))
+    assert minimal.clip_bounds == ()
+    assert minimal.cat_remap == ()
+    assert minimal.categorical_output_idx == ()
