@@ -338,9 +338,6 @@ def test_onnx_bundle_dual_head_feature_routing_precision_and_rule2(tmp_path: Pat
     )
     spec = PreprocessorSpec(
         n_in=6,
-        bool_fill=(),
-        indicator_idx=(),
-        keep_idx=(0, 1, 2, 3, 4, 5),
         final_idx=(0, 1, 2, 3, 4, 5),
         output_names=ds.feature_names,
     )

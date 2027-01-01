@@ -21,9 +21,9 @@ TEMPLATE = (
     Path(__file__).parents[2] / "src/quantautoml/packaging/templates/predictor_template.py"
 )
 SPEC = PreprocessorSpec(
-    n_in=6, bool_fill=((4, 0.0),), indicator_idx=(2,), keep_idx=(0, 1, 2, 3, 4),
+    n_in=6,
     final_idx=(0, 1, 2, 3, 4, 5),
-    output_names=("f0", "f1", "f2", "f3", "f4", "is_nan_f2"),
+    output_names=("f0", "f1", "f2", "f3", "f4", "f5"),
 )
 INPUT_NAMES = ["x0", "x1", "x2", "x3", "x4", "Close"]
 WEIGHTS = (0.6, 0.4)
