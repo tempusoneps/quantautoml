@@ -27,6 +27,8 @@ def run_features_stage(ctx: RunContext, dataset: Dataset, split: SplitResult) ->
     dump_json(funnel_path, [asdict(r) for r in funnel.reports_])
     selected_payload: dict[str, object] = {
         "selected_features": list(funnel.selected_features_),
+        "numeric_features": list(funnel.numeric_features_),
+        "categorical_features": list(funnel.categorical_features_),
     }
     dump_json(selected_path, selected_payload)
     funnel.validate_min_features()

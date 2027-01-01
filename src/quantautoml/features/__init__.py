@@ -1,41 +1,42 @@
-"""Leakage-free feature filter funnel."""
+"""v1.9 dual-branch leakage-free feature filter funnel (F0 -> F6)."""
 
-from quantautoml.features.base import (
-    BaseFeatureFilter,
-    FitContext,
-    MultiMetricVarianceFilter,
-    NaNInfTriage,
-    StationarityFilter,
-)
+from quantautoml.features.base import BaseFeatureFilter, FitContext, TypeRouter
+from quantautoml.features.categorical import CategoricalDedupFilter, CategoricalTriageFilter
 from quantautoml.features.funnel import FeatureFunnel
-from quantautoml.features.funnel_8 import (
-    BarrierRegimeResult,
-    FastNonlinearCollinearityFilter,
-    GBDTImportanceMixFilter,
-    ICBehaviorClusterFilter,
-    ICStabilityFilter,
+from quantautoml.features.merged import (
+    CrossBranchSUFilter,
     JMIFeatureSelector,
     RegimeSynergyFilter,
-    fast_dcor,
     label_regimes,
-    score_barrier_regime_features,
+)
+from quantautoml.features.numeric import (
+    DCorCollinearityFilter,
+    ICBehaviorClusterFilter,
+    NumericICIRFilter,
+    NumericQualityFilter,
+    NumericTriageFilter,
+    SpearmanCollinearityFilter,
+    fast_dcor,
+    ic_behavior_distance,
 )
 
 __all__ = [
-    "BarrierRegimeResult",
     "BaseFeatureFilter",
-    "FastNonlinearCollinearityFilter",
+    "CategoricalDedupFilter",
+    "CategoricalTriageFilter",
+    "CrossBranchSUFilter",
+    "DCorCollinearityFilter",
     "FeatureFunnel",
     "FitContext",
-    "GBDTImportanceMixFilter",
     "ICBehaviorClusterFilter",
-    "ICStabilityFilter",
     "JMIFeatureSelector",
-    "MultiMetricVarianceFilter",
-    "NaNInfTriage",
+    "NumericICIRFilter",
+    "NumericQualityFilter",
+    "NumericTriageFilter",
     "RegimeSynergyFilter",
-    "StationarityFilter",
+    "SpearmanCollinearityFilter",
+    "TypeRouter",
     "fast_dcor",
+    "ic_behavior_distance",
     "label_regimes",
-    "score_barrier_regime_features",
 ]

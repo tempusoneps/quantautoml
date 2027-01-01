@@ -1,4 +1,4 @@
-"""FeatureFunnel: chain the leakage-free 9-stage filters F1 -> F2a -> F2b -> F3 -> F6 -> F7 -> F5 -> F4 -> F8."""
+"""FeatureFunnel: v1.9 dual-branch leakage-free pipeline F0 -> (num | cat) -> F5 -> F6."""
 
 from __future__ import annotations
 
@@ -20,73 +20,106 @@ from quantautoml.common.types import (
     SplitResult,
     TaskType,
 )
-from quantautoml.features.base import (
-    BaseFeatureFilter,
-    FitContext,
-    MultiMetricVarianceFilter,
-    NaNInfTriage,
-    StationarityFilter,
-)
-from quantautoml.features.funnel_8 import (
-    FastNonlinearCollinearityFilter,
-    GBDTImportanceMixFilter,
-    ICBehaviorClusterFilter,
-    ICStabilityFilter,
+from quantautoml.features.base import BaseFeatureFilter, FitContext, TypeRouter
+from quantautoml.features.categorical import CategoricalDedupFilter, CategoricalTriageFilter
+from quantautoml.features.merged import (
+    CrossBranchSUFilter,
     JMIFeatureSelector,
     RegimeSynergyFilter,
+)
+from quantautoml.features.numeric import (
+    DCorCollinearityFilter,
+    ICBehaviorClusterFilter,
+    NumericICIRFilter,
+    NumericQualityFilter,
+    NumericTriageFilter,
+    SpearmanCollinearityFilter,
 )
 
 StageFactory = Callable[[FeaturesConfig], BaseFeatureFilter]
 
-STAGE_FACTORIES: tuple[StageFactory, ...] = (
-    NaNInfTriage,
-    MultiMetricVarianceFilter,
-    StationarityFilter,
-    ICStabilityFilter,
+NUMERIC_FACTORIES: tuple[StageFactory, ...] = (
+    NumericTriageFilter,
+    NumericQualityFilter,
+    NumericICIRFilter,
+    SpearmanCollinearityFilter,
+    DCorCollinearityFilter,
     ICBehaviorClusterFilter,
+)
+
+MERGED_FACTORIES: tuple[StageFactory, ...] = (
+    CrossBranchSUFilter,
     RegimeSynergyFilter,
-    FastNonlinearCollinearityFilter,
-    GBDTImportanceMixFilter,
     JMIFeatureSelector,
 )
 
+SKIPPED_CAT_STAGES: tuple[str, ...] = ("f2_cat", "f3_cat")
+
+REPORT_ORDER: tuple[str, ...] = (
+    "f0_router",
+    "f1_num",
+    "f2_num",
+    "f3_num",
+    "f4_num_spearman",
+    "f4_num_dcor",
+    "f4_num_cluster",
+    "f1_cat",
+    "f2_cat",
+    "f3_cat",
+    "f4_cat_dedup",
+    "f5_cross_su",
+    "f5_regime_synergy",
+    "f6_jmi",
+)
+
 SKIPPED_NOTE = "skipped: no features left"
+SKIPPED_CAT_NOTE = "skipped: categorical branch"
+
+
+def _log_stage(report: FilterReport, elapsed_s: float | None = None) -> None:
+    if elapsed_s is None:
+        print(f"[02_features] {report.stage}: {report.n_in} -> {report.n_out} (skipped)", flush=True)
+        return
+    print(
+        f"[02_features] {report.stage}: {report.n_in} -> {report.n_out} ({elapsed_s:.2f}s)",
+        flush=True,
+    )
+
+
+def _skip_report(stage_name: str, n: int, note: str) -> FilterReport:
+    report = FilterReport(stage=stage_name, n_in=n, n_out=n, dropped={}, notes=(note,))
+    _log_stage(report)
+    return report
 
 
 class FeatureFunnel:
-    """Fit the eight feature filters in order on Train only, then transform any segment.
+    """Fit the dual-branch F0..F6 feature funnel on Train only, then transform any segment.
 
-    ``fit`` reads only ``split.train`` (X, y, labels_aux, index) plus
-    ``dataset.task_type`` / ``dataset.feature_names`` / ``dataset.report`` metadata; the
-    other segments are touched only for the index-overlap leakage check. Stage ``k``
-    is fitted on the transformed Train X of stage ``k-1`` with a ``FitContext`` whose
-    ``feature_names`` are that stage's ``output_names_``, ``labels_aux`` are the Train
-    rows of ``split.train.labels_aux`` and ``discrete_features`` are the surviving
-    bool / string-encoded ingestion columns plus any ``is_nan_*`` indicators F1 adds.
-
-    If a stage leaves no feature, the remaining stages are not fitted: their reports
-    have ``n_in = n_out = 0`` and the note ``"skipped: no features left"``;
-    ``selected_features_`` is ``()`` and ``transform`` returns ``(N, 0)`` float32.
+    ``fit`` routes ``split.train.X`` via ``TypeRouter`` into numeric and categorical
+    sub-pipelines, runs ``F1..F4`` independently on each branch (explicitly skipping
+    ``f2_cat`` and ``f3_cat``), concatenates surviving numeric and categorical columns,
+    and runs ``f5_cross_su -> f5_regime_synergy -> f6_jmi``. Non-Train segments are
+    touched only for the index-overlap leakage check.
 
     Attributes:
-        selected_features_: names of the final columns, in ``transform`` output order.
-        reports_: exactly eight ``FilterReport`` in stage order (``n_out`` of stage k
-            equals ``n_in`` of stage k+1).
-
-    Raises:
-        InvalidDataError: unsupervised task, Train without ``y``, or a feature-name /
-            column count mismatch.
-        DataLeakageError: Train index not strictly increasing, or overlapping the index
-            of Val / OOS / Cal-A / Cal-B (checked before any filter is fitted).
-        FeatureSelectionError: ``transform`` before ``fit`` or with a wrong column count.
+        selected_features_: names of final columns in ``transform`` output order.
+        numeric_features_: subset of ``selected_features_`` from the numeric branch.
+        categorical_features_: subset of ``selected_features_`` from the categorical branch.
+        reports_: exactly 14 ``FilterReport`` entries in ``REPORT_ORDER``.
+        is_fitted_: whether ``fit`` completed successfully.
     """
 
     def __init__(self, cfg: FeaturesConfig) -> None:
         self.cfg = cfg
         self.selected_features_: tuple[str, ...] = ()
+        self.numeric_features_: tuple[str, ...] = ()
+        self.categorical_features_: tuple[str, ...] = ()
         self.reports_: tuple[FilterReport, ...] = ()
         self.is_fitted_: bool = False
-        self._stages: tuple[BaseFeatureFilter, ...] = ()
+        self._router: TypeRouter | None = None
+        self._num_stages: tuple[BaseFeatureFilter, ...] = ()
+        self._cat_stages: tuple[BaseFeatureFilter, ...] = ()
+        self._merged_stages: tuple[BaseFeatureFilter, ...] = ()
         self._n_features_in: int = 0
 
     def validate_min_features(self) -> None:
@@ -100,6 +133,21 @@ class FeatureFunnel:
                 f"FeatureFunnel: selected {n_selected} features < min_features={self.cfg.min_features} "
                 f"(initial={self._n_features_in}; stages: {trace}). Stopping pipeline."
             )
+
+    def _fit_stage(
+        self,
+        stage: BaseFeatureFilter,
+        X: NDArray[np.float32],
+        y: NDArray[np.int32],
+        ctx: FitContext,
+    ) -> tuple[NDArray[np.float32], FilterReport]:
+        t_stage = time.perf_counter()
+        stage.fit(X, y, ctx)
+        if stage.report_ is None:
+            raise FeatureSelectionError(f"FeatureFunnel: {stage.name} produced no report")
+        X_out = stage.transform(X)
+        _log_stage(stage.report_, time.perf_counter() - t_stage)
+        return X_out, stage.report_
 
     def fit(
         self,
@@ -127,57 +175,146 @@ class FeatureFunnel:
             )
 
         self.is_fitted_ = False
-        self.selected_features_, self.reports_, self._stages = (), (), ()
+        self.selected_features_ = ()
+        self.numeric_features_ = ()
+        self.categorical_features_ = ()
+        self.reports_ = ()
+        self._router = None
+        self._num_stages = ()
+        self._cat_stages = ()
+        self._merged_stages = ()
+        self._n_features_in = 0
+
         labels = {k: np.asarray(v, dtype=np.float32) for k, v in train.labels_aux.items()}
-        report = dataset.report
-        discrete = set(report.bool_columns_cast) | set(report.string_columns_encoded)
         n_classes = None if dataset.classes_ is None else int(len(dataset.classes_))
-        regime_only: set[str] = set()
-        regime_mi: dict[str, float] = {}
-        X: NDArray[np.float32] = train.X
-        fitted: list[BaseFeatureFilter] = []
         reports: list[FilterReport] = []
-        for factory in STAGE_FACTORIES:
+
+        # F0: route columns into numeric vs categorical on Train only.
+        router = TypeRouter(self.cfg)
+        router_ctx = FitContext(
+            feature_names=names,
+            labels_aux=labels,
+            task_type=dataset.task_type,
+            n_classes=n_classes,
+            bool_columns=tuple(dataset.report.bool_columns_cast),
+            string_columns=tuple(dataset.report.string_columns_encoded),
+        )
+        t_router = time.perf_counter()
+        router.fit(train.X, router_ctx)
+        if router.report_ is None:
+            raise FeatureSelectionError(f"FeatureFunnel: {router.stage} produced no report")
+        _log_stage(router.report_, time.perf_counter() - t_router)
+        reports.append(router.report_)
+        X_num, X_cat = router.split(train.X)
+
+        # Numeric branch: F1_num -> F2_num -> F3_num -> F4_num_{spearman,dcor,cluster}.
+        num_names = router.num_names_
+        num_fitted: list[BaseFeatureFilter] = []
+        icir_scores: dict[str, float] = {}
+        rank_ic_scores: dict[str, float] = {}
+        for factory in NUMERIC_FACTORIES:
             stage = factory(self.cfg)
-            if not names:
-                skipped = FilterReport(
-                    stage=stage.name, n_in=0, n_out=0, dropped={}, notes=(SKIPPED_NOTE,)
-                )
-                reports.append(skipped)
-                print(f"[02_features] {stage.name}: 0 -> 0 (skipped)", flush=True)
+            if not num_names:
+                reports.append(_skip_report(stage.name, 0, SKIPPED_NOTE))
                 continue
-            ctx = FitContext(
-                feature_names=names,
+            num_ctx = FitContext(
+                feature_names=num_names,
                 labels_aux=labels,
                 task_type=dataset.task_type,
-                discrete_features=tuple(n for n in names if n in discrete),
                 n_classes=n_classes,
-                regime_only_features=tuple(n for n in names if n in regime_only),
-                regime_mi_scores={n: regime_mi[n] for n in names if n in regime_mi},
-                n_initial_features=n_initial,
+                is_categorical=(False,) * len(num_names),
+                icir_scores=icir_scores,
+                rank_ic_scores=rank_ic_scores,
             )
-            t_stage = time.perf_counter()
-            stage.fit(X, train.y, ctx)
-            if stage.report_ is None:
-                raise FeatureSelectionError(f"FeatureFunnel: {stage.name} produced no report")
-            X = stage.transform(X)
-            print(
-                f"[02_features] {stage.name}: {stage.report_.n_in} -> {stage.report_.n_out} "
-                f"({time.perf_counter() - t_stage:.2f}s)",
-                flush=True,
-            )
-            # Columns a stage adds (only F1's is_nan_* indicators) are 0/1 flags.
-            discrete |= set(stage.output_names_) - set(names)
-            if isinstance(stage, ICStabilityFilter):
-                regime_only = set(stage.regime_only_features_)
-                regime_mi = dict(stage.regime_mi_)
-            names = stage.output_names_
-            fitted.append(stage)
-            reports.append(stage.report_)
+            X_num, stage_report = self._fit_stage(stage, X_num, train.y, num_ctx)
+            if isinstance(stage, NumericICIRFilter):
+                icir_scores = {n: stage.icir_[n] for n in stage.output_names_ if n in stage.icir_}
+                rank_ic_scores = {
+                    n: stage.rank_ic_[n] for n in stage.output_names_ if n in stage.rank_ic_
+                }
+            num_names = stage.output_names_
+            num_fitted.append(stage)
+            reports.append(stage_report)
 
-        self._stages = tuple(fitted)
+        # Categorical branch: F1_cat -> skip F2_cat -> skip F3_cat -> F4_cat_dedup.
+        cat_names = router.cat_names_
+        cat_fitted: list[BaseFeatureFilter] = []
+        f1_cat = CategoricalTriageFilter(self.cfg)
+        if not cat_names:
+            reports.append(_skip_report(f1_cat.name, 0, SKIPPED_NOTE))
+        else:
+            cat_ctx = FitContext(
+                feature_names=cat_names,
+                labels_aux=labels,
+                task_type=dataset.task_type,
+                n_classes=n_classes,
+                is_categorical=(True,) * len(cat_names),
+            )
+            X_cat, stage_report = self._fit_stage(f1_cat, X_cat, train.y, cat_ctx)
+            cat_names = f1_cat.output_names_
+            cat_fitted.append(f1_cat)
+            reports.append(stage_report)
+
+        for skipped_name in SKIPPED_CAT_STAGES:
+            k = len(cat_names)
+            note = SKIPPED_CAT_NOTE if k > 0 else SKIPPED_NOTE
+            reports.append(_skip_report(skipped_name, k, note))
+
+        f4_cat = CategoricalDedupFilter(self.cfg)
+        if not cat_names:
+            reports.append(_skip_report(f4_cat.name, 0, SKIPPED_NOTE))
+        else:
+            cat_ctx = FitContext(
+                feature_names=cat_names,
+                labels_aux=labels,
+                task_type=dataset.task_type,
+                n_classes=n_classes,
+                is_categorical=(True,) * len(cat_names),
+            )
+            X_cat, stage_report = self._fit_stage(f4_cat, X_cat, train.y, cat_ctx)
+            cat_names = f4_cat.output_names_
+            cat_fitted.append(f4_cat)
+            reports.append(stage_report)
+
+        # Merged branch: F5_cross_su -> F5_regime_synergy -> F6_jmi.
+        merged_names = num_names + cat_names
+        merged_is_cat = (False,) * len(num_names) + (True,) * len(cat_names)
+        merged_fitted: list[BaseFeatureFilter] = []
+        X_merged = (
+            np.ascontiguousarray(np.concatenate([X_num, X_cat], axis=1), dtype=np.float32)
+            if merged_names
+            else np.empty((train.X.shape[0], 0), dtype=np.float32)
+        )
+        for factory in MERGED_FACTORIES:
+            stage = factory(self.cfg)
+            if not merged_names:
+                reports.append(_skip_report(stage.name, 0, SKIPPED_NOTE))
+                continue
+            merged_ctx = FitContext(
+                feature_names=merged_names,
+                labels_aux=labels,
+                task_type=dataset.task_type,
+                n_classes=n_classes,
+                is_categorical=merged_is_cat,
+            )
+            X_merged, stage_report = self._fit_stage(stage, X_merged, train.y, merged_ctx)
+            merged_is_cat = tuple(merged_is_cat[int(i)] for i in stage.keep_idx_)
+            merged_names = stage.output_names_
+            merged_fitted.append(stage)
+            reports.append(stage_report)
+
+        self._router = router
+        self._num_stages = tuple(num_fitted)
+        self._cat_stages = tuple(cat_fitted)
+        self._merged_stages = tuple(merged_fitted)
         self._n_features_in = n_initial
-        self.selected_features_ = names
+        self.selected_features_ = merged_names
+        self.numeric_features_ = tuple(
+            n for n, is_c in zip(merged_names, merged_is_cat) if not is_c
+        )
+        self.categorical_features_ = tuple(
+            n for n, is_c in zip(merged_names, merged_is_cat) if is_c
+        )
         self.reports_ = tuple(reports)
         self.is_fitted_ = True
         if enforce_min_features:
@@ -191,43 +328,89 @@ class FeatureFunnel:
         return _preprocessor_spec(self)
 
     def transform(self, seg: Segment) -> Segment:
-        if not self.is_fitted_:
+        if not self.is_fitted_ or self._router is None:
             raise FeatureSelectionError("FeatureFunnel: transform called before fit")
         if seg.X.ndim != 2 or seg.X.shape[1] != self._n_features_in:
             raise FeatureSelectionError(
                 f"FeatureFunnel: expected {self._n_features_in} columns, got shape {seg.X.shape}"
             )
-        X = seg.X
-        if not self._stages:
-            X = np.empty((seg.X.shape[0], 0), dtype=np.float32)
-        for stage in self._stages:
-            X = stage.transform(X)
-        return replace(seg, X=np.ascontiguousarray(X, dtype=np.float32))
+        X_num, X_cat = self._router.split(seg.X)
+        if not self._num_stages:
+            X_num = np.empty((seg.X.shape[0], 0), dtype=np.float32)
+        else:
+            for stage in self._num_stages:
+                X_num = stage.transform(X_num)
+        if not self._cat_stages:
+            X_cat = np.empty((seg.X.shape[0], 0), dtype=np.float32)
+        else:
+            for stage in self._cat_stages:
+                X_cat = stage.transform(X_cat)
+        if not self._merged_stages:
+            X_out = np.empty((seg.X.shape[0], 0), dtype=np.float32)
+        else:
+            X_out = np.ascontiguousarray(np.concatenate([X_num, X_cat], axis=1), dtype=np.float32)
+            for stage in self._merged_stages:
+                X_out = stage.transform(X_out)
+        return replace(seg, X=np.ascontiguousarray(X_out, dtype=np.float32))
 
 
 def _preprocessor_spec(funnel: FeatureFunnel) -> PreprocessorSpec:
-    stages = funnel._stages
-    if not stages:
+    router = funnel._router
+    if router is None or not funnel._merged_stages:
         return PreprocessorSpec(
-            n_in=funnel._n_features_in, bool_fill=(), indicator_idx=(), keep_idx=(),
-            final_idx=(), output_names=(),
+            n_in=funnel._n_features_in,
+            final_idx=(),
+            output_names=(),
         )
-    triage = stages[0]
-    if not isinstance(triage, NaNInfTriage):
-        raise FeatureSelectionError("FeatureFunnel: first fitted stage must be F1 triage")
-    final = np.arange(len(triage.output_names_), dtype=np.intp)
-    for stage in stages[1:]:
-        final = final[stage.keep_idx_]
+
+    num_orig = router.num_idx_.copy()
+    clip_by_orig: dict[int, tuple[float, float]] = {}
+    for stage in funnel._num_stages:
+        if isinstance(stage, NumericTriageFilter):
+            for j, (lo, hi) in stage.clip_bounds_.items():
+                clip_by_orig[int(num_orig[j])] = (float(lo), float(hi))
+        num_orig = num_orig[stage.keep_idx_]
+
+    cat_orig = router.cat_idx_.copy()
+    vocab_by_orig: dict[int, tuple[float, ...]] = {}
+    for stage in funnel._cat_stages:
+        if isinstance(stage, CategoricalTriageFilter):
+            for j, vals in stage.vocab_.items():
+                vocab_by_orig[int(cat_orig[j])] = tuple(float(v) for v in vals)
+        cat_orig = cat_orig[stage.keep_idx_]
+
+    merged_orig = np.concatenate([num_orig, cat_orig]).astype(np.intp, copy=False)
+    merged_is_cat = np.array(
+        [False] * len(num_orig) + [True] * len(cat_orig), dtype=np.bool_
+    )
+    for stage in funnel._merged_stages:
+        merged_orig = merged_orig[stage.keep_idx_]
+        merged_is_cat = merged_is_cat[stage.keep_idx_]
+
+    clip_bounds: list[tuple[int, float, float]] = []
+    cat_remap: list[tuple[int, tuple[float, ...]]] = []
+    cat_out_idx: list[int] = []
+    for out_pos, (orig_j, is_c) in enumerate(zip(merged_orig.tolist(), merged_is_cat.tolist())):
+        if is_c:
+            cat_out_idx.append(out_pos)
+            vals = vocab_by_orig.get(orig_j)
+            if vals is None:
+                raise FeatureSelectionError(
+                    f"FeatureFunnel: missing categorical vocab for original column {orig_j}"
+                )
+            cat_remap.append((out_pos, vals))
+        else:
+            bounds = clip_by_orig.get(orig_j)
+            if bounds is not None:
+                clip_bounds.append((out_pos, bounds[0], bounds[1]))
+
     return PreprocessorSpec(
         n_in=funnel._n_features_in,
-        bool_fill=tuple(sorted((int(j), float(v)) for j, v in triage.bool_fill_.items())),
-        indicator_idx=tuple(int(j) for j in triage.indicator_idx_),
-        keep_idx=tuple(int(j) for j in triage.keep_idx_),
-        final_idx=tuple(int(j) for j in final),
+        final_idx=tuple(int(j) for j in merged_orig.tolist()),
         output_names=funnel.selected_features_,
-        clip_bounds=tuple(
-            sorted((int(j), float(lo), float(hi)) for j, (lo, hi) in triage.clip_bounds_.items())
-        ),
+        clip_bounds=tuple(clip_bounds),
+        cat_remap=tuple(cat_remap),
+        categorical_output_idx=tuple(cat_out_idx),
     )
 
 
